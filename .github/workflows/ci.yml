@@ -4,6 +4,7 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch:   # the full run by hand, for example before a release
 permissions:
   contents: read
 jobs:
@@ -125,9 +126,9 @@ jobs:
       run: scripts/check_configs.sh --compile   # both protocols, the self-test, the lamp clocks and light shows, ESP32
     - if: steps.changes.outputs.compile == 'yes'
       run: cp examples/secrets.example.yaml examples/secrets.yaml && esphome compile examples/bridge-link-primary.yaml   # ESP32-S3
-  # main and release tags: every example on both versions
+  # main, release tags and runs by hand: every example on both versions
   compile:
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
