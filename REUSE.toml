@@ -1,0 +1,51 @@
+version = 1
+
+# Files without their own SPDX header. Code files carry headers; see CREDITS.md for provenance.
+
+[[annotations]]
+path = ["components/README.md", "components/*/README.md", "tests/run.sh", "tests/melk/run.sh", "tests/bridge_link/run.sh", "tests/melk/fake/**", "tests/self_test/run.sh", "tests/light_shows/run.sh"]
+SPDX-FileCopyrightText = "2026 Chris Valentino"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# The notices of the older MIT code.
+[[annotations]]
+path = ["components/fastcon/LICENSE"]
+SPDX-FileCopyrightText = ["2025 Dennis George", "2025 brett-todd", "2025 scross01", "2026 christian881980-cpu", "2026 Zoft123", "2026 Chris Valentino", "2026 MajorMaxdom"]
+SPDX-License-Identifier = "MIT"
+
+# To copy into your own configuration or component.
+[[annotations]]
+path = ["examples/**", "templates/**"]
+SPDX-FileCopyrightText = "2026 Chris Valentino"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = [".gitleaks.toml", "scripts/**", "packages/**", "tests/registry/**", ".github/**", ".gitignore", "AGENTS.md", "CLAUDE.md", ".claude/**"]
+SPDX-FileCopyrightText = "2026 Chris Valentino"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["packages/fastcon.yaml", "tests/fastcon/run.sh"]
+SPDX-FileCopyrightText = ["2026 Zoft123", "2026 Chris Valentino"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["scripts/check_configs.sh"]
+SPDX-FileCopyrightText = ["2026 Zoft123", "2026 MajorMaxdom", "2026 Chris Valentino"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["devices/**", "docs/**", "addon/**", "tests/addon/**", "README.md", "CONTRIBUTING.md", "CREDITS.md", "SECURITY.md"]
+SPDX-FileCopyrightText = "2026 Chris Valentino"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["docs/protocols/fastcon.md"]
+SPDX-FileCopyrightText = ["2026 Zoft123", "2026 MajorMaxdom", "2026 Chris Valentino"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Logo and icon. The letters are drawn with the Nunito typeface (SIL Open Font License); no font file is included.
+[[annotations]]
+path = ["assets/**", "addon/icon.png", "addon/logo.png", "addon/web/icon.svg"]
+SPDX-FileCopyrightText = "2026 Chris Valentino"
+SPDX-License-Identifier = "GPL-3.0-or-later"

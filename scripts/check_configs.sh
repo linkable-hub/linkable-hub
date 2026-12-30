@@ -1,0 +1,220 @@
+#!/bin/bash
+# `esphome config` on every example and on the packages no example uses (self-test, lamp clocks), and the checks that
+# must refuse a config. With --compile it builds that last config too.
+# Needs `esphome` on PATH (or ESPHOME=/path/to/esphome). Works in a copy, so your own secrets.yaml is never read.
+set -e
+here=$(cd "$(dirname "$0")/.." && pwd)
+E=${ESPHOME:-esphome}
+PY=$(head -1 "$(command -v "$E")" | sed 's/^#! *//')  # the Python that ESPHome runs in
+mkdir -p "${HOME}/.cache"
+tmp=$(mktemp -d "${HOME}/.cache/ble-bridge-cfg.XXXXXX"); trap 'rm -rf "$tmp"' EXIT
+cp -r "$here/components" "$here/packages" "$tmp/"
+mkdir "$tmp/examples"; cp "$here"/examples/*.yaml "$tmp/examples/"
+cp "$here/examples/secrets.example.yaml" "$tmp/examples/secrets.yaml"
+cd "$tmp/examples"
+
+config() {  # prints ESPHome's output only when it fails; it can hold keys, but here only the published placeholders
+  (ulimit -v 16000000; timeout -k 5 300 "$E" config "$1" > "$tmp/out.txt" 2>&1)
+}
+unset LINKABLE_HUB_ALLOW_EXAMPLE_KEY
+echo "== fastcon-basic.yaml with the placeholder mesh key: must be refused"
+if config fastcon-basic.yaml; then echo "not refused" >&2; exit 1; fi
+grep -q 'Mesh key is the placeholder' "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
+sed -i 's/^fastcon_mesh_key: .*/fastcon_mesh_key: "00000001"/' secrets.yaml  # else only that is reported
+for f in bridge-link-primary.yaml bridge-link-secondary.yaml; do
+  echo "== $f with the public example key: must be refused"
+  if config "$f"; then echo "not refused" >&2; exit 1; fi
+  grep -q 'link_key is the public example key' "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
+done
+export LINKABLE_HUB_ALLOW_EXAMPLE_KEY=1
+cat > all-packages.yaml <<'Y'
+# Everything in one firmware: both protocols, the self-test with its buttons, the lamp clocks and light shows.
+esphome:
+  name: all-packages
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+logger:
+api:
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+substitutions:
+  fastcon_clock_timezone: America/New_York
+packages:
+  fastcon: !include ../packages/fastcon.yaml
+  fastcon_clock: !include ../packages/fastcon_clock.yaml
+  melk: !include ../packages/melk.yaml
+  self_test: !include ../packages/self_test.yaml
+  light_shows: !include ../packages/light_shows.yaml
+light_shows:
+  lamps: [1, 2, 3]
+light:
+- platform: fastcon
+  controller_id: fastcon_controller
+  light_id: 1
+  name: "Garden light"
+  light_type: rgbw
+- platform: fastcon
+  light_ids: [1, 2, 3]
+  name: "Garden lights"
+- platform: melk
+  melk_id: melk_controller
+  mac_address: BE:28:4A:00:00:00
+  name: "Floor lamp"
+button:
+- platform: template
+  name: "Self-test: Garden light"
+  on_press:
+  - lambda: id(self_test).start_fastcon(1);
+- platform: template
+  name: "Self-test: Floor lamp"
+  on_press:
+  - lambda: id(self_test).start_melk("BE:28:4A:00:00:00");
+Y
+refused() {  # <what> <message>, and on stdin the lines for a fastcon light: such a config must be refused with that message
+  echo "== $1: must be refused"
+  { sed '/^light:/q' fastcon-basic.yaml; cat; } > "$tmp/examples/refused.yaml"
+  if config refused.yaml; then echo "not refused" >&2; exit 1; fi
+  tr -s ' \n' ' ' < "$tmp/out.txt" | grep -qF "$2" || { cat "$tmp/out.txt"; exit 1; }
+  rm refused.yaml
+}
+refused "color_interlock" "color_interlock is no longer an option" <<'Y'
+- platform: fastcon
+  light_id: 1
+  name: "Garden light"
+  color_interlock: true
+Y
+group() {  # <what> <message> <light_ids> [more lines]: a group light that must be refused
+  refused "$1" "$2" <<Y
+- platform: fastcon
+  light_ids: $3
+  name: "Garden lights"
+${4:-}
+Y
+}
+group "group light with one lamp" "light_ids needs at least 2 lamps" "[1]"
+group "group light with a lamp twice" "light_ids lists lamp 1 more than once" "[1, 3, 1]"
+group "group light with lamps too far apart" "lamps 1 and 105 are too far apart" "[1, 105]"
+group "light_id and light_ids" "Use either light_id (one lamp) or light_ids (a group), not both" "[1, 3]" "  light_id: 1"
+group "state_from_replies on a group light" "set it on the lamps' own entities" "[1, 3]" "  state_from_replies: true"
+group "effects on a group light" "effects are not supported on a light with light_ids" "[1, 3]" "  effects: [{random: }]"
+group "color_interlock on a group light" "color_interlock is no longer an option" "[1, 3]" "  color_interlock: false"
+group "group light and lamp of different types" "Lamp 1 has its own light with another light_type" "[1, 3]" "- platform: fastcon
+  light_id: 1
+  name: \"Garden light\"
+  light_type: rgb"
+group "two group lights of different types with the same lamp" "Lamp 3 is also in a group light with another light_type" "[1, 3]" "- platform: fastcon
+  light_ids: [3, 4]
+  name: \"More garden lights\"
+  light_type: rgb"
+group "stored group out of range" "value must be at most 252" "[1, 3]" "  stored_group: 253"
+group "two group lights with the same stored group" "Two group lights use stored_group 2 with different light_ids" "[1, 3]" "  stored_group: 2
+- platform: fastcon
+  light_ids: [4, 5]
+  stored_group: 2
+  name: \"More garden lights\""
+group "a lamp in two stored groups" "A lamp stores only one group" "[1, 3]" "  stored_group: 2
+- platform: fastcon
+  light_ids: [3, 4]
+  stored_group: 3
+  name: \"More garden lights\""
+refused "state_from_replies on an rgb light" "only supported for light_type rgbw and rgbcw" <<'Y'
+- platform: fastcon
+  light_id: 1
+  light_type: rgb
+  state_from_replies: true
+  name: "Garden light"
+Y
+for lines in "rgbw true" "rgbcw false"; do
+  refused "state_from_replies on $lines" "needs the light_type to say which channels the lamp has" <<Y
+- platform: fastcon
+  light_id: 1
+  light_type: ${lines% *}
+  supports_cwww: ${lines#* }
+  state_from_replies: true
+  name: "Garden light"
+Y
+done
+refused "a light without light_id" "'light_id' is a required option" <<'Y'
+- platform: fastcon
+  name: "Garden light"
+Y
+refused "stored_group on a single lamp" "stored_group is for a light with light_ids" <<'Y'
+- platform: fastcon
+  light_id: 1
+  stored_group: 2
+  name: "Garden light"
+Y
+refused "type_code on a single lamp" "type_code is for a light with light_ids" <<'Y'
+- platform: fastcon
+  light_id: 1
+  type_code: 43169
+  name: "Garden light"
+Y
+shows() {  # <what> <message> <the light_shows block>
+  refused "$1" "$2" <<Y
+- platform: fastcon
+  light_id: 1
+  name: "Garden light"
+  light_type: rgbw
+external_components:
+- source: {type: local, path: ../components}
+  components: [light_shows]
+light_shows:
+$3
+Y
+}
+mkdir my_shows
+printf 'format: 1\nname: Fast\nsteps:\n- breathe: {low: 1, high: 100, period: 300ms, time: 9s}\n' > my_shows/fast.yaml
+shows "a show with flashes and no flag" "flashes: true" "  lamps: [1, 2]
+  shows: my_shows/fast.yaml"
+shows "a show that isn't there" "Shows that come with it: breathing, chase, roll_the_dice" "  lamps: [1, 2]
+  shows: [sunset]"
+shows "a lamp twice in a show" "lamps lists lamp 2 more than once" "  lamps: [1, 2, 2]"
+shows "a part with another lamp" "lamp 3 in 'a' is not in lamps" "  lamps: [1, 2]
+  parts: {a: [3]}"
+shows "another type than the lamp's light" "Lamp 1 is dimmable here and rgbw in its light" "  lamps: [{light_id: 1, light_type: dimmable}]"
+shows "a show without a maximum time" "max_run_time" "  lamps: [1]
+  max_run_time: 0s"
+for f in *.yaml; do
+  case "$f" in secrets*) continue;; esac
+  echo "== $f"
+  config "$f" || { cat "$tmp/out.txt"; exit 1; }
+done
+echo "== group light, and your own on_client_connected beside the package's: what reaches the firmware"
+{ sed -e '/^light:/q' -e '/^api:/a\  on_client_connected:\n  - logger.log: "Mine too"' fastcon-basic.yaml; cat <<'Y'; } > groups.yaml
+- platform: fastcon
+  light_ids: [104, 1]
+  name: "RGBW group"
+  id: rgbw_group
+- platform: fastcon
+  light_ids: [2, 4]
+  name: "RGB group"
+  id: rgb_group
+  light_type: rgb
+- platform: fastcon
+  light_ids: [2, 4]
+  name: "RGB group with its type"
+  id: typed_group
+  light_type: rgb
+  type_code: 43168
+  stored_group: 7
+fastcon:
+  group_selects: 5
+Y
+(ulimit -v 16000000; timeout -k 5 300 "$E" compile --only-generate groups.yaml > "$tmp/out.txt" 2>&1) || { cat "$tmp/out.txt"; exit 1; }
+main=$(find "$tmp/examples/.esphome" -name main.cpp)
+for want in 'set_light_ids({1, 104})' 'set_light_ids({2, 4})' 'set_type_code(43169)' 'set_type_code(0)' \
+            'set_type_code(43168)' 'set_group_selects(5)' 'set_stored_group(7)' 'Mine too' \
+            'fastcon_controller->announce()'; do
+  grep -qF "$want" "$main" || { echo "not in main.cpp: $want" >&2; exit 1; }
+done
+# The package's own script.execute; 2026.10.1 writes it as an action object, 2026.12.2 as a call
+grep -qE '^ *((::)?fastcon_announce->execute\(\)|new\(.*\) script::ScriptExecuteAction<.*>\(fastcon_announce\));' "$main" ||
+  { echo "not in main.cpp: the script.execute of fastcon_announce" >&2; exit 1; }
+echo "== too old ESPHome"
+"$PY" "$here/tests/esphome/test_old_esphome.py"
+if [ "$1" = "--compile" ]; then (ulimit -v 16000000; "$E" compile all-packages.yaml); fi
+echo "configs ok"

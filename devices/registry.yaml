@@ -1,0 +1,461 @@
+# Machine-readable list of lamp boards and the products they are sold as. Validated by
+# scripts/registry_table.py. One entry per board/protocol (resellers rebrand the same board under many
+# names: list those in sold_as). Only mark a feature true if it was verified on hardware.
+# status (board): works | partial | untested | unsupported
+# sold_as status (retail product): candidate | reported | verified | not_working. It is computed from
+# `reports` by scripts/registry_table.py (rules in devices/README.md); never promote by hand.
+maintainers: [tofuweasel]   # GitHub users whose bench reports (bench: true) can verify a product
+models:
+- model: MELK-OA21
+  protocol: melk
+  identify:
+    advertised_name: "MELK-OA21*"
+    mac_prefixes: ["BE:28:4A"]
+    apps: ["Magic Lantern", "LotusLamp X", "DuoCo StripX"]
+    gatt_service: "FFF0"
+  sold_as:
+  - brand: Torchlet
+    product: "Torchlet 2PCS Corner Lamp, Floor Lamp with App and Remote Control, RGB Corner Floor Lamp"
+    model_number: null
+    source: "Amazon US"
+    status: verified
+    evidence:
+    - {type: app_named, note: "Listing names the Magic Lantern app", url: null}
+    reports:
+    - {result: works, by: tofuweasel, date: "2026-12-20", ref: null, firmware: "pre-release", bench: true, notes: "Maintainer bench: on/off, RGB color, brightness, Rainbow scene"}
+  - brand: "(unbranded)"
+    product: "LED strip (Amazon UK, ASIN B0DDKKX3QY; listing title not read)"
+    model_number: null
+    source: "Amazon UK"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "BLE name MELK-OA21; user reports it works with elkbledom (a different project); the app named is DuoCo StripX, not Magic Lantern", url: "https://github.com/dave-code-ruiz/elkbledom/issues/90"}
+    reports: []
+  - brand: "UanTii"
+    product: "Hexagon RGB panels"
+    model_number: null
+    source: "unknown"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "community thread title says the panels use the MELK-OA21 BLE controller (a different project)", url: "https://community.home-assistant.io/t/uantii-hexagon-rgb-panels-integration-may-work-with-other-generic-bluetooth-lights-using-melk-oa21-ble-controller/1034517"}
+    reports: []
+  - brand: "FRIDEKO HOME"
+    product: "Smart Corner LED Floor Lamp 12W"
+    model_number: null
+    source: "ibspot (Amazon reseller)"
+    status: candidate
+    evidence:
+    - {type: app_named, note: "listing names the LotusLamp X app", url: "https://ibspot.com/products/frideko-home-smart-corner-led-floor-lamps-for-bedroom-black-12w-1500lm"}
+    reports: []
+  - brand: "Lamp Depot"
+    product: "Annular Color Floor Lamp"
+    model_number: null
+    source: "StackSocial / Entrepreneur Store"
+    status: candidate
+    evidence:
+    - {type: app_named, note: "listing spec names the Magic Lantern app", url: "https://store.entrepreneur.com/sales/annular-color-floor-lamp-app-version"}
+    reports: []
+  status: works
+  features:
+    power: true
+    color: true
+    brightness: true
+    effects: true
+    per_led: false
+    state_readback: false
+  pixels: 53
+  tested_by: tofuweasel
+  tested_on: "2026-12-20"
+  notes: "Verified on hardware: on/off, RGB color, brightness and one built-in scene (Rainbow, 11); that scene is why effects is true. The other 27 scenes and the numbered effects are sent by the official app but not individually verified. No live per-LED control found; a 20-color DIY pattern upload exists but is still under investigation. One strip reported with this BLE name uses the DuoCo StripX app instead of Magic Lantern. Other MELK models are untested (see their own entries)."
+- model: BRMesh / FastCon (generic)
+  protocol: fastcon
+  identify:
+    advertised_name: "unknown"
+    mac_prefixes: []
+    apps: ["BRMesh", "BroadLink Magic Home"]
+    gatt_service: null
+  sold_as:
+  - brand: MELPO
+    product: "MELPO LED Flood Light Outdoor Smart RGB Landscape Lighting with APP Control"
+    model_number: null
+    source: "Amazon US"
+    status: candidate
+    evidence:
+    - {type: app_named, note: "Listing names the BRMesh app", url: null}
+    - {type: user_post, note: "maintainer reports MELPO floods are FastCon/BRMesh and work with the upstream esphome-fastcon bridge; not yet tested with this firmware", url: null}
+    reports: []
+  - brand: "(unknown)"
+    product: "Outdoor RGB floodlights (Amazon US, ASIN B09QHQBZC9; listing title not read)"
+    model_number: null
+    source: "Amazon US"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "users report these work with brMeshMQTT and with the upstream esphome-fastcon; the upstream author says he has the same lights; other projects, not this firmware", url: "https://github.com/dennispg/esphome-fastcon/issues/2"}
+    - {type: user_post, note: "user report: works perfectly with brMeshMQTT", url: "https://community.home-assistant.io/t/brmesh-app-bluetooth-lights/473486?page=2"}
+    reports: []
+  - brand: "ChangM"
+    product: "Bluetooth Mesh Outdoor Floodlight RGB + white (Amazon CA, ASIN B0B68R8CW8)"
+    model_number: null
+    source: "Amazon CA"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "blog reports full control from Home Assistant with the upstream esphome-fastcon; RGB and white cannot be on together; other project, not this firmware", url: "https://stephencross.site/posts/brmesh-esphome-homeassistant/"}
+    reports: []
+  - brand: "(unknown)"
+    product: "4 inch controllable pot lights (Amazon CA, ASIN B0DRVB6CP7; listing title not read)"
+    model_number: null
+    source: "Amazon CA"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "user runs 45 of them with the upstream esphome-fastcon using groups; other project, not this firmware", url: "https://github.com/dennispg/esphome-fastcon/issues/9"}
+    reports: []
+  - brand: "(unknown)"
+    product: "Light (Amazon DE, ASIN B09FL59QJ2; listing title not read)"
+    model_number: null
+    source: "Amazon DE"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "user reports it works with an Arduino ESP32 FastCon sketch; other project, not this firmware", url: "https://community.home-assistant.io/t/brmesh-app-bluetooth-lights/473486?page=2"}
+    reports: []
+  - brand: "BroadLink"
+    product: "FastCon BLE bulbs / smart switches (Amazon UK, ASIN B0B82FF58Q)"
+    model_number: null
+    source: "Amazon UK"
+    status: candidate
+    evidence:
+    - {type: app_named, note: "first-party FastCon products; the BroadLink BLE app was renamed BroadLink Magic Home", url: "https://community.home-assistant.io/t/brmesh-app-bluetooth-lights/473486"}
+    reports: []
+  status: untested
+  features:
+    power: false
+    color: false
+    brightness: false
+    effects: false
+    per_led: false
+    state_readback: false
+  pixels: null
+  tested_by: null
+  tested_on: null
+  notes: "Lamps whose device type ID is not in the app's light-class tables (see the RGBCW, RGBW, RGB, W and CW entries). On/off, brightness, RGB color, pairing one named lamp and key rotation worked on the maintainer's lamps with the same fastcon code built before the move into this repo; features stay false here until re-tested with this repo's build. A single status query is answered only some of the time. MELPO floods are reported by the maintainer to be FastCon/BRMesh; not yet tested with this firmware. One manual for MELPO model BLFL-LFCA describes a remote-only version: check the label and the app named before buying or reporting. BroadLink renamed its app to BroadLink Magic Home (unrelated to the Zengge Magic Home Wi-Fi app). Lights on the brLight app use standard Bluetooth Mesh, not FastCon, so they are not candidates."
+- model: FastCon RGBCW light
+  protocol: fastcon
+  identify:
+    advertised_name: "unknown"
+    mac_prefixes: []
+    apps: ["BRMesh", "BroadLink Magic Home"]
+    gatt_service: null
+    type_ids: [43050, 45856, 43709, 44235, 44483, 44493, 44935]
+  sold_as: []
+  status: untested
+  features:
+    power: false
+    color: false
+    brightness: false
+    effects: false
+    per_led: false
+    state_readback: false
+  pixels: null
+  tested_by: null
+  tested_on: null
+  notes: "Color + cold/warm white lamps by device type ID (unverified: from the vendor app's light-class tables, seen in app analysis, and from Zoft123's table). Use light_type: rgbcw. No lamp reporting these IDs has been tested with this firmware; please send a compatibility report with the type ID from the pairing log. Zoft123 measured on type 43050 lamps that the state reply carries the real mix of warm and cold white."
+- model: FastCon RGBW light
+  protocol: fastcon
+  identify:
+    advertised_name: "unknown"
+    mac_prefixes: []
+    apps: ["BRMesh", "BroadLink Magic Home"]
+    gatt_service: null
+    type_ids: [43169]
+  sold_as:
+  - brand: DUSKTEC
+    product: "LED recessed spot, RGB + warm white, 230 V, 7 W"
+    model_number: "TD3C001"
+    source: "Amazon Germany"
+    status: reported
+    evidence:
+    - {type: app_named, note: "The owner uses the lamp with the BRMesh app", url: "https://github.com/linkable-hub/linkable-hub/issues/20"}
+    reports:
+    - {result: works, by: MajorMaxdom, date: "2026-12-30", ref: "https://github.com/linkable-hub/linkable-hub/issues/20", firmware: "v0.1.0-10-g038b033b", self_test: "b00caeb2", notes: "On/off, color and brightness; self-test 7 of 7 confirmed by the lamp. The white channel was not tested. The type number comes from the app export. The same model number is sold in other versions (cold white, 2700 to 6000 K), which may report another type"}
+  status: partial
+  features:
+    power: true
+    color: true
+    brightness: true
+    effects: true
+    per_led: false
+    state_readback: true
+  pixels: null
+  tested_by: tofuweasel
+  tested_on: "2026-12-21"
+  notes: "Color + white lamps by device type ID (the vendor app names 43169 \"RGBW light\"). Use light_type: rgbw; color and white are separate modes, because these lamps ignore a command that sets both. Maintainer bench, one lamp reporting 43169, with this repo's build (2026-12-21): on/off, RGB color and brightness confirmed by the lamp's own state replies (delivery confirmations and state_from_replies); on one bench lamp a single status query was answered about 4 times in 10, more with the bridge's retries. Pairing one named lamp and moving it to a second mesh key work with this repo's build (ten lamps, 2026-12-24) and the key ring survives an update. White, the rainbow, a red-green fade and custom flashing work on the maintainer's lamps; the other effects are not tried."
+- model: FastCon RGB light
+  protocol: fastcon
+  identify:
+    advertised_name: "unknown"
+    mac_prefixes: []
+    apps: ["BRMesh", "BroadLink Magic Home"]
+    gatt_service: null
+    type_ids: [43168]
+  sold_as: []
+  status: untested
+  features:
+    power: false
+    color: false
+    brightness: false
+    effects: false
+    per_led: false
+    state_readback: false
+  pixels: null
+  tested_by: null
+  tested_on: null
+  notes: "Color-only lamps by device type ID (the vendor app names 43168 \"RGB light\"). Use light_type: rgb. Untested."
+- model: FastCon W light
+  protocol: fastcon
+  identify:
+    advertised_name: "unknown"
+    mac_prefixes: []
+    apps: ["BRMesh", "BroadLink Magic Home"]
+    gatt_service: null
+    type_ids: [43049, 45855, 45543, 45545, 45547, 45549, 45551, 45655, 43759, 44060, 44601, 44876, 45559, 45776]
+  sold_as: []
+  status: untested
+  features:
+    power: false
+    color: false
+    brightness: false
+    effects: false
+    per_led: false
+    state_readback: false
+  pixels: null
+  tested_by: null
+  tested_on: null
+  notes: "Dimmable white lamps by device type ID (unverified: from the vendor app's light-class tables, seen in app analysis, and from Zoft123's table). Use light_type: dimmable. Untested."
+- model: FastCon CW light
+  protocol: fastcon
+  identify:
+    advertised_name: "unknown"
+    mac_prefixes: []
+    apps: ["BRMesh", "BroadLink Magic Home"]
+    gatt_service: null
+    type_ids: [43051, 45544, 45546, 45548, 45550, 45552, 45852, 45854, 43745, 43754, 44495, 44838]
+  sold_as: []
+  status: untested
+  features:
+    power: false
+    color: false
+    brightness: false
+    effects: false
+    per_led: false
+    state_readback: false
+  pixels: null
+  tested_by: null
+  tested_on: null
+  notes: "Cold/warm white lamps by device type ID (unverified: from the vendor app's light-class tables, seen in app analysis, and from Zoft123's table). Use light_type: cct. Untested."
+- model: MELK-OC21
+  protocol: melk
+  identify:
+    advertised_name: "MELK-OC21*"
+    mac_prefixes: []
+    apps: ["Magic Lantern", "LotusLamp X"]
+    gatt_service: FFF0
+  sold_as:
+  - brand: "(unbranded)"
+    product: "Floor lamps (Amazon; listing title not read)"
+    model_number: null
+    source: "Amazon"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "user reports floor lamps from Amazon with BLE name MELK-OC21 work with the elkbledom integration (CCT slider and effect speed wrong); a different project, not this firmware", url: "https://github.com/dave-code-ruiz/elkbledom/issues/88"}
+    reports: []
+  - brand: "(unknown)"
+    product: "LED strip with PIR sensor"
+    model_number: null
+    source: "unknown"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "user reports BLE name MELK-OC21 works with elkbledom, PIR not supported; a different project, not this firmware", url: "https://github.com/dave-code-ruiz/elkbledom/issues/105"}
+    reports: []
+  status: untested
+  features:
+    power: false
+    color: false
+    brightness: false
+    effects: false
+    per_led: false
+    state_readback: false
+  pixels: null
+  tested_by: null
+  tested_on: null
+  notes: "Untested with this firmware. Same MELK family and framing as MELK-OA21 per user posts in other projects; command differences (CCT) not known."
+- model: MELK-OA10
+  protocol: melk
+  identify:
+    advertised_name: "MELK-OA10*"
+    mac_prefixes: []
+    apps: ["Magic Lantern", "LotusLamp X"]
+    gatt_service: FFF0
+  sold_as:
+  - brand: "(unknown)"
+    product: "Dual lamp ambient light"
+    model_number: null
+    source: "unknown"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "BLE name MELK-OA10, app Magic Lantern; user could not add it in elkbledom (a different project)", url: "https://github.com/dave-code-ruiz/elkbledom/issues/94"}
+    reports: []
+  - brand: "(unknown)"
+    product: "LED string light"
+    model_number: null
+    source: "unknown"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "BLE name MELK-OA10, app LotusLamp X; user reports wrong colors and missing effects in elkbledom (a different project)", url: "https://github.com/dave-code-ruiz/elkbledom/issues/177"}
+    reports: []
+  - brand: "(unknown)"
+    product: "LED strip"
+    model_number: null
+    source: "unknown"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "BLE name MELK-OA10; user reports it worked for 6 months in elkbledom (a different project)", url: "https://github.com/dave-code-ruiz/elkbledom/issues/91"}
+    reports: []
+  status: untested
+  features:
+    power: false
+    color: false
+    brightness: false
+    effects: false
+    per_led: false
+    state_readback: false
+  pixels: null
+  tested_by: null
+  tested_on: null
+  notes: "Untested with this firmware. User posts in another project report mixed results for this model; the full MELK protocol is documented by wotzlaff/lotus-lamp-web."
+- model: MELK-OF10
+  protocol: melk
+  identify:
+    advertised_name: "MELK-OF10*"
+    mac_prefixes: []
+    apps: ["Magic Lantern"]
+    gatt_service: FFF0
+  sold_as:
+  - brand: "(unknown)"
+    product: "LED device"
+    model_number: null
+    source: "unknown"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "BLE name MELK-OF10, app Magic Lantern; user reports it works 2-3 minutes then stops in elkbledom, probably needing init commands (a different project)", url: "https://github.com/dave-code-ruiz/elkbledom/issues/96"}
+    reports: []
+  status: untested
+  features:
+    power: false
+    color: false
+    brightness: false
+    effects: false
+    per_led: false
+    state_readback: false
+  pixels: null
+  tested_by: null
+  tested_on: null
+  notes: "Untested with this firmware. Reported to stop responding after a few minutes in another project."
+- model: MELK-OF10W
+  protocol: melk
+  identify:
+    advertised_name: "MELK-OF10W*"
+    mac_prefixes: []
+    apps: ["Magic Lantern", "LotusLamp X"]
+    gatt_service: FFF0
+  sold_as:
+  - brand: "(unknown)"
+    product: "String light"
+    model_number: null
+    source: "unknown"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "BLE name MELK-OF10W; user reports it works with colors/presets off in elkbledom (a different project)", url: "https://github.com/dave-code-ruiz/elkbledom/issues/84"}
+    reports: []
+  status: untested
+  features:
+    power: false
+    color: false
+    brightness: false
+    effects: false
+    per_led: false
+    state_readback: false
+  pixels: null
+  tested_by: null
+  tested_on: null
+  notes: "Untested with this firmware. The W suffix reportedly means a single white channel; not confirmed."
+- model: MELK-OF21
+  protocol: melk
+  identify:
+    advertised_name: "MELK-OF21*"
+    mac_prefixes: []
+    apps: ["LotusLamp X"]
+    gatt_service: FFF0
+  sold_as:
+  - brand: "(unknown)"
+    product: "LED strip"
+    model_number: null
+    source: "unknown"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "BLE name MELK-OF21, app LotusLamp X; user posted a command table in elkbledom (a different project)", url: "https://github.com/dave-code-ruiz/elkbledom/issues/172"}
+    reports: []
+  status: untested
+  features:
+    power: false
+    color: false
+    brightness: false
+    effects: false
+    per_led: false
+    state_readback: false
+  pixels: null
+  tested_by: null
+  tested_on: null
+  notes: "Needs protocol work. MELK-OF21 reportedly uses a different command layout and has no login step (no 7E 07 83 / 7E 04 04 init) compared with other MELK models; the frames in this firmware may not apply. Untested."
+- model: MELK (model suffix unknown)
+  protocol: melk
+  identify:
+    advertised_name: "unknown"
+    mac_prefixes: []
+    apps: ["Magic Lantern", "LotusLamp X"]
+    gatt_service: FFF0
+  sold_as:
+  - brand: "(title unknown)"
+    product: "MELK device listed as confirmed working in the elkbledom README (ASIN B07R7NTX6D; listing title not read)"
+    model_number: null
+    source: "Amazon US"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "named as a confirmed MELK device in a third-party README for a different project", url: "https://github.com/vhsw/elkbledom"}
+    reports: []
+  - brand: "(title unknown)"
+    product: "MELK LED strip (ASIN B09VC77GCZ; listing title not read)"
+    model_number: null
+    source: "Amazon ES"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "used as the MELK strip example in a third-party README for a different project", url: "https://github.com/vhsw/elkbledom"}
+    reports: []
+  - brand: "(unknown)"
+    product: "LED bulb strip, BLE name MELK, app LotusLamp X"
+    model_number: null
+    source: "Amazon (short link in the issue)"
+    status: candidate
+    evidence:
+    - {type: user_post, note: "user reports color, brightness and modes work but power on/off did not in elkbledom (a different project)", url: "https://github.com/dave-code-ruiz/elkbledom/issues/114"}
+    reports: []
+  status: untested
+  features:
+    power: false
+    color: false
+    brightness: false
+    effects: false
+    per_led: false
+    state_readback: false
+  pixels: null
+  tested_by: null
+  tested_on: null
+  notes: "Placeholder for MELK products whose exact model suffix is not known yet. Move each entry to its own board once the advertised name is confirmed."

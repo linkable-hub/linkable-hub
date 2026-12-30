@@ -1,0 +1,3 @@
+# Registry changes (maintainers list, bench reports, status) need a maintainer review.
+/devices/registry.yaml @tofuweasel
+/scripts/registry_table.py @tofuweasel

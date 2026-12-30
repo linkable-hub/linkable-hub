@@ -1,0 +1,34 @@
+# Bridge link, common part: loads the bridge_link component and its entities. Include bridge_link_primary.yaml or
+# bridge_link_secondary.yaml instead of this file; each of them adds its role and actions. See docs/BRIDGE_LINK.md.
+# The link key comes from your secrets.yaml (`bridge_link_key`): 32 random bytes, `openssl rand -base64 32`, the same
+# on both bridges and used for nothing else (not the API key, not the OTA password, not the mesh key).
+external_components:
+- source:
+    type: local
+    path: ../components
+  components: [bridge_link]
+
+esp32_ble:
+
+bridge_link:
+  id: bridge_link_id
+  link_key: !secret bridge_link_key
+  linked:
+    name: "Bridge link"
+  rssi:
+    name: "Bridge link RSSI"
+  last_heard:
+    name: "Bridge link last heard"
+  messages_sent:
+    name: "Bridge link messages sent"
+  messages_received:
+    name: "Bridge link messages received"
+  messages_refused:
+    name: "Bridge link messages refused"
+  # What the other bridge says about itself.
+  peer_wifi:
+    name: "Other bridge Wi-Fi"
+  peer_api:
+    name: "Other bridge API client"
+  peer_free_heap:
+    name: "Other bridge free heap"

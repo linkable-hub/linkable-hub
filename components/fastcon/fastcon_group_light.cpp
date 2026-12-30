@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Chris Valentino
+// Copyright (c) 2026 MajorMaxdom
+// License: LICENSE (GPL-3.0-or-later). Provenance: CREDITS.md.
+// A light entity for several lamps. One change of it is one command for all of them (the temporary group of lamp_set),
+// if they have the same device type; else one command per lamp. With stored_group it goes to the group the BRMesh app
+// stored in the lamps instead. The bridge never changes those groups.
+//
+// The states agree without sending anything extra:
+// - A change of the group: the lamps' own entities show it at once (LightBoard::show).
+// - A change of a lamp's entity, or a status reply it took over: the group is on if any of its lamps is on, and then
+//   shows brightness and color of the lamp that is on and changed last. With all lamps off it is off and keeps its own
+//   brightness and color for the next turn-on.
+// Lamps without an entity of their own count with what a group light last sent them.
+//
+// Between two changes for the same lamp the one asked for last wins, in whatever order ESPHome writes them (order_).
+#include "fastcon_group_light.h"
+#include "esphome/core/log.h"
+#include "esphome/components/light/light_state.h"
+#include "fastcon_controller.h"
+
+namespace esphome {
+namespace fastcon {
+
+static const char *const TAG = "fastcon.group";
+
+void FastconGroupLight::set_controller(FastconController *c) {
+  this->controller_ = c;
+  if (c != nullptr)
+    c->add_light([this](LightEntityReport &r) { return this->describe(r); });
+  this->watch_();
+}
+
+void FastconGroupLight::set_light_ids(const std::vector<uint8_t> &ids) {
+  this->light_ids_ = ids;
+  this->watch_();
+}
+
+void FastconGroupLight::watch_() {
+  if (this->controller_ != nullptr)
+    for (uint8_t id : this->light_ids_) {
+      this->controller_->light_board().watch(id);
+      this->controller_->light_board().set_type_code(id, this->type_code_);
+    }
+}
+
+void FastconGroupLight::dump_config() {
+  std::string ids;
+  for (uint8_t id : this->light_ids_)
+    ids += (ids.empty() ? "" : ", ") + std::to_string(id);
+  ESP_LOGCONFIG(TAG, "FastCon group light: lamps %s", ids.c_str());
+  const std::string problem =
+      this->controller_ == nullptr ? "" : this->controller_->group_problem(this->light_ids_, this->type_code_);
+  if (problem.empty()) {
+    ESP_LOGCONFIG(TAG, "  One command for all lamps");
+    if (this->stored_group_ != 0)
+      ESP_LOGCONFIG(TAG, "  Sent to group %u stored in the lamps", (unsigned) this->stored_group_);
+  } else {
+    ESP_LOGCONFIG(TAG, "  One command per lamp: %s", problem.c_str());
+  }
+}
+
+void FastconGroupLight::update_state(light::LightState *state) {
+  // The steps of a running transition are no new change.
+  if (!this->applying_ && this->controller_ != nullptr && !state->is_transformer_active())
+    this->order_ = this->controller_->light_board().next_order();
+}
+
+std::unique_ptr<light::LightTransformer> FastconGroupLight::create_default_transition() {
+  // A transition is asked for here; its first update_state comes only on a later loop.
+  if (!this->applying_ && this->controller_ != nullptr)
+    this->order_ = this->controller_->light_board().next_order();
+  return light::LightOutput::create_default_transition();
+}
+
+void FastconGroupLight::write_state(light::LightState *state) {
+  if (this->controller_ == nullptr)
+    return;
+  // One command per change: a transition is not sent step by step, the lamps go to its end at once.
+  const light::LightColorValues target =
+      state->is_transformer_active() ? light::LightColorValues(state->remote_values) : state->current_values;
+  if (this->first_write_) {
+    // The state restored at boot: nothing is sent. It is all that is known about lamps without their own entity.
+    this->first_write_ = false;
+    this->sent_ = target;
+    this->sent_order_ = this->order_;
+    for (uint8_t id : this->light_ids_)
+      if (!this->controller_->has_light_entity(id) && !this->controller_->light_board().find(id)->known) {
+        this->controller_->light_board().note(id, target);
+        this->controller_->note_entity_on(id, target.is_on());
+        this->controller_->lamp_shown(id, this->light_bytes_(target));
+#ifdef USE_LIGHT_SHOWS
+        this->controller_->show_values(id, this->kind_, target, this->supports_cwww_);
+#endif
+      }
+    return;
+  }
+  if (this->order_ == this->sent_order_ && same_light(target, this->sent_))
+    return;  // a later step of the same transition, or what loop() published
+  this->sent_order_ = this->order_;
+  this->sent_ = target;
+  this->send_(target);
+}
+
+void FastconGroupLight::send_(const light::LightColorValues &values) {
+  LightBoard &board = this->controller_->light_board();
+  const uint32_t order = this->order_;
+  // A lamp commanded after this change (by its own entity or another group) keeps that newer state.
+  // That state may be what the lamp showed anyway, which changes nothing on the board: then this group reads it again.
+  std::vector<uint8_t> ids;
+  for (uint8_t id : this->light_ids_) {
+    if (board.newer_than(id, order)) {
+      this->reread_ = true;
+      continue;
+    }
+    ids.push_back(id);
+    board.set_order(id, order);
+  }
+  if (ids.empty())
+    return;
+  const std::string problem = this->controller_->group_problem(ids, this->type_code_);
+  if (problem != this->problem_ && !problem.empty())
+    ESP_LOGW(TAG, "Group light: one command per lamp instead of one for all: %s", problem.c_str());
+  this->problem_ = problem;
+  // The stored group is always all of its lamps: with some left out (above), the rest are selected as a temporary group.
+  const uint8_t stored = ids.size() == this->light_ids_.size() ? this->stored_group_ : 0;
+  this->controller_->group_light_set(ids, this->kind_, this->type_code_, values, this->supports_cwww_, stored);
+  for (uint8_t id : ids) {
+    if (board.newer_than(id, order)) {
+      this->reread_ = true;
+      continue;  // an automation on this command already changed it again
+    }
+    board.note(id, values);
+    board.show(id, values);
+  }
+}
+
+bool FastconGroupLight::from_lamps_(light::LightColorValues &out) const {
+  const LightBoard::Lamp *last = nullptr;
+  bool known = false;
+  for (uint8_t id : this->light_ids_) {
+    const LightBoard::Lamp *l = this->controller_->light_board().find(id);
+    if (l == nullptr || !l->known)
+      continue;
+    known = true;
+    if (l->values.is_on() && (last == nullptr || static_cast<int32_t>(l->seen - last->seen) > 0))
+      last = l;
+  }
+  if (last != nullptr)
+    out = last->values;
+  else
+    out.set_state(false);
+  return known;
+}
+
+void FastconGroupLight::loop() {
+  if (this->controller_ == nullptr || this->state_ == nullptr || this->first_write_ || this->order_ != this->sent_order_)
+    return;  // its own change goes first
+  const uint32_t version = this->controller_->light_board().version();
+  if (version == this->seen_version_ && !this->reread_)
+    return;
+  this->seen_version_ = version;
+  this->reread_ = false;
+  const light::LightColorValues shown = this->state_->remote_values;
+  light::LightColorValues values = shown;
+  if (!this->from_lamps_(values) || same_light(values, shown))
+    return;
+  this->applying_ = true;
+  publish_light(this->state_, values);
+  this->applying_ = false;
+  this->sent_ = this->state_->current_values;  // write_state then has nothing to send
+}
+
+}  // namespace fastcon
+}  // namespace esphome

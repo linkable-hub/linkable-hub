@@ -1,0 +1,55 @@
+# Bridge link, primary: connects to the secondary and sends it queries and lamp commands. In your own YAML, give the
+# secondary's Bluetooth address (its log shows it at boot, "esp32_ble: ... MAC address"):
+#   packages:
+#     bridge_link: !include packages/bridge_link_primary.yaml
+#   bridge_link:
+#     secondary_address: !secret bridge_link_secondary_address
+packages:
+  bridge_link_common: !include bridge_link.yaml
+
+bridge_link:
+  role: primary
+  # command: lamp_set | query. result: accepted (the secondary has it), sent (a command for that light went on air),
+  # refused, no_answer (10 s), replaced (by a newer command for the light), not_confirmed (accepted, no "sent" in 15 s).
+  on_result:
+  - homeassistant.event:
+      event: esphome.bridge_link_result
+      data:
+        command: !lambda return result.command;
+        id: !lambda return to_string(result.id);
+        light_id: !lambda return to_string(result.light);
+        result: !lambda return result.result;
+        reason: !lambda return result.reason;
+  # A lamp's answer as the secondary heard it. rssi: at the secondary, 0 = not known. strong: see
+  # docs/protocols/fastcon.md.
+  on_reply:
+  - homeassistant.event:
+      event: esphome.bridge_link_reply
+      data:
+        light_id: !lambda return to_string(reply.light);
+        kind: !lambda return to_string(reply.kind);
+        data: !lambda return reply.data_hex;
+        rssi: !lambda return to_string(reply.rssi);
+        strong: !lambda 'return reply.strong ? "true" : "false";'
+
+api:
+  actions:
+  # The secondary asks these FastCon lights (1 to 8) for their state and listens for 15 s. Reads only.
+  - action: bridge_link_query
+    variables:
+      light_ids: int[]
+    then:
+    - lambda: id(bridge_link_id).query(light_ids);
+  # The secondary sets one FastCon light. Values below 0 keep the lamp's last value, as in fastcon_lamp_set.
+  - action: bridge_link_lamp_set
+    variables:
+      light_id: int
+      "on": bool
+      brightness: int
+      red: int
+      green: int
+      blue: int
+      warm: int
+      cold: int
+    then:
+    - lambda: id(bridge_link_id).lamp_set(light_id, on, brightness, red, green, blue, warm, cold);

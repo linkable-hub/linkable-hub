@@ -1,0 +1,17 @@
+# Bridge link, secondary: waits for the primary and does what it may ask (docs/BRIDGE_LINK.md lists all of it).
+#   packages:
+#     bridge_link: !include packages/bridge_link_secondary.yaml
+packages:
+  bridge_link_common: !include bridge_link.yaml
+
+bridge_link:
+  role: secondary
+
+api:
+  actions:
+  # Test: Wi-Fi off for 30 to 300 seconds, then on again by itself (a restart also brings it back).
+  - action: bridge_link_wifi_pause
+    variables:
+      seconds: int
+    then:
+    - lambda: id(bridge_link_id).wifi_pause(seconds);

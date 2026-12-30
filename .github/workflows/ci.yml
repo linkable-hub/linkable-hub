@@ -1,0 +1,153 @@
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      with: {fetch-depth: 0}
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+      with: {python-version: "3.12"}
+    # Pull requests from forks don't get the private names list: the run then warns that this part was skipped and
+    # still checks everything else.
+    # For a pull request GitHub checks out a trial merge that it commits itself, with the contributor's account email.
+    # That commit never reaches main, so the history is read from the pull request's own last commit. The files are
+    # still checked as merged.
+    - run: python3 scripts/check_secrets.py --history --range "$LAST_COMMIT"
+      env:
+        LAST_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        CHECK_SECRETS_PRIVATE_NAMES: ${{ secrets.CHECK_SECRETS_PRIVATE_NAMES }}
+    - run: tests/secrets/run.sh
+    - name: gitleaks (generic secrets, whole history)
+      run: |
+        curl -sSfL -o gl.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz
+        echo "${GITLEAKS_SHA256}  gl.tgz" | sha256sum -c -
+        tar -xzf gl.tgz gitleaks
+        ./gitleaks git --redact --no-banner .
+      env:
+        GITLEAKS_SHA256: "fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e"
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+      with: {python-version: "3.12"}
+    - run: pip install "reuse==6.3.0"
+    - run: reuse lint
+  host-tests:
+    runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT: "1.65.2"   # decides which Chromium as well
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      with: {fetch-depth: 2}   # a pull request is checked out as a merge: its first parent is the branch it goes into
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+      with: {python-version: "3.12"}
+    # tests/bridge_link: libcrypto for the test crypto, mbedTLS for the crypto the bridges run
+    - run: sudo apt-get update && sudo apt-get install -y libssl-dev libmbedtls-dev
+    - run: pip install pyyaml cryptography -r addon/requirements.txt
+    # The add-on's browser tests take a few minutes. On a pull request they run only if it changes the add-on or its tests.
+    - name: Are the browser tests needed?
+      if: github.event_name == 'pull_request'
+      run: |
+        if git diff --quiet HEAD^1 HEAD -- addon tests/addon .github/workflows/ci.yml; then
+          echo "BROWSER_TESTS=skip" >> "$GITHUB_ENV"
+        fi
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+      if: env.BROWSER_TESTS != 'skip'
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ env.PLAYWRIGHT }}
+    - name: Playwright and Chromium
+      if: env.BROWSER_TESTS != 'skip'
+      run: |
+        pip install "playwright==$PLAYWRIGHT"
+        playwright install --with-deps --only-shell chromium   # downloads nothing that the cache has brought
+    - run: tests/run.sh
+      env:
+        REQUIRE_MBEDTLS: "1"
+  sanitizers:   # the C++ host tests again with AddressSanitizer and UndefinedBehaviorSanitizer
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+      with: {python-version: "3.12"}
+    - run: sudo apt-get update && sudo apt-get install -y libssl-dev libmbedtls-dev
+    - run: pip install pyyaml cryptography
+    - run: scripts/sanitize_tests.sh
+      env:
+        REQUIRE_MBEDTLS: "1"
+  esphome-config:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        esphome: ["2026.10.1", "2026.12.2"]   # the oldest and newest version this project is tested with
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+      with: {python-version: "3.12"}
+    - run: pip install "esphome==${{ matrix.esphome }}"
+    - run: scripts/check_configs.sh   # every example, plus one config with both protocols, the self-test, the lamp clocks and light shows
+    - run: scripts/check_template.sh
+  # Pull requests: two firmwares that together have every component in them, except the bridge link's secondary side, on
+  # the newest version. That side, the Bluetooth proxy, the template and the older version are compiled after the merge.
+  compile-pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      LINKABLE_HUB_ALLOW_EXAMPLE_KEY: "1"   # the examples are built with the public example key
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      with: {fetch-depth: 2}   # the trial merge and the main it is merged into
+    - name: Does this change only text?
+      id: changes
+      run: |
+        files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+        sed 's/^/changed: /' <<< "$files"
+        if [ -n "$files" ] && ! grep -qv '\.md$' <<< "$files"; then
+          echo "Only .md files changed, so nothing is compiled."
+        else
+          echo "compile=yes" >> "$GITHUB_OUTPUT"
+        fi
+    - if: steps.changes.outputs.compile == 'yes'
+      uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+      with: {python-version: "3.12"}
+    - if: steps.changes.outputs.compile == 'yes'
+      run: pip install "esphome==2026.12.2"
+    - if: steps.changes.outputs.compile == 'yes'
+      run: scripts/check_configs.sh --compile   # both protocols, the self-test, the lamp clocks and light shows, ESP32
+    - if: steps.changes.outputs.compile == 'yes'
+      run: cp examples/secrets.example.yaml examples/secrets.yaml && esphome compile examples/bridge-link-primary.yaml   # ESP32-S3
+  # main and release tags: every example on both versions
+  compile:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        esphome: ["2026.10.1", "2026.12.2"]   # the oldest and newest version this project is tested with
+    env:
+      LINKABLE_HUB_ALLOW_EXAMPLE_KEY: "1"   # the examples are built with the public example key
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+      with: {python-version: "3.12"}
+    - run: pip install "esphome==${{ matrix.esphome }}"
+    - run: cp examples/secrets.example.yaml examples/secrets.yaml
+    - run: esphome compile examples/melk-basic.yaml
+    - run: esphome compile examples/with-bluetooth-proxy.yaml
+    - run: esphome compile examples/fastcon-basic.yaml
+    - run: esphome compile examples/fastcon-group.yaml
+    - run: esphome compile examples/fastcon-shows.yaml
+    - run: esphome compile examples/melk-fastcon.yaml   # both protocols in one firmware
+    - run: esphome compile examples/bridge-link-primary.yaml   # ESP32-S3
+    - run: esphome compile examples/bridge-link-secondary.yaml
+    - run: scripts/check_configs.sh --compile   # both protocols, the self-test, the lamp clocks and light shows in one firmware
+    - run: scripts/check_template.sh --compile

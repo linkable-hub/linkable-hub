@@ -1,0 +1,270 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Chris Valentino
+import {confirmFirst, h, icon, say, toast} from "./util.js";
+import {count} from "./text.js";
+import {topBar} from "./parts.js";
+import {lampsPage, list, wide} from "./lamps.js";
+import {groupPage, groupsPage} from "./groups.js";
+import {effectsPage} from "./effects.js";
+import {forgetColors, lampPage, severalPage} from "./lamp.js";
+import {leaveOrder, orderPage, showsPage} from "./shows.js";
+import {bridgesPage} from "./bridges.js";
+import {forgetImport, importPage, networksPage} from "./networks.js";
+import {exportPage, forgetExport} from "./export.js";
+import {networkPage} from "./network.js";
+import {pairPage} from "./pair.js";
+import {forgetRekey, rekeyPage} from "./rekey.js";
+import {samePage} from "./same.js";
+import {forgetSupport, supportLink, supportPage} from "./support.js";
+
+const app = document.getElementById("app");
+const POLL_MS = 2000;
+let view = null, revision = "", clock = 0, lost = false, held = false, wanted = false, epoch = 0, queue = Promise.resolve(), busy = 0, pressed = false;
+const questions = new Map();  // requests on the way that may be answered with a question -> how many alike, and whether one was asked
+const plays = new Set();      // the shows that were asked for and did not start yet; Stop ends them
+const starts = new Map();     // the same for effects: with their lamps, because Stop is for some lamps only
+const withMembers = ids => ids.flatMap(id => [id, ...(view.lamps.find(l => l.id === id)?.members || []).map(m => m.id)]);
+
+// -- theme: Home Assistant's own setting if this page can see it, else the browser's --------------------------------------
+const light = matchMedia("(prefers-color-scheme: light)");
+function theme() {
+  let dark;
+  try {
+    if (parent !== window) dark = parent.document.querySelector("home-assistant")?.hass?.themes?.darkMode;
+  } catch { /* another origin */ }
+  const name = (dark ?? !light.matches) ? "dark" : "light";
+  if (document.documentElement.dataset.theme !== name) document.documentElement.dataset.theme = name;
+}
+light.addEventListener("change", theme);
+theme();
+
+// -- talking to the add-on. Relative addresses, because Home Assistant puts the page under a path of its own --------------
+async function load() {
+  const mine = epoch;
+  try {
+    const response = await fetch(`api/state?have=${encodeURIComponent(revision)}`, {signal: AbortSignal.timeout(10000)});
+    if (!response.ok) throw new Error(response.status);
+    const answer = await response.json();
+    if (mine !== epoch || busy) return;        // asked before a command: old news
+    const first = lost || !view, old = clock;
+    clock = answer.now - performance.now();
+    lost = false;
+    if (answer.view) { view = answer.view; revision = answer.revision; }
+    settle(true);
+    if (answer.view || first || Math.abs(clock - old) > 5000) render();
+  } catch {
+    if (!lost) { lost = true; render(); }
+  }
+}
+
+// again: what to do with a yes, if the add-on wants one first.
+// again: sends it once more, with the lights of the question that the user said yes to.
+function post(path, data, done, atOnce, again) {
+  epoch++;
+  busy++;
+  const ends = new AbortController();
+  if (path === "shows/play") plays.add(ends);
+  if (path === "shows/stop") {
+    for (const play of plays) play.abort();
+    plays.clear();
+  }
+  if (path === "effects/start") starts.set(ends, withMembers(data.lamps));
+  if (path === "effects/stop") {
+    const these = new Set(withMembers(data.lamps));
+    for (const [start, ids] of starts) if (ids.some(id => id && these.has(id))) { start.abort(); starts.delete(start); }
+  }
+  const mine = path === "shows/play" ? plays : path === "effects/start" ? starts : null;
+  const key = JSON.stringify([path, data]), alike = again && (questions.get(key) || {left: 0, asked: false});
+  if (again) { alike.left++; questions.set(key, alike); }
+  const send = async () => {
+    let good = null;                   // the answer, for those who wait for it
+    const timer = setTimeout(() => ends.abort(), path.startsWith("rekey/") ? 20000 : 60000);       // those answer at once
+    try {                              // a show that Stop has ended is not sent any more: its signal is spent
+      const response = await fetch(`api/${path}`, {method: "POST", body: JSON.stringify(data),
+        headers: {"Content-Type": "application/json", "X-Lamp-Page": "1"}, signal: ends.signal});
+      const answer = await response.json().catch(() => ({}));
+      if (answer.ask && again) {
+        if (!alike.asked) confirmFirst(answer.ask.title, answer.ask.lines, answer.ask.yes, () => again(answer.ask.lights));     // once for a double tap
+        alike.asked = true;
+      }
+      else if (!response.ok) toast(answer.error || "That did not work.");
+      else {
+        good = answer;
+        if (done) toast(done(answer));
+      }
+    } catch {
+      if (!mine || mine.has(ends)) toast("The add-on did not answer.");
+    }
+    clearTimeout(timer);
+    mine?.delete(ends);
+    busy--;
+    epoch++;
+    revision = "";
+    await load();
+    if (again && !--alike.left) questions.delete(key);
+    return good;
+  };
+  return atOnce ? send() : queue = queue.then(send);
+}
+
+// Some steps take minutes. The add-on answers at once with the ID of the step, and says in its state how it ended.
+const steps = new Map();      // ID -> what waits for the answer
+let soon = 0;
+function settle(news) {
+  for (const [id, end] of steps) {
+    const step = view?.steps?.find(s => s.id === id);
+    if (step ? step.working : !news) continue;
+    steps.delete(id);
+    if (!step) toast("The add-on was restarted, or this took too long. Look at the page how far it got.");
+    else if (step.error) toast(step.error);
+    end(step?.answer ?? null);
+  }
+  clearTimeout(soon);
+  if (steps.size) soon = setTimeout(load, 700);
+}
+async function step(path, data) {
+  const answer = await post(path, data, null, true);
+  return answer?.step ? new Promise(end => { steps.set(answer.step, end); settle(false); }) : answer;
+}
+const lamps = (text, left) => answer => text(count(answer.done, "light")) + (answer.left ? ` ${left(count(answer.left, "light"))}` : "");
+const act = {
+  light: (ids, change) => post("light", {lamps: ids, change}, ids.length > 1 ? lamps(n => `Sent to ${n}.`, n => `Left out ${n} that cannot do this.`) : null),
+  ask: ids => post("ask", {lamps: ids}, lamps(n => `Asking ${n}. This takes up to 15 seconds.`, n => `Left out ${n}: no lamp number, or the bridge does not offer it.`)),
+  identify: ids => post("identify", {lamps: ids}, lamps(n => `${n} will blink.`, n => `Left out ${n}: no lamp number, or the bridge does not offer it.`)),
+  info: ids => post("info", {lamps: ids}, () => "Reading what the bridge knows."),
+  stats: ids => post("stats", {lamps: ids}, () => "Reading what the bridge has counted."),
+  area: (ids, area) => post("area", {lamps: ids, area}, () => "Saved in Home Assistant."),
+  effect: (ids, effect) => post("effects/start", {lamps: ids, effect}, lamps(n => `Effect sent to ${n}.`, n => `Left out ${n} that cannot run it.`)),
+  effectEnd: ids => {
+    toast("Stopping…");
+    post("effects/stop", {lamps: ids}, answer => `Stop sent to ${count(answer.done, "light")}. ${answer.note}`.trim(), true);
+  },
+  play: show => post("shows/play", {show}, () => "Show started."),
+  stop: () => {
+    toast("Stopping…");
+    post("shows/stop", {}, answer => answer.text, true);     // never behind other requests
+  },
+  order: order => post("order", {order}),
+  call: (path, data, atOnce, again) => post(path, data, null, atOnce, again),     // resolves to the answer, or to null after telling what went wrong
+  step,                                           // the same for what may take minutes
+  lamp: data => post("lamp", data, () => "Saved in the add-on.", false, confirm => act.lamp({...data, confirm})),
+  bridge: data => post("bridge", data, () => "Saved in the add-on."),
+  same: (pairs, same, confirm) => post("same", {pairs, same, ...confirm && {confirm}}, () => same ? "Now listed as one lamp." : same === false ? "Now listed as separate lamps." : "Undone.",
+    false, confirm => act.same(pairs, same, confirm)),
+  way: (lamp, way) => post("way", {lamp, way}, () => "Saved in the add-on."),
+};
+
+// -- drawing --------------------------------------------------------------------------------------------------------------
+const NAV = [["#/lights", "bulb", "Lights"], ["#/groups", "group", "Groups"], ["#/effects", "effect", "Effects"], ["#/shows", "play", "Shows"], ["#/bridges", "bridge", "Bridges"]];
+function route() {
+  const [, name, id, from] = location.hash.split("/");
+  let lamp = "";
+  try { lamp = decodeURIComponent(id || ""); } catch { /* not an address of ours */ }
+  const group = name === "lamp" && view?.lamps?.find(l => l.id === lamp && l.kind === "group");
+  if (group) return [context => groupPage(context, group), lamp, "#/groups"];
+  const parent = name === "lamp" && from && view?.lamps?.find(l => l.kind === "group" && encodeURIComponent(l.id) === from);
+  if (parent) return [context => lampPage(context, lamp, `#/lamp/${from}`), lamp, "#/groups"];
+  if (name === "groups") return [groupsPage, "", "#/groups"];
+  if (name === "effects") return [effectsPage, "", "#/effects"];
+  return name === "lamp" ? [lampPage, lamp, "#/lights"] : name === "several" ? [severalPage, "", "#/lights"] : name === "same" ? [samePage, "", "#/lights"] : name === "shows" ? [showsPage, "", "#/shows"]
+    : name === "order" ? [orderPage, "", "#/shows"] : name === "bridges" ? [bridgesPage, "", "#/bridges"] : name === "networks" ? [networksPage, "", "#/bridges"]
+    : name === "network" ? [networkPage, lamp, "#/bridges"] : name === "rekey" ? [rekeyPage, lamp, "#/bridges"] : name === "export" ? [exportPage, "", "#/bridges"]
+    : name === "import" ? [importPage, "", "#/bridges"] : name === "pair" ? [pairPage, "", "#/bridges"] : name === "support" ? [supportPage, "", "#/bridges"]
+    : [lampsPage, "", "#/lights"];      // also an old #/lamps
+}
+
+function hold(on, redraw) {
+  held = on;
+  if (redraw) pressed = false;      // the slider knows that its touch is over
+  if (!on && (wanted || redraw)) render();
+}
+
+// A button that is replaced while a finger is on it never gets its click. So nothing is redrawn until the click had its chance.
+const touching = new Set();
+let release = 0;
+function press(ms) {          // how long at most, so that a lost "up" cannot stop the page
+  pressed = true;
+  clearTimeout(release);
+  release = setTimeout(letGo, ms);
+}
+function letGo() {
+  clearTimeout(release);
+  touching.clear();
+  pressed = false;
+  if (wanted) render();
+}
+const up = () => { if (pressed) press(300); };      // on a touch screen the click comes a little later
+addEventListener("pointerdown", e => { touching.add(e.pointerId); press(10000); }, true);
+for (const kind of ["pointerup", "pointercancel"]) addEventListener(kind, e => { touching.delete(e.pointerId); if (!touching.size) up(); }, true);
+addEventListener("keydown", e => { if (e.key === " " && e.target.closest?.("button, input[type=checkbox]")) press(10000); }, true);
+addEventListener("keyup", up, true);
+addEventListener("blur", letGo);
+addEventListener("click", () => {     // here it is; what it does may redraw at once
+  pressed = false;
+  clearTimeout(release);
+  release = setTimeout(letGo, 0);
+}, true);
+
+function render() {
+  if (held || pressed || document.querySelector("dialog[open]")) { wanted = true; return; }
+  wanted = false;
+  const [page, id, tab] = route();
+  const context = {view, now: clock + performance.now(), act, render, hold, go: hash => { location.hash = hash; }};
+  const parts = !view ? {top: topBar(lost ? "No connection" : "Loading"), body: h("p", {class: "empty"}, lost ? "The add-on does not answer. Trying again." : "")}
+    : !view.ready && page !== supportPage ? {top: topBar("Waiting for Home Assistant"), body: h("div", {class: "page"},
+      h("p", {class: "empty"}, "The add-on has no connection to Home Assistant yet. It keeps trying."), supportLink())}
+    : page(context, id);
+  document.getElementById("banner").replaceChildren(...[
+    view?.preview && h("p", {class: "banner"}, "Preview with saved data. Nothing is sent."),
+    lost && view && h("p", {class: "banner bad"}, "The add-on does not answer. What you see may be old.")].filter(Boolean));
+
+  const active = document.activeElement, focus = active?.dataset?.k;
+  const caret = ["search", "text", "textarea", "password"].includes(active?.type) ? [active.selectionStart, active.selectionEnd] : null;
+  const scrolled = [...app.querySelectorAll(".scroller")].map(n => [n.dataset.k, n.scrollLeft]);
+  const y = scrollY;
+  const nav = h("nav", {class: wide() ? "tabs" : "nav", "aria-label": "Pages"}, NAV.map(([href, sign, text]) =>
+    h("a", {href, k: href, "aria-current": tab === href ? "page" : null}, h("span", {class: "blob"}, icon(sign)), text)));
+  app.replaceChildren(h("div", {class: "tops"}, wide() && nav, parts.top), h("main", {class: parts.wide ? "wide" : ""}, parts.body),
+    h("div", {class: "bottom"}, parts.foot, parts.bar || (!wide() && nav)));
+  for (const [k, left] of scrolled) {
+    const node = app.querySelector(`[data-k="${k}"]`);
+    if (node) node.scrollLeft = left;
+  }
+  document.documentElement.style.setProperty("--bar-height", `${app.querySelector(".bottom").offsetHeight}px`);     // for the toast
+  scrollTo(0, y);
+  if (focus) {
+    const node = app.querySelector(`[data-k="${CSS.escape(focus)}"]`);
+    node?.focus({preventScroll: true});
+    if (caret && node) node.setSelectionRange(...caret);
+  }
+}
+
+const places = {};
+let here = location.hash;
+addEventListener("hashchange", () => {
+  places[here] = scrollY;
+  here = location.hash;
+  document.querySelector("dialog[open]")?.close();
+  leaveOrder();
+  forgetImport();
+  forgetExport();
+  forgetRekey();
+  forgetSupport();
+  held = pressed = false;
+  forgetColors();
+  say("");
+  render();
+  scrollTo(0, here.startsWith("#/lamp/") ? 0 : places[here] || 0);
+  app.querySelector("h1")?.focus({preventScroll: true});
+});
+addEventListener("resize", () => render());
+addEventListener("close", () => { if (wanted) render(); }, true);
+addEventListener("keydown", e => {
+  if (e.key === "Escape" && list.picking && !document.querySelector("dialog[open]")) { list.picking = false; list.picked.clear(); render(); }
+});
+history.scrollRestoration = "manual";
+setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
+setInterval(() => { if (view && !document.hidden) { theme(); render(); } }, 20000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { theme(); load(); } });
+render();
+load();

@@ -1,0 +1,185 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Chris Valentino
+"""The allow-list. Every call to Home Assistant passes check() right before it is sent (hub.py), whoever made it.
+
+What is not described here cannot be sent: no raw frames, no stored lamp settings, no resets.
+Pairing is there for one lamp at a time: the one the user has confirmed (Allowed.pair), never "any lamp". With force only for a lamp that
+gets the new key of its network and keeps its number (Allowed.force).
+Keys of a bridge change only while the user changes the key of a network: each such call must be the one that rekey.py is making (Allowed.key).
+"""
+import re
+from dataclasses import dataclass, field
+
+from .effects import PRESETS, SPEED_MAX
+
+MAX_LAMPS_PER_ACTION = 8     # an empty list would mean "every lamp" to the bridge, so it is refused
+SHOWS_MAX = 8                # lamp_show_pick knows shows 0 to 8
+SHOW_HOLD_S = 20             # how long the bridge keeps the last picture of a show
+
+
+class Refused(Exception):
+    """The call is not on the list."""
+
+
+class NotReady(Exception):
+    """Home Assistant cannot be reached."""
+
+
+class NotTaken(NotReady):
+    """The call surely had no effect: Home Assistant said no, or it never got it. A plain NotReady or a timeout leaves that open."""
+
+
+@dataclass(frozen=True)
+class Call:
+    domain: str
+    service: str
+    data: dict = field(default_factory=dict, repr=False)     # it can hold a key
+
+
+@dataclass(frozen=True)
+class Allowed:
+    """What exists right now: only these may be named in a call."""
+    lights: frozenset
+    prefixes: frozenset      # action name prefixes of the bridges, e.g. "ble_bridge"
+    scripts: frozenset
+    services: frozenset      # names in the esphome domain
+    stoppable: frozenset = frozenset()   # scripts that are shows, the only ones that may be stopped
+    effects: frozenset = frozenset()     # (light, effect) for every effect a light offers itself
+    areas: frozenset = frozenset()       # Home Assistant's own areas
+    pair: tuple | None = None            # (action name prefix, lamp number, device ID) that may be paired right now
+    force: bool = False                  # that lamp keeps its number, which the bridge has with another key
+    key: Call | None = field(default=None, repr=False)      # the one call about keys that may be made right now
+
+
+@dataclass(frozen=True)
+class AreaChange:
+    """The only thing the add-on may change in Home Assistant's registry: which area a light is in. None: no area of its own."""
+    entity_id: str
+    area_id: str | None
+
+
+def _int(low, high):
+    return lambda v: type(v) is int and low <= v <= high
+
+
+def _light_ids(v):
+    return type(v) is list and 1 <= len(v) <= MAX_LAMPS_PER_ACTION and all(_int(1, 255)(i) for i in v) \
+        and len(set(v)) == len(v)
+
+
+NOBODY = "0" * 12            # no lamp has this device ID: the bridge lists who answers and pairs none
+PAIR = "fastcon_pair_device"
+
+
+def _device_id(v):
+    return type(v) is str and re.fullmatch(r"[0-9a-f]{12}", v) is not None
+
+
+# Action of a bridge -> the fields it needs, all of them and no others.
+BRIDGE_ACTIONS = {
+    "fastcon_query_state": {"light_ids": _light_ids, "kind": _int(0, 0)},
+    "fastcon_lamp_info": {"light_ids": _light_ids},
+    "fastcon_lamp_identify": {"light_ids": _light_ids, "times": _int(1, 5)},
+    "fastcon_link_stats": {"light_ids": _light_ids},
+    # Asks the bridge to tell again what it knows. Sends nothing to a lamp, so here the empty list (all) is meant, and only that.
+    "fastcon_lamp_report": {"light_ids": lambda v: type(v) is list and not v},
+    # A preset by its name only: no steps of one's own, and the preset decides whether it jumps.
+    "fastcon_effect": {"light_ids": _light_ids, "preset": lambda v: type(v) is str and v in PRESETS, "steps_hex": lambda v: v == "",
+                       "speed": _int(1, SPEED_MAX), "jump": lambda v: v is False},
+    # Ends the resending of an older command at a bridge, before another bridge changes the lamp. Sends nothing to a lamp.
+    "fastcon_delivery_cancel": {"light_ids": _light_ids},
+    "lamp_show_pick": {"show": _int(0, SHOWS_MAX), "hold_s": _int(0, 60)},
+    "lamp_show_stop": {"hold_s": _int(0, 60)},
+    "light_show_stop": {},       # only stopping: light_show_start is not here
+    PAIR: {"light_id": _int(1, 255), "seconds": _int(10, 120), "device_id": _device_id, "force": lambda v: type(v) is bool},
+    "fastcon_stop_pairing": {},
+    "fastcon_clear_pairing": {},
+}
+# The same for the bridge's keys. These need Allowed.key too.
+KEY_ACTIONS = {
+    "fastcon_set_key": {"kvno": _int(1, 255), "key_hex": lambda v: type(v) is str and re.fullmatch(r"(?!0{8})[0-9a-f]{8}", v) is not None,
+                        "make_active": lambda v: type(v) is bool},
+    "fastcon_use_key": {"kvno": _int(1, 255)},
+    # Sends nothing to a lamp, so here all lamps of a network at once are fine.
+    "fastcon_set_light_kvno": {"light_ids": lambda v: type(v) is list and 1 <= len(v) <= 255 and len(set(map(str, v))) == len(v) and all(_int(1, 255)(i) for i in v),
+                               "kvno": _int(1, 255)},
+    "fastcon_forget_key": {"kvno": _int(1, 255)},
+    "fastcon_verify_key": {"light_ids": _light_ids, "kvno": _int(1, 255), "listen_seconds": _int(1, 30)},
+}
+LIGHT_FIELDS = {
+    "brightness": _int(1, 255),
+    "white": _int(1, 255),
+    "color_temp_kelvin": _int(1000, 12000),
+    "rgb_color": lambda v: type(v) is list and len(v) == 3 and all(_int(0, 255)(c) for c in v),
+}
+COLOR_FIELDS = {"white", "color_temp_kelvin", "rgb_color"}
+SCRIPT_ID = re.compile(r"script\.[a-z0-9_]+")
+
+
+def check(call, allowed):
+    """Raises Refused unless the call is exactly one of the few this add-on may make."""
+    if type(call.data) is not dict:
+        raise Refused("data")
+    if call.domain == "light":
+        _check_light(call, allowed)
+    elif call.domain == "esphome":
+        _check_bridge(call, allowed)
+    elif call.domain == "script":
+        these = {"turn_on": allowed.scripts, "turn_off": allowed.stoppable}.get(call.service)
+        if these is None or set(call.data) != {"entity_id"}:
+            raise Refused("script")
+        script = call.data["entity_id"]
+        if type(script) is not str or not SCRIPT_ID.fullmatch(script) or script not in these:
+            raise Refused("script")
+    else:
+        raise Refused("domain")
+
+
+def check_area(change, allowed):
+    """Raises Refused unless it moves a light of the bridges to an area that Home Assistant has. Returns the fields to send."""
+    if type(change.entity_id) is not str or change.entity_id not in allowed.lights:
+        raise Refused("light")
+    if change.area_id is not None and (type(change.area_id) is not str or change.area_id not in allowed.areas):
+        raise Refused("area")
+    return {"entity_id": change.entity_id, "area_id": change.area_id}
+
+
+def _check_light(call, allowed):
+    lights = call.data.get("entity_id")
+    if type(lights) is not list or not lights or not all(type(i) is str and i in allowed.lights for i in lights):
+        raise Refused("light")
+    rest = {k: v for k, v in call.data.items() if k != "entity_id"}
+    if call.service == "turn_off":
+        if rest:
+            raise Refused("light fields")
+    elif call.service == "turn_on":
+        if "effect" in rest:        # alone, and only one that each of the lights offers itself
+            if type(rest["effect"]) is not str or len(rest) > 1 or not all((i, rest["effect"]) in allowed.effects for i in lights):
+                raise Refused("effect")
+            return
+        if len(COLOR_FIELDS & set(rest)) > 1 or ("white" in rest and "brightness" in rest):
+            raise Refused("light fields")
+        for name, value in rest.items():
+            if name not in LIGHT_FIELDS or not LIGHT_FIELDS[name](value):
+                raise Refused("light fields")
+    else:
+        raise Refused("light service")
+
+
+def _check_bridge(call, allowed):
+    if call.service not in allowed.services:
+        raise Refused("action")
+    for prefix in allowed.prefixes:
+        action = call.service.removeprefix(prefix + "_") if call.service.startswith(prefix + "_") else None
+        fields = {**BRIDGE_ACTIONS, **KEY_ACTIONS}.get(action)
+        if fields is not None:
+            if set(call.data) != set(fields) or not all(ok(call.data[name]) for name, ok in fields.items()):
+                raise Refused("action fields")
+            if call.service == f"{prefix}_{PAIR}" and (prefix, call.data["light_id"], call.data["device_id"]) != allowed.pair:
+                raise Refused("not the lamp the user has confirmed")
+            if action == PAIR and call.data["force"] is not (allowed.force and call.data["device_id"] != NOBODY):
+                raise Refused("force")
+            if action in KEY_ACTIONS and call != allowed.key:
+                raise Refused("not a step of a key change")
+            return
+    raise Refused("action")

@@ -1,0 +1,42 @@
+# One firmware for both protocols: a MELK lamp and a FastCon / BRMesh lamp on the same ESP32.
+# melk uses one BLE connection slot; fastcon advertises and uses none (components/README.md).
+esphome:
+  name: ble-bridge-multi
+  friendly_name: BLE Bridge
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+- platform: esphome
+  password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none   # keeps BLE and Wi-Fi coexistence reliable
+
+packages:
+  melk: !include ../packages/melk.yaml
+  fastcon: !include ../packages/fastcon.yaml
+
+light:
+- platform: melk
+  melk_id: melk_controller
+  mac_address: BE:28:4A:00:00:00   # your MELK lamp's Bluetooth address
+  name: "Floor lamp"
+- platform: fastcon
+  controller_id: fastcon_controller
+  light_id: 1
+  name: "Garden light"
+  light_type: rgbw
+  default_transition_length: 0s
+  gamma_correct: 1.0

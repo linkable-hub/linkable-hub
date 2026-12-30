@@ -1,0 +1,40 @@
+# Two bridges, one link: this is the secondary, near the FastCon lamps the primary can't reach. The primary connects to
+# it (examples/bridge-link-primary.yaml). See docs/BRIDGE_LINK.md.
+esphome:
+  name: ble-bridge-secondary
+  friendly_name: BLE Bridge Secondary
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  reboot_timeout: 0s   # keep running, and linked, without Home Assistant (default: restart after 15 min)
+  encryption:
+    key: !secret api_key
+
+ota:
+- platform: esphome
+  password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none
+  reboot_timeout: 1h   # not 0s: a restart is the only cure for stuck Wi-Fi (docs/BRIDGE_LINK.md)
+
+packages:
+  fastcon: !include ../packages/fastcon.yaml
+  bridge_link: !include ../packages/bridge_link_secondary.yaml
+
+light:
+- platform: fastcon
+  controller_id: fastcon_controller
+  light_id: 1
+  name: "Garden light"
+  light_type: rgbw
+  default_transition_length: 0s
+  gamma_correct: 1.0

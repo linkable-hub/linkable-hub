@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Chris Valentino -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>LinkaBLE Hub</title>
+<script>
+// A file of the page may get lost on its way, for example when the network changes. Then the page loads again, as soon as the add-on answers, and waits
+// longer each time. This has to be in here, before all other files. server.py allows exactly this text.
+addEventListener("error", e => {
+  if (!["SCRIPT", "LINK"].includes(e.target.tagName) || window.again) return;
+  window.again = true;
+  let tries = 0;
+  try {
+    tries = Number(sessionStorage.getItem("lampui-tries")) || 0;
+    sessionStorage.setItem("lampui-tries", tries + 1);
+  } catch { tries = 5; }      // it cannot count here
+  const go = () => fetch("", {cache: "no-store"}).then(r => r.ok ? location.reload() : Promise.reject()).catch(() => setTimeout(go, 5000));
+  setTimeout(go, Math.min(1000 * 2 ** tries, 60000));
+}, true);
+addEventListener("load", () => {
+  if (!window.again) try { sessionStorage.removeItem("lampui-tries"); } catch { /* not allowed here */ }
+});
+</script>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div id="banner"></div>
+<div id="app"><p class="empty">Loading.</p><p class="empty late">The page did not load completely. <a href="">Try again</a></p></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>This page needs JavaScript.</noscript>
+</body>
+</html>

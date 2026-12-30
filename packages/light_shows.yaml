@@ -1,0 +1,39 @@
+# Light shows on FastCon lamps (experimental, docs/SHOWS.md): the actions to start and stop one, and its state.
+# Include it after packages/fastcon.yaml and list your lamps in your own YAML:
+#   packages:
+#     fastcon: !include packages/fastcon.yaml
+#     light_shows: !include packages/light_shows.yaml
+#   light_shows:
+#     lamps: [1, 2, 3, 4]    # light IDs, in the order a show runs along them
+# Without this package (or another `light_shows:` block) nothing of it is compiled in.
+external_components:
+- source:
+    type: local
+    path: ../components
+  components: [light_shows]
+
+light_shows:
+  id: light_shows_player
+  # shows: [breathing, chase, roll_the_dice, my_shows/my_own.yaml]    # default: the three that come with it
+  # max_run_time: 10min    # a show that nobody stops ends then
+  # "off", "playing: chase", "restoring" (the lamps get back what they showed), or "refused: ..."
+  status:
+    name: "Light show"
+
+api:
+  actions:
+  # `show`: the file name without .yaml. `acknowledge_flashes`: true only for a show with flashes, and only if nobody who
+  # can see the lamps has photosensitive epilepsy; for the shows that come with it: false. `seconds`: end earlier than
+  # max_run_time, 0 = no.
+  # `light_ids`: only these of your `lamps:`, in any order; [] = all. For a room or a group, list its lamps.
+  - action: light_show_start
+    variables:
+      show: string
+      acknowledge_flashes: bool
+      seconds: int
+      light_ids: int[]
+    then:
+    - lambda: id(light_shows_player).start(show, acknowledge_flashes, seconds, light_ids);
+  - action: light_show_stop
+    then:
+    - lambda: id(light_shows_player).stop();

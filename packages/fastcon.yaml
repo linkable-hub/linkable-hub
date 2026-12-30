@@ -1,0 +1,384 @@
+# FastCon / BRMesh protocol package: loads the fastcon component and exposes API actions to Home Assistant.
+# Include it from a local copy of this repo with `packages: fastcon: !include packages/fastcon.yaml`.
+# The mesh key comes from your secrets.yaml (`fastcon_mesh_key`), never from this file.
+# Lights themselves are declared in your own YAML (see examples/fastcon-basic.yaml, and fastcon-group.yaml for several lamps in one light).
+# Protocol notes, key ring and pairing: docs/protocols/fastcon.md.
+external_components:
+- source:
+    type: local
+    path: ../components
+  components: [fastcon]
+
+esp32_ble:
+
+fastcon:
+  id: fastcon_controller
+  mesh_key: !secret fastcon_mesh_key
+  # Commands that change settings stored in the lamps (groups, stored scenes, power-loss mode, lock, ...)
+  # are refused unless this is true. Leave it off unless you know the effect.
+  allow_persistent_commands: false
+  # After fastcon_query_state the bridge listens this long for the answers. Without it (0s) it asks but hears nothing, unless
+  # something else listens at that moment. Light commands don't wait for it.
+  query_listen: 4s
+  pairing_status:
+    name: "FastCon pairing"
+  key_ring:
+    name: "FastCon key ring"
+  # Link statistics (fastcon_link_stats below): one Home Assistant event per light. Reply sources are 16-bit hashes
+  # of the Bluetooth addresses; the full addresses stay in the bridge's RAM and are never logged or sent.
+  # Triples are min/avg/max, copies is avg/max, hists count answers at attempt 1/2/3/4+; "-" or -1 = no data yet.
+  # quality: answer rate, average attempts to the first answer, average copies per reply, average RSSI and the
+  # share of answers to direct sends. `stats` is a const reference: these lambdas do not copy it.
+  on_link_stats:
+  - homeassistant.event:
+      event: esphome.fastcon_link_stats
+      data:
+        light_id: !lambda return to_string(stats.light_id);
+        group: !lambda return to_string(stats.group);
+        key: !lambda return stats.key;
+        queries: !lambda return to_string(stats.queries);
+        answered: !lambda return to_string(stats.answered);
+        rate: !lambda return to_string(stats.rate);
+        window: !lambda return to_string(stats.window);
+        direct: !lambda return to_string(stats.direct_answered) + "/" + to_string(stats.direct_queries);
+        relay: !lambda return to_string(stats.relay_answered) + "/" + to_string(stats.relay_queries);
+        lat_ms: !lambda return stats.lat_ms;
+        replies: !lambda return to_string(stats.replies);
+        rssi: !lambda return stats.rssi;
+        sources: !lambda 'return to_string(stats.sources) + (stats.sources_more ? "+" : "");'
+        source_hashes: !lambda return stats.source_hashes;
+        last_heard_ms: !lambda return to_string(stats.last_heard_ms);
+        attempts_direct: !lambda return stats.attempts_direct + " " + stats.direct_attempts_hist;
+        attempts_relay: !lambda return stats.attempts_relay + " " + stats.relay_attempts_hist;
+        copies: !lambda return stats.copies;
+        bursts: !lambda return to_string(stats.reply_bursts);
+        quality: !lambda return stats.quality;
+  # A lamp's heartbeat (sent after pairing or a group change) as a Home Assistant event: version string and the
+  # capability bits the vendor app reads from it. No extra Home Assistant permission is needed for an esphome.*
+  # event (Home Assistant adds the device_id). fastcon_lamp_info sends the stored ones again. Heartbeats are
+  # unauthenticated: interview information, never a basis for security decisions.
+  # Delivery manager (opt-in: add a `delivery:` block to fastcon, docs/protocols/fastcon.md "Delivery manager"):
+  # one Home Assistant event when a delivery ends (confirmed, failed, unconfirmed, cancelled, overridden) and per delivery on
+  # fastcon_delivery_status. Without the block no delivery exists and this never fires.
+  on_delivery:
+  - homeassistant.event:
+      event: esphome.fastcon_delivery
+      data:
+        event: !lambda return delivery.event;
+        light_id: !lambda return to_string(delivery.light_id);
+        state: !lambda return delivery.state;
+        reason: !lambda return delivery.reason;
+        attempts: !lambda return to_string(delivery.attempts);
+        direct_attempts: !lambda return to_string(delivery.direct_attempts);
+        relay_attempts: !lambda return to_string(delivery.relay_attempts);
+        forward: !lambda 'return std::string(delivery.forward ? "1" : "0");'
+        elapsed_ms: !lambda return to_string(delivery.elapsed_ms);
+        replies: !lambda return to_string(delivery.replies);
+        mismatches: !lambda return to_string(delivery.mismatches);
+        no_readback: !lambda 'return std::string(delivery.no_readback ? "1" : "0");'
+  # Result of fastcon_timers_read, fastcon_timer_set and fastcon_timer_clear: ok, no_answer (nothing was changed),
+  # not_confirmed (sent, but the lamp never reported it) or refused (nothing was sent). The timers are filled in only with ok.
+  on_timers:
+  - homeassistant.event:
+      event: esphome.fastcon_timers
+      data:
+        light_id: !lambda return to_string(light_id);
+        result: !lambda return result;
+        timer_1: !lambda return timer_1;
+        timer_2: !lambda return timer_2;
+        timer_3: !lambda return timer_3;
+  # What each lamp last said about itself, next to what it was told: one Home Assistant event when that changes, and per
+  # lamp on fastcon_lamp_report below. All values are text, "" = not known. signal is the signal of the answer as the
+  # bridge heard it; the answer may have come through another lamp. Lamps answer only when asked: turn on readback or
+  # delivery. Every field: docs/protocols/fastcon.md "Lamp reports".
+  on_lamp_report:
+  - homeassistant.event:
+      event: esphome.fastcon_lamp_report
+      data:
+        light_id: !lambda return report.light_id;
+        verdict: !lambda return report.verdict;
+        "on": !lambda return report.on;
+        brightness: !lambda return report.brightness;
+        red: !lambda return report.red;
+        green: !lambda return report.green;
+        blue: !lambda return report.blue;
+        warm: !lambda return report.warm;
+        cold: !lambda return report.cold;
+        expected_on: !lambda return report.expected_on;
+        expected_brightness: !lambda return report.expected_brightness;
+        expected_red: !lambda return report.expected_red;
+        expected_green: !lambda return report.expected_green;
+        expected_blue: !lambda return report.expected_blue;
+        expected_from: !lambda return report.expected_from;
+        signal: !lambda return report.signal;
+        signal_best: !lambda return report.signal_best;
+        heard_by: !lambda return report.heard_by;
+        questions: !lambda return report.questions;
+        answers: !lambda return report.answers;
+        age_s: !lambda return report.age_s;
+        key: !lambda return report.key;
+  # Which lamps each light entity has: one event per light a few seconds after Home Assistant connects (below) and on
+  # fastcon_lamp_report. So a program can tell which light_id belongs to which Home Assistant entity.
+  on_light_entity:
+  - homeassistant.event:
+      event: esphome.fastcon_light_entity
+      data:
+        name: !lambda return light.name;
+        object_id: !lambda return light.object_id;
+        group: !lambda 'return std::string(light.group ? "true" : "false");'
+        light_ids: !lambda return light.light_ids;
+  # Readback (off by default): this bridge asks the lamps of its lights for their state, once a command has settled and
+  # a few lamps in turn while nothing else happens. Pauses while a bridge link is up. Not tested on hardware yet.
+  # readback:
+  #   settle: 5s          # 4s to 60s
+  #   poll_interval: 60s  # 20s to 24h; 0s = only after commands
+  on_lamp_info:
+  - homeassistant.event:
+      event: esphome.fastcon_lamp_info
+      data:
+        light: !lambda return light_id;
+        type: !lambda return type;
+        version: !lambda return version;
+        caps: !lambda return caps;
+        group: !lambda return group;
+
+# After Home Assistant (or another API client) connects: the lights and their lamps, then the lamp reports. Events sent
+# before Home Assistant subscribes to them are lost, hence the delay. Nothing is sent to the lamps.
+script:
+- id: fastcon_announce
+  mode: restart
+  then:
+  - delay: 5s
+  - lambda: id(fastcon_controller).announce();
+
+api:
+  # Your own on_client_connected must be a plain list of actions ("- logger.log: ..."): then both run. A single action
+  # without the dash, or `then:`, replaces this one without a warning; add "- script.execute: fastcon_announce" to it.
+  on_client_connected:
+  - script.execute: fastcon_announce
+  actions:
+  # Set one or more lamps by light ID. Color values below 0 keep the lamp's last commanded value.
+  - action: fastcon_lamp_set
+    variables:
+      light_ids: int[]
+      "on": bool
+      brightness: int
+      red: int
+      green: int
+      blue: int
+      warm: int
+      cold: int
+    then:
+    - lambda: id(fastcon_controller).lamp_set(light_ids, on, brightness, red, green, blue, warm, cold);
+  # Raw light data for single-lamp commands (e.g. "00" off). No state is tracked. A command replaces one still waiting for
+  # the same lamp, also if it is only a brightness byte (01 to 7f): send color and brightness in one, not one after the other.
+  - action: fastcon_lamp_raw
+    variables:
+      light_ids: int[]
+      data_hex: string
+      power_on: bool
+    then:
+    - lambda: id(fastcon_controller).lamp_raw(light_ids, data_hex, power_on);
+  # Blink lamps to find them, then send the last state this bridge sent (a lamp with none since restart ends off).
+  - action: fastcon_lamp_identify
+    variables:
+      light_ids: int[]
+      times: int
+    then:
+    - lambda: id(fastcon_controller).lamp_identify(light_ids, times);
+  # Lamp effects the lamp runs itself (preset name or steps_hex), speed 1..101.
+  - action: fastcon_effect
+    variables:
+      light_ids: int[]
+      preset: string
+      steps_hex: string
+      speed: int
+      jump: bool
+    then:
+    - lambda: id(fastcon_controller).effect(light_ids, preset, steps_hex, speed, jump);
+  # Ask lamps for their state. A single query is answered only some of the time (docs/protocols/fastcon.md).
+  - action: fastcon_query_state
+    variables:
+      light_ids: int[]
+      kind: int
+    then:
+    - lambda: id(fastcon_controller).query_state(light_ids, kind);
+  # Measurement: the same as fastcon_lamp_set / fastcon_query_state, sent with the forward (relay) flag cleared.
+  # RGBW lamps obey such frames and didn't relay the status queries tried; for light commands that was not measured
+  # (docs/protocols/fastcon.md, "Forward flag and link statistics"). A lamp out of the bridge's own reach may miss them.
+  - action: fastcon_lamp_set_direct
+    variables:
+      light_ids: int[]
+      "on": bool
+      brightness: int
+      red: int
+      green: int
+      blue: int
+      warm: int
+      cold: int
+    then:
+    - lambda: id(fastcon_controller).lamp_set_direct(light_ids, on, brightness, red, green, blue, warm, cold);
+  - action: fastcon_query_state_direct
+    variables:
+      light_ids: int[]
+      kind: int
+    then:
+    - lambda: id(fastcon_controller).query_state_direct(light_ids, kind);
+  # Delivery manager (needs `delivery:` in the fastcon block): log one DELIVERY line and send one
+  # esphome.fastcon_delivery event per pending and recently finished delivery (empty light_ids = all), or cancel the
+  # pending deliveries of these lights (empty = all). Frames already queued still go out.
+  - action: fastcon_delivery_status
+    variables:
+      light_ids: int[]
+    then:
+    - lambda: id(fastcon_controller).delivery_status(light_ids);
+  - action: fastcon_delivery_cancel
+    variables:
+      light_ids: int[]
+    then:
+    - lambda: id(fastcon_controller).delivery_cancel(light_ids);
+  # Sends one esphome.fastcon_light_entity event per light, then one esphome.fastcon_lamp_report event per lamp (empty
+  # light_ids = all). For a program that started after Home Assistant connected to the bridge; nothing is sent to the
+  # lamps.
+  - action: fastcon_lamp_report
+    variables:
+      light_ids: int[]
+    then:
+    - lambda: id(fastcon_controller).lamp_report(light_ids);
+  # Per-light link statistics (RAM only): one LINK log line and one esphome.fastcon_link_stats event per light.
+  # An empty light_ids list reports every tracked light.
+  - action: fastcon_link_stats
+    variables:
+      light_ids: int[]
+    then:
+    - lambda: id(fastcon_controller).link_stats(light_ids);
+  - action: fastcon_link_stats_reset
+    then:
+    - lambda: id(fastcon_controller).link_stats_reset();
+  # EXPERIMENTAL: the same query with byte 2 (likely the window lamps spread their replies over) set to
+  # delay_max (0..255). Only state replies count as the answer. ("delay" is reserved in ESPHome.)
+  - action: fastcon_query_state_delay
+    variables:
+      light_ids: int[]
+      delay_max: int
+    then:
+    - lambda: id(fastcon_controller).query_state_delay(light_ids, delay_max);
+  # Logs the last heartbeat heard from each lamp (version, capability bits) and sends it to Home Assistant again
+  # as an esphome.fastcon_lamp_info event. Heartbeats are kept in RAM only: none after a reboot until a lamp sends one.
+  - action: fastcon_lamp_info
+    variables:
+      light_ids: int[]
+    then:
+    - lambda: id(fastcon_controller).lamp_info(light_ids);
+  # Pair exactly one lamp (its 12-hex-digit device ID) as light_id on the active key.
+  # The lamp must be reset into pairing mode first. force: allow a light ID already in use.
+  - action: fastcon_pair_device
+    variables:
+      light_id: int
+      seconds: int
+      device_id: string
+      force: bool
+    then:
+    - lambda: id(fastcon_controller).pair_device(light_id, seconds, device_id, force);
+  - action: fastcon_stop_pairing
+    then:
+    - lambda: id(fastcon_controller).stop_pairing();
+  - action: fastcon_clear_pairing
+    then:
+    - lambda: id(fastcon_controller).clear_pairing();
+  # Key ring (key rotation lamp by lamp). Keys travel only over the encrypted ESPHome API and are never
+  # logged. Use an API encryption key (see the examples).
+  - action: fastcon_set_key
+    variables:
+      kvno: int
+      key_hex: string
+      make_active: bool
+    then:
+    - lambda: id(fastcon_controller).set_key(kvno, key_hex, make_active);
+  - action: fastcon_use_key
+    variables:
+      kvno: int
+    then:
+    - lambda: id(fastcon_controller).use_key(kvno);
+  - action: fastcon_forget_key
+    variables:
+      kvno: int
+    then:
+    - lambda: id(fastcon_controller).forget_key(kvno);
+  - action: fastcon_set_light_kvno
+    variables:
+      light_ids: int[]
+      kvno: int
+    then:
+    - lambda: id(fastcon_controller).set_light_kvno(light_ids, kvno);
+  # EXPERIMENTAL: status query under one key only, listening for replies (a reply proves the lamp's key).
+  - action: fastcon_verify_key
+    variables:
+      light_ids: int[]
+      kvno: int
+      listen_seconds: int
+    then:
+    - lambda: id(fastcon_controller).verify_key(light_ids, kvno, listen_seconds);
+  # EXPERIMENTAL: fastcon_verify_key with byte 2 of the query set to delay_max (0..255); 0 is the same frame.
+  - action: fastcon_verify_key_delay
+    variables:
+      light_ids: int[]
+      kvno: int
+      listen_seconds: int
+      delay_max: int
+    then:
+    - lambda: id(fastcon_controller).verify_key_delay(light_ids, kvno, listen_seconds, delay_max);
+  # EXPERIMENTAL relay detection: a read-only status query (kind 0) to each light ID (1..8 IDs; an ID no lamp has,
+  # e.g. 200, tests relaying of frames not addressed to the relaying lamp) under key kvno with the given forward
+  # bit, then a listen of listen_seconds (1..30). Copies heard from other advertising addresses are logged
+  # as ECHO lines (lamps share one address: sources counts addresses, not lamps).
+  # Refused unless `echo_watch: true` is set on the fastcon: block.
+  - action: fastcon_echo_probe
+    variables:
+      light_ids: int[]
+      kvno: int
+      forward: bool
+      listen_seconds: int
+    then:
+    - lambda: id(fastcon_controller).echo_probe(light_ids, kvno, forward, listen_seconds);
+  # Timers stored in a lamp (docs/protocols/fastcon.md, "Lamp timers"). The result is the Home Assistant event
+  # esphome.fastcon_timers. Setting and clearing change stored lamp settings: refused unless
+  # allow_persistent_commands: true. The lamp's clock must be set (packages/fastcon_clock.yaml).
+  - action: fastcon_timers_read
+    variables:
+      light_id: int
+    then:
+    - lambda: id(fastcon_controller).timers_read(light_id);
+  # slot 1..3, time_of_day "HH:MM" (24 hours). daily: false = once. brightness 1..127, then either red, green, blue or warm, cold
+  # (0..255, the others 0). With "on": false the brightness and colors are ignored.
+  - action: fastcon_timer_set
+    variables:
+      light_id: int
+      slot: int
+      time_of_day: string
+      "on": bool
+      daily: bool
+      brightness: int
+      red: int
+      green: int
+      blue: int
+      warm: int
+      cold: int
+    then:
+    - lambda: id(fastcon_controller).timer_set(light_id, slot, time_of_day, on, daily, brightness, red, green, blue, warm, cold);
+  - action: fastcon_timer_clear
+    variables:
+      light_id: int
+      slot: int
+    then:
+    - lambda: id(fastcon_controller).timer_clear(light_id, slot);
+  # Commands that change stored lamp settings. Refused unless allow_persistent_commands: true.
+  - action: fastcon_lamp_config
+    variables:
+      command: string
+      light_id: int
+      arg: int
+      value: int
+      data_hex: string
+    then:
+    - lambda: id(fastcon_controller).lamp_config(command, light_id, arg, value, data_hex);

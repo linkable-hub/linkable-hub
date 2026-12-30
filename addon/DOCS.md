@@ -1,0 +1,395 @@
+# LinkaBLE Hub add-on
+
+Experimental. One page in Home Assistant with the lamps, groups, effects, shows and bridges of LinkaBLE Hub.
+
+## Install
+
+1. In Home Assistant, open the add-on store (newer versions call add-ons apps), then the menu at the top right, then **Repositories**.
+2. Add `https://github.com/linkable-hub/linkable-hub`.
+3. Pick **LinkaBLE Hub**, install it and start it. Home Assistant builds it on your computer, which can take a few minutes.
+
+An [ESP32 bridge](../README.md#quick-start) is recommended. Without one, the add-on can try this computer's own Bluetooth (option `bluetooth`).
+
+## What it does
+
+- **Lights:** single lamps as cards in three sizes, or as a table when the window is wide enough, with search, filters and sorting.
+  Choose several lamps to switch them together or put them into an area.
+- **A page per lamp:** state, brightness, color, white, what the lamp is, and its signal at each bridge.
+- **Groups:** lights that stand for several lamps, with their lamps and how many of them confirmed the last command.
+- **Effects:** colors that change by themselves inside each lamp, without the bridge. Choose lamps, an effect and a speed; Stop sends the look from before the effect.
+  Most of the listed effects were not yet tried with a real lamp; the page says which. A new color or off ends an effect in a FastCon lamp (tried
+  with one lamp and one effect). A command with only a brightness seems to end it too and brings back the look from before the effect, but the lamp
+  did not take the new brightness (tried the same way). The page's brightness slider sends the color along, as Home Assistant does. A MELK light ends its effect with Stop or a new color; a new brightness keeps it running. FastCon lamps do not tell whether an effect runs: the
+  page shows what the add-on started, until the add-on sends something else, at most for a day. It is saved, so a restart of the add-on changes nothing. If you
+  end an effect some other way, for example in Home Assistant, the page goes on listing it and says that Home Assistant shows something else. A lamp that
+  Home Assistant shows as off since the start stays off when you press Stop. A group may hold a lamp without a light of its own in Home Assistant: nobody knows how that one looked before, so check it after Stop.
+- **Shows:** played by the bridge across the lamps. Play and stop. If you have scripts for the shows, the add-on uses those.
+- **Bridges:** online or not, the link between two bridges, versions.
+- **Networks:** the lamps and keys the add-on keeps. Import them from the BRMesh app, pair one lamp, rename, remove, export them to a file, and
+  give a network a new key.
+
+What nobody told Home Assistant reads "Not known yet". The add-on never guesses.
+
+## Lamp numbers
+
+To ask a FastCon lamp for its state, to see its signal or to start an effect, the add-on needs the lamp's number. Newer bridge firmware tells it, also
+which lamps belong to a group. With older firmware, type the number (`light_id` in the bridge's configuration) on the lamp's page.
+A number you typed counts more than the bridge's; the page shows when they differ.
+Two lights of one bridge can't have the same number. If the number you type makes the light the same lamp as another one, because the bridges are linked
+or by a saved network, the page says which one and asks first.
+A lamp that several bridges reach has a number at each of them. You see and change each one under "bridges reach this lamp".
+
+Signal, last heard and "Confirmed" come from the bridge too (the event `esphome.fastcon_lamp_report`, or older counters). Until a bridge reports a signal,
+the list says so once and leaves the columns out.
+
+A lamp's answer is only heard if the bridge listens for it. **A bridge that is not set to listen (`query_listen` is 0, the default) can't hear answers,
+so its silence says nothing about the lamp:** it may work well. The page says "Asked, not known" then. "No answer" is there only if a bridge says that it
+listened and heard nothing. See `query_listen` in the [FastCon notes](../docs/protocols/fastcon.md).
+
+## One lamp, several bridges
+
+If several bridges can control a lamp, it is **one entry** on the page. This computer's own Bluetooth counts as a bridge too.
+The lamp's page shows each bridge with its signal and when it last heard the lamp, and which one is in use.
+
+**Nothing changes in Home Assistant.** It still lists one light per bridge, with its own name.
+
+**Areas:** the area you set on the page goes to all lights of the lamp. If only some of them took it, the page says at which bridges. If their areas differ,
+the lamp's page shows each one. After you take a lamp apart, its lights keep the area.
+
+**When are two lights the same lamp?** Only if it is sure:
+
+- the two bridges are linked and have it with the same number, or
+- both reach it with the same number in the same saved network: a bridge (or its linked partner) paired it there, or it is this computer's Bluetooth, or
+- you said so.
+
+The same number or the same name alone is not enough: two mesh networks can both have a lamp 5. Then both stay on the list and the page asks
+"These are the same lamp" or "Not the same lamp". You can also say it on a lamp's page, and undo it there. If an answer takes apart what the
+add-on is sure about, it says so and asks first. Lights with different numbers, or of the same bridge, can't be put together. The number that a bridge tells
+counts here too, also if you typed another one. A MELK light is asked about too, because its bridge doesn't tell its address to Home Assistant.
+Groups are never put together: a bridge tells who is in a group, but not the group's number.
+
+**Which bridge is used?** Each command goes through one bridge, never through two at once. The add-on changes to another bridge
+
+- at once, if the one in use is offline, a command could not be sent through it, or the lamp stopped answering there;
+- after 10 minutes at the earliest, if only the other one heard the lamp in the last half hour, or hears it at least 10 dB better.
+
+So it does not go back and forth. The 10 minutes and the 10 dB are estimates, not measured. You can choose a bridge yourself on the lamp's page; another one is then used only while yours can't reach the lamp.
+A command that failed is not sent again by itself: the next one takes the other bridge.
+If you select a group and a lamp of it together, the lamp goes through the group's bridge. An effect is stopped through the bridge that started it, as long as that one can be reached.
+
+**What the lamp shows:** the newest of all bridges counts, and an answer of the lamp itself more than an older state in Home Assistant.
+"Confirmed" needs an answer that came after the command.
+
+**Limits**
+
+- Bridges don't know of each other's commands. If a bridge has `delivery:` on and still resends an older command, for example one of your automations,
+  it can put the old state back. So before a command the add-on tells the other bridges of that lamp to stop resending (`fastcon_delivery_cancel`, at most
+  once a minute if it worked, and again after something else changed that bridge's light). This does not work if the other bridge is offline in Home Assistant but still running, or if its firmware lacks that action.
+- The add-on does not see through which bridge an automation or the BRMesh app sends. Automations keep using the light you gave them.
+- Two linked bridges with different mesh keys would be a wrong setup, and the add-on can't see it. Use "Not the same lamp" there.
+  While you [change a key](#change-the-key), this is different: the add-on knows which bridge has which lamp's key, and uses one that has it. The lamp stays one entry.
+- Tested with made-up lamps only, not yet with real ones.
+
+## Areas
+
+Areas belong to Home Assistant; the add-on keeps none. It shows a light's own area, else the area of its bridge. When you set an area here, it is
+written to Home Assistant, and a change made there shows here at once. New areas are made in Home Assistant.
+
+## Networks
+
+A network is a set of lamps that share one key. The add-on keeps several side by side, and two of them may use the same lamp numbers.
+They are in `/data/lampui/networks.json`, which only the add-on can read. The page shows whether a key is saved, never the key.
+A Home Assistant backup of the add-on contains the keys, so treat it like a password.
+If the file is damaged, the page says so and the add-on changes nothing until you restore a backup or start over.
+
+An ESP32 bridge gets nothing from here by itself. It needs the key and a `light:` entry per lamp in its own configuration;
+"Block for ESPHome" writes the entries. Only when you [change the key](#change-the-key) does the add-on give a bridge a key.
+
+Going back to an older version: one that knows networks leaves a newer file alone and says so. Versions from before networks do not know the file at all and
+show nothing of it; it stays where it is. To be safe, make a backup before you update, and restore that one to go back.
+
+## Remove a lamp or a network
+
+Open the network, or the lamp's page. Tick several lamps to remove them together.
+
+- **Removing only takes the lamp off the add-on's list.** Nothing is sent and the lamp is not reset: it keeps its network and number, and still
+  reacts to the BRMesh app or another bridge. To reset a lamp, delete it in the BRMesh app.
+- Its number stays reserved. It is under "Off the list", where you can put it back at any time.
+  The old number of a lamp that got another one by an import is there too.
+- "This lamp was reset or thrown away" frees the number. If the lamp still has it, it reacts together with the next lamp that gets it.
+  A number that a bridge's configuration still uses stays taken until you delete it there. One that the bridge still names from its last pairing is
+  free after the next search. If another saved network has the number too, it stays in use there, and the page says so.
+- When you pair a lamp again with a new number, the add-on forgets what it knew of the old one.
+- "Numbers in doubt" are from a pairing with no clear end. They stay reserved too, and the same button frees them.
+- With an ESP32 bridge, Home Assistant shows the lamp until you delete its entry from the bridge's configuration and flash it.
+  The page shows what to delete.
+- Removing a network deletes its key here. Without an export or the BRMesh app, nobody can get it back. The add-on also forgets its numbers, except those
+  that a light in Home Assistant still uses. The lamps are not reset, so do not give their numbers to other lamps nearby.
+
+## Export
+
+Open Bridges, Networks, Export. Choose the networks; your browser saves one file with the lamps, groups, keys and reserved numbers.
+
+**Whoever has this file can control your lamps. Treat it like a password.** You can protect it with one. Nobody can recover a forgotten password.
+"Without the keys" is for a problem report: no keys and no device IDs, but the names of lamps, groups and bridges are in it.
+You cannot export a network while a lamp is being paired in it.
+
+The format is described in [NETWORKS_FILE.md](../docs/NETWORKS_FILE.md). Not tried in the Home Assistant phone app yet, which may not save files.
+
+## Import
+
+Open Bridges, Networks, Import. Upload the file that the BRMesh app on Android exports (`BRMESH_BACKUP…`), or paste the text of its Share QR code.
+A file from this add-on's own Export goes in the same way.
+
+- You see the lamps, numbers, types and groups first. Nothing is saved until you say so, and nothing is sent to a lamp.
+- The lamps keep their numbers. What is saved already stays, unless you choose the lamp of the file. The page asks for each lamp that differs.
+- A network with the same key is the same network: only what is new is added. Importing a file twice changes nothing.
+- An import never frees a number. The page says which entries leave a list and which numbers stay reserved.
+- A light in Home Assistant with exactly the same name as a lamp gets its number, unless you take away the tick.
+  If that would make it one lamp with a light of another bridge, the tick is off and the page asks first.
+- The Share QR code has no groups. Groups were tested with made-up exports only.
+- At most 1 MiB. The [command line importer](../scripts/brmesh_import.py) uses the same [reading code](lampui/brmesh.py).
+
+Other sources go into `READERS` in [importers.py](lampui/importers.py), which describes what a reader returns. The place for an
+importer from Zoft123's add-on is there.
+
+## Pair a lamp
+
+Not tried with a real lamp yet. It needs a bridge with the FastCon pairing actions and firmware that lists the lamps a search hears
+(see the [changelog](../CHANGELOG.md)). With older firmware the page can only say that something answered.
+
+1. Reset the lamp: delete it in the BRMesh app, then turn its power off and on. A new lamp needs no reset. Close the app.
+2. Choose the bridge, the network whose key it uses, and a free number. The add-on cannot check which key a bridge uses.
+   It refuses a number that this bridge or its linked partner uses: once one of them has paired a lamp in a network, all numbers of that network.
+   If another network has the number and the add-on does not know which bridge reaches that lamp, it only warns.
+3. Search. This lists the lamps that answer and pairs none.
+4. Pick one lamp, name it and confirm. Only that lamp is paired. A new network is saved only now, not by the search.
+5. Add the lamp to the bridge's configuration and flash it. Until then Home Assistant does not show the lamp.
+
+**A lamp in the list can be a neighbor's, or one already in use** whose power was off. The add-on marks those it knows and asks twice. To check,
+turn your lamp off and search again: it should be gone from the list. The BRMesh app loses a lamp you pair here, and there is no tested way back.
+
+**Home Assistant records what a search finds.** The bridge puts the device IDs of all lamps that answer, a neighbor's too, into its sensor
+"FastCon pairing", and Home Assistant keeps that sensor's history. The add-on's page shows only the last four characters. To keep the IDs out of the
+history, add this to `configuration.yaml` and restart Home Assistant. Do it before your first search, and check the name of your sensor:
+
+```yaml
+recorder:
+  exclude:
+    entity_globs:
+      - sensor.*fastcon_pairing
+```
+
+This does not remove what is recorded already. The action `recorder.purge_entities` does.
+
+A search and a pairing end after one minute, or when you press Stop. If nobody can tell how a pairing ended, for example after a restart, the add-on
+says so and keeps the number for that lamp.
+
+## Change the key
+
+**Not tried with a real lamp or bridge yet, only with made-up ones.** If you want to be the first, start with one lamp that you can do without.
+
+You need this if somebody has seen your key, for example because an export or a configuration was posted. Whoever has the key and is near your home can
+control your lamps. That only ends for a lamp when it has a new key.
+
+Open Networks, your network, "Change the key". The page leads you through it:
+
+1. **Make a new key.** It is random and never shown. Nothing is sent yet.
+2. **Save the file with both keys,** and say that you have it. The add-on goes on only after that. Use Export if you want a password on it.
+   Later the page tells you when your file is older than the last step. It still has both keys, so there is no hurry.
+3. **Give the key to your bridges.** Do the step about Home Assistant's history first, see below. A bridge can hold up to four keys, so it keeps the old one too.
+   Choose every bridge that controls these lamps: bridges do not tell each other a key, linked ones neither. The add-on finds out by itself which of a
+   bridge's keys is the one of this network. If none is, it takes the new key back from that bridge and says so.
+   If that is cut off, for example by a restart, it is the first thing the next try does, and a key that was only there for this check does not count as a
+   sign. If a bridge gave no clear answer, or the add-on was restarted a moment ago, the next try begins with a wait of up to three minutes. Home Assistant
+   takes almost two minutes to notice that a connection to a bridge is dead, and until then a message can be stuck and arrive late. It would look like
+   an answer to the new question. The bridge stays in the list as "Not up to date" meanwhile, and the other bridges and lamps go on without it.
+   The add-on waits only when you press "Update it" or end the change, and "Leave it out" ends the wait. Only if the add-on loses its data at that moment, nobody knows any more that it was a check.
+4. **Move the lamps, one at a time.** Reset a lamp, search for it, confirm. It keeps its number, its name and its light in Home Assistant. Allow about five
+   minutes for each (an estimate). Lamps that wait keep working with the old key. You can close the page or stop for days; the list of what has
+   moved is saved, and a restart of the add-on, of a bridge or of Home Assistant changes nothing.
+5. **Forget the old key.** This is offered when every lamp has moved. Or you give up the rest: the page names each of them and asks twice.
+6. **Change the bridge's configuration.** The page gives you a file with one line for ESPHome's `secrets.yaml`. Then flash the bridge.
+
+**When does a lamp count as moved?** When it was paired and the bridge confirmed that, or when a bridge heard it and says that it was with the new key. If a pairing
+had no clear end, press "Check it". That a lamp answered is not enough: a bridge hears it with any key it has, and only newer firmware tells which one it was.
+With older firmware, or if the lamp is too far away to be heard, one bridge after the other tells the lamp to blink with the new key, and you say if you saw it.
+The list marks such a lamp with "You saw it blink". Say yes only if you did: at the end nobody reaches a lamp that still has the old key.
+
+**About "force".** A bridge refuses to pair a lamp number that it knows with another key. To give a lamp the new key under its old number, the add-on switches this
+check off for that one pairing (`force`). It does that only for the lamp that you picked from the list and confirmed, by its device ID, never for a search.
+The check would not help here: if you pick a lamp whose ID the add-on does not know, and it is not yours, that lamp gets your key and this number.
+
+**If something goes wrong**
+
+- A lamp that was reset but not paired does not react to anything until it is paired. Try again, closer to the bridge.
+- A bridge that was offline is marked "Not up to date". Press "Update it" when it is back. Until then the add-on uses another bridge for the lamps that have
+  moved. A bridge that is broken can be left out. If that happens after a check without a clear answer, it may still have the new key and give it to new lamps:
+  the page says so. Flash it with the key of its lamps before you use it again.
+- A bridge that was flashed with the old key after it was "Finished" gets the new one again, as long as the change is not over. After that, the add-on does not notice.
+- Closing the page, or a connection that breaks, stops nothing: the add-on goes on, and the page shows how far it is.
+- A bridge that lost its keys, for example a new board with the old configuration, gets them again with "Update it".
+- **This Home Assistant is gone, or the add-on's data:** import the file. It can be from any step. The add-on takes nothing in it for sure, so give the key to your
+  bridges again (one that has it keeps it), then press "Check it" for each lamp. The new key can't be thrown away then, because lamps may have it. If you do
+  not want to go on, remove the network; the file still has both keys.
+- A bridge that you took out of Home Assistant and added again is a new one for the add-on. Leave the old one out and give the new one the key.
+- To go back, press "Go back". If no lamp has moved and none is in doubt, everything is as before; a bridge that was flashed with the new key
+  too early gets the old one back, but its configuration still has the new key, so change that too. If some have, each of them must be reset and paired again, and **the
+  BRMesh app can't reset a lamp that it has lost**. Some lamps reset when their power is turned off and on several times quickly; nobody has a
+  list of which do. So there may be no way back for a lamp that has moved.
+
+**What is lost**
+
+- The BRMesh app loses every lamp that you move. We know of no way to give the app a key, so the new network can't be used there.
+- A reset lamp forgets the groups that are stored in it. Group lights with `stored_group` in a bridge's configuration then no longer reach it. Delete that line:
+  the bridge then selects the lamps of the group itself. Groups made in the bridge's configuration without it go on working.
+- Lamps you gave up are under "Off the list". They are still on the old key, which is only in the file you saved. "Put back" does not change that: the add-on can't
+  reach them before you reset them and pair them again.
+
+**Where the keys are.** The bridge keeps its keys in its flash. A restart, or flashing the same configuration again, does not change them. If the key in the
+configuration changes, or the flash is erased, the bridge forgets all its keys and uses only the one of the configuration. This means:
+
+- Do not put the new key into the configuration before the end. The lamps that wait would no longer be reached.
+- Do put it there after the end. Otherwise a new board, or an erased one, starts with the old key and reaches no lamp.
+- Keys that you gave a bridge yourself for another network are gone after that. Give them again.
+- Does the bridge have several networks? The line in `secrets.yaml` may be the key of another one. Only replace it if it holds the old key of **this** network: that is
+  `key` of the network in the file you saved during the change. If it does not, leave it; the bridge then has the new key only in its memory. New lamps
+  that you pair without the add-on get the key that was active there before.
+- A bridge keeps one key for each lamp number. If two networks at one bridge both have a lamp 3, the add-on refuses and names the lamps.
+  It can do that only for networks that are saved in the add-on. It warns if a bridge has more keys than your saved networks explain: that can be an older key
+  of this network, or another network. It can't know the lamps of that one: if they have the same numbers, this bridge no longer reaches them. Import it first.
+- The add-on can't edit `secrets.yaml`, so it reminds you until you say that the bridge is flashed. The line is called `fastcon_mesh_key` as in our examples;
+  yours may have another name. `mesh_key_kvno` can stay as it is.
+
+**Home Assistant's history keeps the actions that are sent, and the keys are in them.** A key reaches a bridge through an action, and Home Assistant's
+recorder writes every action into its database and its backups. To keep the keys out, add this to `configuration.yaml` and restart Home Assistant **before**
+you give the key to the bridges. If you already have `recorder:`, put the rest under it; a second one does not work.
+
+```yaml
+recorder:
+  exclude:
+    event_types:
+      - call_service
+```
+
+Leave it in until the key change is over: "Update it" sends the keys again. Then you can take it out. While it is there, the logbook does not show which automation or
+person did something.
+
+Did you send a key without it? With the exclusion in place, run the action `recorder.purge` with `apply_filter: true`: it deletes the recorded actions, all of them, not only
+these. Backups that were made in between still have the key. Delete them, or change the key again.
+
+**It needs** an ESP32 bridge with firmware that has the key actions (`fastcon_set_key` and the others) and the sensors "FastCon key ring" and "FastCon pairing". A bridge with
+older firmware goes on with the old key and does not reach a lamp that has moved, until you update it. A bridge that has four keys has no room; the page says so.
+The add-on's own Bluetooth lights use the right key for each lamp by themselves.
+
+## Lamps without an ESP32
+
+**Not yet tried with a real lamp.** With the option `bluetooth`, the add-on controls and asks FastCon lamps with the Bluetooth adapter of the computer
+that runs Home Assistant. Zoft123 found out that an ordinary adapter can do this ([CREDITS.md](../CREDITS.md)).
+
+An ESP32 bridge is still the better choice: it can stand near the lamps, sends faster, and does pairing, shows and groups.
+
+- It needs an MQTT broker, for example the add-on Mosquitto broker, and Home Assistant's MQTT integration with the usual discovery prefix `homeassistant`.
+  Each lamp becomes a light there and appears on the Lights page.
+- It uses the lamps of your saved networks whose key the add-on has (see Import and Pair a lamp), with numbers up to 254. A new lamp appears within
+  a minute. If you remove a lamp from its list, its light goes away.
+- A lamp that an ESP32 bridge controls too is still one lamp on the page, if the add-on can be sure: see [One lamp, several bridges](#one-lamp-several-bridges).
+- Every command goes out three times, one lamp after the other. By calculation, 10 lamps take 3 to 6 seconds, twice that with an adapter for
+  Bluetooth LE only, and much longer (2 seconds or more per advert) if other programs
+  advertise with the same adapter.
+- After a command the lamp is asked what it shows, and Home Assistant gets the answer. The layout of the answer is known for color-and-white lamps
+  and, thanks to Zoft123's test, for color lamps with warm and cold white of type 43050; from others just on, off and
+  brightness are used. A lamp of unknown type is taken for a color-and-white lamp.
+- Kelvin values are only names for the two ends, warm (2700) and cold (6500). Lamps don't tell their real ones.
+- Home Assistant's own Bluetooth keeps working. The add-on listens only while it waits for an answer, and never switches the adapter on or off.
+- When you turn the option off, the lights stay in Home Assistant as unavailable. Delete their device under MQTT.
+
+**Try one lamp.** In a shell inside the add-on's container (this asks for the mesh key, 8 hex digits, and does not show it):
+
+```
+python3 -m lampui.bluetooth 5 on --color ff8000
+python3 -m lampui.bluetooth 5 off
+```
+
+A shell in the container runs as root. So this shows that the adapter and the lamp work, but not that the add-on itself, which runs as an
+ordinary user, may use Bluetooth: that shows only with the option on.
+
+5 is the lamp's number. It says whether the lamp answered. The option can stay off for this.
+
+## Support bundle
+
+A text file that shows others what your bridges and lamps did, made to be posted in public, for example on Discord.
+Open Bridges, "Something not working?". It works without a connection to Home Assistant too.
+
+1. Choose a time: the last 15 minutes, hour or 24 hours, or from and to.
+2. Look at the text. It is exactly what you download or copy.
+3. Download it as one `.txt` file, or copy it if it is short enough (up to 100,000 characters).
+4. Write what happened in your post. Do not put keys or passwords there.
+
+**What is in it:** versions of the add-on, Home Assistant and ESPHome, the bridges' chips, signal, which actions the bridges offer, how many networks are saved
+and whether they have a key, one line per lamp, and the events: commands, effects and their result, state changes, answers and signal, bridges that
+went offline, errors, and the add-on's own log.
+The file shows when lamps were switched, so it can tell when somebody was at home. All times are UTC. The bridges do not tell their firmware
+version; add it yourself if you know it.
+
+**What is left out:** keys, passwords, the Wi-Fi name, Bluetooth and network addresses, device IDs, rooms, user names, and the names of lamps, bridges,
+networks, groups and shows. A lamp is "Lamp 7", its number at its bridge.
+You can include the names of lamps and bridges, nothing else. A name with something in it that looks like an address, a key or your Wi-Fi name is left out.
+The add-on writes the file from fixed words and numbers only. Before you see it, it searches the text for the keys, tokens and addresses it knows; if one
+is in it, it makes no file and says so. Still, **read the text before you post it.**
+
+**How long:** the add-on keeps events for up to 3 days and 2 MB, whichever ends first. They are in `/data/lampui`, without names or IDs, and are
+part of a backup of the add-on. They are written about every 15 minutes, so a power cut loses the last ones; a normal restart does not.
+What is older than 3 days also leaves the file, within minutes while the add-on runs, else when it starts again. After a restart the history can be
+up to half a day shorter.
+In a flood of events of one kind, only the first 60 in a minute are kept, and the file says how many are missing. If the chosen time is not covered,
+the page and the file say so.
+
+**Size:** at most 2 MB; if it would be more, the oldest events are left out and the file says so. Calculated with made-up data: 30 lamps that the add-on asks
+once a minute give 31 KB for an hour and 0.65 MB for a day. [Discord takes files up to 20 MB](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ)
+without Nitro (checked in December 2026).
+
+**Logs that are not in it:** the ESPHome log of the bridges and the log of Home Assistant. Both are free text that can hold names and addresses, and
+the add-on would need more rights or the bridges' API keys to read them. If somebody asks for a bridge's log, copy it from ESPHome yourself and take out the
+Wi-Fi name and the addresses first.
+
+If Download does nothing in Home Assistant's phone app, use Copy, or open Home Assistant in a browser. The phone apps are not tested yet.
+
+## Options
+
+`bluetooth`: lamps with this computer's Bluetooth, see above. Off by default.
+
+`show_script_prefix`: the start of your script names. With `garden`, the add-on finds `script.garden_show_*`,
+`script.garden_disco_show`, `script.garden_roll_call` and `script.garden_show_stop`. Empty: the bridge's own shows.
+Stop runs `script.garden_show_stop` (without a working one it ends the show scripts) and always stops the bridges' own shows too.
+
+## What it may do
+
+It switches the bridges' lights, starts and stops the lamps' own effects from a fixed list, asks and identifies lamps, reads what the bridges know,
+tells a bridge to stop resending older commands, and plays or stops shows. It pairs the one lamp you have confirmed, and stops a pairing. By force (although the bridge knows its number with another key) only a
+lamp that you move to another key.
+While you change a key it tells a bridge the new key, which key a lamp has, and which key to forget. Only exactly the call that such a step needs is let through.
+In Home Assistant's registry it changes one thing: the area of a light it shows, to an area that exists.
+Everything else is refused in [one place](lampui/calls.py): no raw frames through a bridge, no other keys to a bridge, no lamp settings or resets.
+Only administrators see the page, and only through Home Assistant.
+
+With the option `bluetooth` it also sends to single FastCon lamps by itself: on, off, brightness, color, white and the question for their state.
+This way it cannot address all lamps at once, pair, reset or change what a lamp stores.
+
+Home Assistant shows two rights when you install it. They are only used with the option `bluetooth`, but an add-on cannot ask for them later:
+
+- **D-Bus of the host (`host_dbus`):** the way to the Bluetooth service. It reaches further than that: other system services listen there too. The
+  add-on talks to the Bluetooth service only, as an ordinary user and not as root.
+- **MQTT (`mqtt:want`):** the address and password of your MQTT broker. Whoever may write to that broker can switch these lamps, as with every MQTT light.
+
+A mesh key is never logged, sent to MQTT or shown on the page. It leaves the add-on only in the file that you export with the keys in it, and when you change a
+key: to the bridges you choose (through Home Assistant, see [its history](#change-the-key)) and in the file for ESPHome.
+
+## Try it without Home Assistant
+
+```
+pip install -r requirements.txt
+python3 -m lampui --fixture ../tests/addon/fixture.json --show-prefix garden
+```
+
+Run it in this folder and open http://127.0.0.1:8099/. The lamps are made up and nothing is sent.

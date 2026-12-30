@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Chris Valentino
+format: 1
+name: Chase
+version: 1
+author: LinkaBLE Hub
+description: A light runs along your lamps, in the order you listed them, in one color after another.
+repeat: 0          # until stopped
+steps:
+- fade: {to: 25, color: blue, time: 2s}
+- chase: {color: orange, level: 100, back_color: blue, back_level: 25, step: 1s, time: 24s}
+- chase: {color: white, level: 100, back_color: purple, back_level: 25, step: 1s, time: 24s}
+- chase: {color: cyan, level: 100, back_color: red, back_level: 25, step: 1s, time: 24s}

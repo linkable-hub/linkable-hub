@@ -1,0 +1,79 @@
+# Light shows (experimental, docs/SHOWS.md) on six FastCon / BRMesh lamps. Try it with lamps you can see, and never where
+# someone with photosensitive epilepsy could be: read "Safety" there first.
+# The light IDs below are made up: use yours. Put your mesh key in secrets.yaml as fastcon_mesh_key (8 hex digits); never
+# in this file.
+esphome:
+  name: ble-bridge-fastcon-shows
+  friendly_name: BLE Bridge (light shows)
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+- platform: esphome
+  password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none   # keeps BLE and Wi-Fi coexistence reliable
+
+packages:
+  fastcon: !include ../packages/fastcon.yaml
+  light_shows: !include ../packages/light_shows.yaml
+
+light_shows:
+  lamps: [1, 2, 3, 4, 5, 6]     # in the order a light should run along them
+  # A show can use parts of your lamps. Without this, every other lamp is in a, the rest in b, and the first is the accent.
+  parts:
+    a: [1, 2, 3]                # say, the left side
+    b: [4, 5, 6]                # the right side
+    accent: [1]                 # one that may stand out
+  shows: [breathing, chase, roll_the_dice]   # or your own files, next to this one: my_shows/my_own.yaml
+  max_run_time: 10min           # a show that nobody stops ends then
+
+# Buttons work without Home Assistant's actions; a wall button on a pin can call the same.
+button:
+- platform: template
+  name: "Show: Chase"
+  on_press:
+  - lambda: id(light_shows_player).start("chase");
+# On some of the lamps: flashes allowed (no), seconds (0 = until max_run_time), light IDs. The others are left alone.
+- platform: template
+  name: "Show: Breathing, left side"
+  on_press:
+  - lambda: id(light_shows_player).start("breathing", false, 0, {1, 2, 3});
+- platform: template
+  name: "Stop the show"
+  on_press:
+  - lambda: id(light_shows_player).stop();
+
+# The lamps' own lights work as always. One you change during a show leaves it.
+light:
+- platform: fastcon
+  light_id: 1
+  name: "Garden light 1"
+  light_type: rgbw
+  default_transition_length: 0s   # every transition step would be a BLE command
+  gamma_correct: 1.0
+- platform: fastcon
+  light_id: 2
+  name: "Garden light 2"
+  light_type: rgbw
+  default_transition_length: 0s   # every transition step would be a BLE command
+  gamma_correct: 1.0
+# A light for all six: "off" here also ends a show, because no lamp is left in it.
+- platform: fastcon
+  light_ids: [1, 2, 3, 4, 5, 6]
+  name: "Garden lights"
+  light_type: rgbw
+  default_transition_length: 0s
+  gamma_correct: 1.0

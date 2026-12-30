@@ -1,0 +1,14 @@
+name: Idea
+description: Suggest a feature. Look through the open ideas first and add a 👍 there if yours is already listed.
+labels: [idea]
+body:
+- type: textarea
+  id: what
+  attributes: {label: What would you like to do}
+  validations: {required: true}
+- type: input
+  id: lamps
+  attributes: {label: Your lamps, description: "Brand, model and app. Never post your mesh key or full Bluetooth addresses."}
+- type: textarea
+  id: today
+  attributes: {label: How you do it today (optional)}

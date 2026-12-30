@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Chris Valentino
+format: 1
+name: Roll the Dice
+version: 1
+author: LinkaBLE Hub
+description: All lamps run through the colors together, then stop one after another, each at a color of its own.
+repeat: 3
+steps:
+- spin: {turn: 2s, time: 6s}
+- land: {turn: 2s, time: 8s, colors: [red, orange, yellow, green, blue, purple]}

@@ -1,0 +1,81 @@
+name: Compatibility report
+description: Tell us whether a product works (or not) with this project. 3 reports from different people and no open does-not-work report verify a product.
+labels: [compatibility]
+body:
+- type: markdown
+  attributes:
+    value: "Never post your full Bluetooth address or any serial number. If you attach a photo of the label, cover the serial."
+- type: input
+  id: brand
+  attributes: {label: Brand}
+  validations: {required: true}
+- type: input
+  id: product
+  attributes: {label: Product / listing name}
+  validations: {required: true}
+- type: input
+  id: model_number
+  attributes: {label: Model number or ASIN (optional)}
+- type: input
+  id: store
+  attributes: {label: Store, description: "For example Amazon US"}
+- type: dropdown
+  id: protocol
+  attributes:
+    label: Protocol used
+    options: [melk, fastcon, other / unknown]
+  validations: {required: true}
+- type: input
+  id: app
+  attributes: {label: Official app the lamp uses}
+  validations: {required: true}
+- type: input
+  id: ble_name
+  attributes: {label: Advertised Bluetooth name}
+- type: input
+  id: type_id
+  attributes: {label: Lamp type number (optional), description: "BRMesh / Magic Home lamps only: the type number from the pairing log, for example 43169"}
+- type: input
+  id: mac
+  attributes: {label: First 3 bytes of the Bluetooth address, description: "For example BE:28:4A. Never the full address."}
+- type: dropdown
+  id: result
+  attributes:
+    label: Result
+    options: [Works, Partly works, Does not work]
+  validations: {required: true}
+- type: checkboxes
+  id: tested
+  attributes:
+    label: What did you test?
+    options:
+    - label: On/off
+    - label: Color
+    - label: Brightness
+    - label: Effects
+- type: textarea
+  id: self_test
+  attributes:
+    label: Self-test report (optional)
+    description: "Paste the block from `---- LinkaBLE Hub self-test v1 ----` to `---- end ----` (see docs/SELF_TEST.md). Copy only that block: other log lines contain the full Bluetooth address."
+    render: text
+- type: checkboxes
+  id: self_test_seen
+  attributes:
+    label: What you saw during the self-test (optional)
+    description: "Tick each step you saw the lamp do. The bridge cannot see the light, so this is your part of the check."
+    options:
+    - label: "1 on: turned on (white on a color lamp)"
+    - label: "2 red"
+    - label: "3 green"
+    - label: "4 blue"
+    - label: "5 dim: about a quarter brightness"
+    - label: "6 bright: full brightness"
+    - label: "7 off"
+    - label: "Restore: back to how it was before the test"
+- type: input
+  id: firmware
+  attributes: {label: Firmware version of this repo (tag or commit)}
+- type: textarea
+  id: notes
+  attributes: {label: Notes, description: "Photo of the label is optional; hide serial numbers."}

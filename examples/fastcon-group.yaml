@@ -1,0 +1,58 @@
+# Three FastCon / BRMesh lamps and a group light for all of them, on a plain ESP32 dev board.
+# Turning the group on or off, or changing its color, is one command for all its lamps.
+# Put your mesh key in secrets.yaml as fastcon_mesh_key (8 hex digits); never in this file.
+# A lamp can miss a group command. An optional delivery: block (not in this example) makes the bridge ask the lamps and
+# send again: see docs/protocols/fastcon.md, "Group lights" and "Delivery manager".
+esphome:
+  name: ble-bridge-fastcon-group
+  friendly_name: BLE Bridge (FastCon group)
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+- platform: esphome
+  password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none   # keeps BLE and Wi-Fi coexistence reliable
+
+packages:
+  fastcon: !include ../packages/fastcon.yaml
+
+light:
+- platform: fastcon
+  light_id: 1               # the lamp's light ID in your BRMesh network
+  name: "Path light 1"
+  light_type: rgbw
+  default_transition_length: 0s   # every transition step would be a BLE command
+  gamma_correct: 1.0
+- platform: fastcon
+  light_id: 2
+  name: "Path light 2"
+  light_type: rgbw
+  default_transition_length: 0s
+  gamma_correct: 1.0
+- platform: fastcon
+  light_id: 3
+  name: "Path light 3"
+  light_type: rgbw
+  default_transition_length: 0s
+  gamma_correct: 1.0
+# The group. Pick lamps that are near each other, for example all lamps along one path.
+- platform: fastcon
+  light_ids: [1, 2, 3]
+  name: "Path lights"
+  light_type: rgbw          # the same type as its lamps
+  default_transition_length: 0s
+  gamma_correct: 1.0

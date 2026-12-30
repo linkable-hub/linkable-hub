@@ -1,0 +1,44 @@
+name: Protocol findings
+description: What you found out about how a lamp talks, finished or not
+labels: [device]
+body:
+- type: markdown
+  attributes:
+    value: "Thank you! Half-finished findings are welcome. Never post raw captures, app exports, keys or full Bluetooth addresses: some lamps can be controlled by anyone who has them. How to get here, also with an AI agent: https://github.com/linkable-hub/linkable-hub/blob/main/docs/ADD_YOUR_LAMP.md"
+- type: input
+  id: lamp
+  attributes: {label: Lamp, description: "Brand, model and listing name"}
+  validations: {required: true}
+- type: input
+  id: app
+  attributes: {label: Official app}
+  validations: {required: true}
+- type: dropdown
+  id: stage
+  attributes:
+    label: How far did you get?
+    options:
+    - Identified the lamp and how it connects
+    - Recorded the app's messages
+    - Understand some messages
+    - Controlled the lamp without the app
+    - Have working code
+  validations: {required: true}
+- type: textarea
+  id: findings
+  attributes: {label: Findings, description: "Paste your filled-in template: https://github.com/linkable-hub/linkable-hub/blob/main/templates/lamp-findings.md"}
+  validations: {required: true}
+- type: input
+  id: link
+  attributes: {label: Link to code or notes (optional)}
+- type: checkboxes
+  id: checks
+  attributes:
+    label: Before you post
+    options:
+    - label: I own the lamp I tested
+      required: true
+    - label: I read the text myself, and it has no keys, raw captures, frames recorded from a lamp with a key, full Bluetooth addresses or personal data
+      required: true
+    - label: It has no code copied from the maker's app
+      required: true

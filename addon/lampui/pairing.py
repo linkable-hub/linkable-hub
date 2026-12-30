@@ -1,0 +1,541 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Chris Valentino
+"""Pairs one lamp through a bridge: search, the user picks one lamp and confirms, pair only that one, tell how it went.
+
+There is one session at a time, whichever browser it was started from. A search uses a device ID that no lamp has, so the bridge
+only lists who answers. What the page gets are handles and the last four characters of a device ID, never the whole one.
+The lamp being paired is saved before the bridge is told (Networks.begin), so a restart in the middle ends with an honest answer.
+"""
+import asyncio
+import logging
+import re
+import secrets
+import time
+from dataclasses import replace
+
+import aiohttp
+
+from . import brmesh, world
+from .calls import NOBODY, PAIR, Call, NotReady, Refused
+from .networks import Lamp, Network, NotSaved, Pending
+
+LOG = logging.getLogger("lampui.pairing")
+SEARCH_S = 60
+JOIN_S = 60
+START_S = 10                 # the bridge says at once that it has started
+SPARE_S = 5                  # it ends by itself; this long after that the add-on says stop as well
+GONE_S = 120                 # after a restart: how long to wait for Home Assistant and the bridge
+MAX_FOUND = 64
+SPARE_NUMBERS = 4            # how many free numbers a search tries that is not about a new lamp
+ACTIVE = ("searching", "joining")
+TROUBLE = (NotReady, Refused, aiohttp.ClientError, OSError, asyncio.TimeoutError)
+
+
+class Problem(Exception):
+    """The text is shown to the user."""
+
+
+class Session:
+    def __init__(self, bridge, network, number, name="", new=""):
+        self.id = secrets.token_hex(8)
+        self.bridge, self.network, self.number, self.name = bridge, network, number, name
+        self.move = False        # a lamp of this network that gets the other key and keeps its number (rekey.py)
+        self.new = new           # network None: the name of one that is made when a lamp is paired
+        self.state = "searching"
+        self.until = 0           # milliseconds
+        self.lamps = {}          # device ID -> (handle, type)
+        self.answers = 0
+        self.why = None          # a word for the page: why it ended this way
+        self.lamp = None
+        self.stopping = False
+        self.sent = False
+        # What the bridge has said since it was told to pair. Its list can be gone later: somebody clears it, or it restarts.
+        self.said = set()        # about our lamp: "wait" (it was offered the number), "ok"
+        self.ran = self.gap = self.lost = self.ending = False
+        self.adverts = 0         # what it has counted; that only grows, until its list is cleared
+        self.task = None
+
+
+class Pairing:
+    def __init__(self, hub):
+        self.hub = hub
+        self.session = None
+        self.permit = None       # for the allow-list: what may be paired right now
+        self.force = False       # and whether its bridge knows the number with another key
+        self.poll = 0.4
+
+    # -- what is possible ----------------------------------------------------------------------------------------------
+
+    def bridge_problem(self, bridge):
+        """Why this bridge cannot pair right now, or None."""
+        there = self.hub.there()
+        if bridge not in there.prefix:
+            return "actions"
+        names = [f"{there.prefix[bridge]}_{a}" for a in (PAIR, "fastcon_stop_pairing", "fastcon_clear_pairing")]
+        if not there.has_pairing(bridge) or not all(n in there.services for n in names):
+            return "cannot"
+        if there.online(bridge) is not True:
+            return "offline"
+        report = there.pairing_report(bridge)
+        return "busy" if report and report["on"] and not self._ours(bridge) else None
+
+    def _ours(self, bridge):
+        return self.session is not None and self.session.state in ACTIVE and self.session.bridge == bridge
+
+    def used_at(self, bridge):
+        """Lamp numbers this bridge or its partner is known to use, whatever network they are in."""
+        there, store = self.hub.there(), self.hub.store
+        bridges = self._reach(bridge)
+        used = {number for number, _ in self._saved_at(bridges)}
+        used |= {n for i, l in there.lamps.items() if l["device_id"] in bridges for n in there.numbers(i, store)}      # typed by the user, or told by the bridge
+        for b in bridges:
+            used |= there.pairing_numbers(b) if b in there.bridges else set()
+        for table, heard in ((store["info"], None), (store["stats"], "heardAt"), (store["reports"], "heardAt")):
+            for key, value in table.items():
+                bridge_id, _, number = key.rpartition("/")
+                if bridge_id in bridges and re.fullmatch(r"[0-9]{1,3}", number) and (heard is None or value[heard]):
+                    used.add(int(number))
+        return used
+
+    def _reach(self, bridge):
+        """The bridge and its partner. The last partner is remembered: without the link's sensor nobody can tell."""
+        there, partners = self.hub.there(), self.hub.store["partners"]
+        now = there.partner(bridge)
+        if now and (partners.get(bridge), partners.get(now)) != (now, bridge):
+            partners.update({bridge: now, now: bridge})
+            self.hub.store.dirty = True
+        return [bridge, partners[bridge]] if bridge in partners else [bridge]
+
+    @staticmethod
+    def entries(network):
+        """[(number, lamp or unsure one)]: all numbers that are not free in it. A removed lamp still has its number."""
+        return [*((l.number, l) for l in network.lamps), *network.unsure.items(), *((n, r.lamp) for n, r in network.removed.items())]
+
+    def _saved_at(self, bridges):
+        """[(number, device ID)] of all lamps in the networks where these bridges have paired a lamp, or may have. The others in
+        there, for example imported ones, are lamps they reach as well."""
+        near = self._near(bridges)
+        return [(number, x.device_id) for n in self.hub.networks.all() if n.id in near or any(x.bridge in bridges for _, x in self.entries(n))
+                for number, x in self.entries(n)]
+
+    def _near(self, bridges):
+        """The networks of this computer's Bluetooth lamps that are the same lamps as some of these bridges: the bridges reach those networks."""
+        there = self.hub.there()
+        return {there.own_lamp(w)[0] for i, l in there.lamps.items() if l["device_id"] in bridges for w in there.ways(i) if w in there.bluetooth}
+
+    def elsewhere(self, bridge):
+        """{number: [network ID]}: numbers in networks that this bridge has not paired a lamp in, of lamps whose bridge nobody knows.
+        It may be a lamp near this bridge or one in another house, so the page only warns."""
+        there, bridges, found = self.hub.there(), self._reach(bridge), {}
+        near = self._near(bridges)
+        for n in self.hub.networks.all():
+            if n.id not in near and not any(x.bridge in bridges for _, x in self.entries(n)):
+                for number, x in self.entries(n):
+                    if x.bridge not in there.bridges:
+                        found.setdefault(number, []).append(n.id)
+        return found
+
+    def number_problem(self, bridge, network, number, device_id=None):
+        """Why this lamp may not get this number, or None. A lamp may keep its own number, also one whose pairing had no clear end."""
+        mine = {n for n, u in network.unsure.items() if device_id and u.device_id == device_id} | {
+            l.number for l in [*network.lamps, *(r.lamp for r in network.removed.values())] if device_id and l.device_id == device_id}
+        lamp, old = network.lamp(number), network.removed.get(number)
+        # Asked of the lamp itself: a doubt with the same number can name another one.
+        if lamp and (device_id is None or lamp.device_id != device_id):
+            return f"Number {number} belongs to {lamp.name}. Choose a free number."
+        if number in network.unsure and (device_id is None or network.unsure[number].device_id != device_id):
+            return f"Number {number} may belong to a lamp whose pairing had no clear end. Choose another number."
+        if old and (device_id is None or old.lamp.device_id != device_id):
+            return f"Number {number} may still be in use by the lamp that had it ({old.lamp.name}). Choose a free number."
+        others = {n for n, d in self._saved_at(self._reach(bridge)) if d != device_id}
+        if number in others | self.used_at(bridge) - mine:
+            return f"Number {number} is in use on this bridge. Choose a free number."
+        return None
+
+    def still_used(self, network, number, bridge):
+        """Why a number that was freed in this network cannot be given to a lamp yet, or None: {"why": a word, "names": of networks}."""
+        hub, there, bridges = self.hub, self.hub.world, self.hub.near(bridge)
+        others = hub.sharing(number, network.id, bridges)
+        if number in network.unsure:
+            return {"why": "doubt", "names": []}
+        if others:
+            return {"why": "network", "names": [n.name for n in others]}
+        if there is None:
+            return {"why": "nobody", "names": []}
+        if hub.has_light(number, bridges):
+            return {"why": "light", "names": []}
+        if any(number in there.pairing_numbers(b) for b in there.bridges if (bridges is None or b in bridges) and not there.own_radio(b)):
+            return {"why": "list", "names": []}
+        return None
+
+    # -- what the user does --------------------------------------------------------------------------------------------
+
+    def check_search(self, bridge, network_id, number, new=""):
+        networks = self.hub.networks
+        if networks.locked:
+            raise Problem(networks.locked)
+        try:
+            networks.settle()
+        except NotSaved:
+            raise Problem("How the last pairing ended could not be saved yet. Check that there is free space, then try again.") from None
+        network = self._network(network_id, new)
+        changing = next((n for n in networks.all() if n.change and (n is network or bridge in n.change.bridges and not n.change.bridges[bridge].out)), None)
+        if changing:
+            raise Problem(f"The key of {changing.name} is being changed. Finish that first. Its lamps are paired again on the page of that change.")
+        if bridge not in self.hub.there().bridges or network is None:
+            raise Problem("Choose a bridge and a network.")
+        problem = self.bridge_problem(bridge)
+        if problem:
+            raise Problem({"busy": "This bridge is searching or pairing already. Stop that first.", "offline": "This bridge is offline."}
+                          .get(problem, "This bridge cannot pair lamps from here."))
+        # The bridge wants a free number for a search as well, although nobody gets it.
+        problem = self.number_problem(bridge, network, number, network.unsure[number].device_id if number in network.unsure else None)
+        if problem:
+            raise Problem(problem)
+        self._nothing_runs()
+
+    def _nothing_runs(self):
+        networks = self.hub.networks
+        if self.session and self.session.state in ACTIVE:
+            raise Problem("A search or pairing is running already, here or in another window.")
+        if networks.pending:
+            raise Problem("Another lamp is still being paired.")
+
+    def _network(self, network_id, new):
+        """One that is saved, or a stand-in for the one that is made when a lamp is paired. A search alone makes none."""
+        return Network("", new) if network_id is None and new else self.hub.networks.get(network_id)
+
+    def search(self, bridge, network_id, number, new=""):
+        self.check_search(bridge, network_id, number, new)
+        if network_id is None:
+            self.hub.networks.check_room()
+        session = self.session = Session(bridge, network_id, number, new=new)
+        session.until = self._ms() + SEARCH_S * 1000
+        self._start(session, self._search(session))
+        return session
+
+    def spare(self, bridge):
+        """Numbers for a search that is not about a new lamp: as far as the add-on knows, nobody has them."""
+        used = self.used_at(bridge) | {n for x in self.hub.networks.all() for n, _ in self.entries(x)}
+        return [n for n in range(255, 0, -1) if n not in used][:SPARE_NUMBERS]
+
+    def move(self, bridge, network_id, number):
+        """Searches for a lamp of this network that gets the other key. Nobody gets anything from the search."""
+        self.hub.networks.settle()
+        network, lamp = self.hub.rekey.check_move(network_id, number, bridge)
+        if self.bridge_problem(bridge):
+            raise Problem("This bridge is searching or pairing already. Stop that first.")
+        self._nothing_runs()
+        # The bridge refuses a number it knows with another key. It may know more of them than the add-on, so there are a few tries.
+        spare = self.spare(bridge)
+        if not spare:
+            raise Problem("The search needs a free lamp number, and all 255 are in use.")
+        session = self.session = Session(bridge, network_id, number, lamp.name)
+        session.move = True
+        session.until = self._ms() + SEARCH_S * 1000
+        self._start(session, self._search(session, spare))
+        return session
+
+    def _join_moved(self, session, device_id):
+        network, old = self.hub.rekey.check_move(session.network, session.number, session.bridge)
+        problem = self.hub.rekey.identity_problem(network, old, device_id)
+        if problem:
+            raise Problem(problem)
+        kind = session.lamps[device_id][1]
+        # It is in no group after the reset. The bridge that reaches it stays, if that one has the key too.
+        lamp = replace(old, device_id=device_id, type=kind or old.type, light_type=old.light_type or brmesh.LIGHT_TYPES.get(kind), groups=(),
+                       bridge=old.bridge if old.bridge in network.change.bridges else session.bridge)
+        until = self._ms() + JOIN_S * 1000
+        self.hub.networks.begin(Pending(network.id, session.bridge, until, lamp, move=True))
+        self._joins(session, lamp, until)
+
+    def _joins(self, session, lamp, until):
+        session.state, session.lamp, session.number, session.name, session.until = "joining", lamp, lamp.number, lamp.name, until
+        session.sent = False                 # that was the search
+        old, session.task = session.task, None
+        self._start(session, self._join(session, old))
+
+    def join(self, session_id, handle, number, name, again):
+        """Pairs the one lamp the user has picked and confirmed. again: also confirmed that it is a lamp in use."""
+        session = self._this(session_id)
+        if session.state not in ("searching", "found"):
+            raise Problem("This search is over. Search again.")
+        device_id = next((d for d, (h, _) in session.lamps.items() if h == handle), None)
+        network = self._network(session.network, session.new)
+        if device_id is None or network is None:
+            raise Problem("Choose one of the lamps that were found.")
+        if session.move:
+            if number != session.number:
+                raise Problem("The lamp keeps its number. Look again.")
+            self._join_moved(session, device_id)
+            return
+        problem = self.number_problem(session.bridge, network, number, device_id)
+        if problem:
+            raise Problem(problem)
+        if self.hub.networks.places(device_id) and again is not True:
+            raise Problem("This lamp is saved as a lamp in use. Confirm that you mean it.")
+        # The search has emptied the bridge's list. If this lamp is in it with this number, that is from somebody else, and after a
+        # restart of the add-on it would look like the end of this pairing.
+        report = self._report(session.bridge)
+        if report is None:
+            raise Problem("This bridge is offline.")
+        if any(d == device_id and n == number for n, d, _, _ in report["entries"]):
+            raise Problem("This bridge has given the lamp this number already. Search again.")
+        kind = session.lamps[device_id][1]
+        lamp = Lamp(number, name or f"Lamp {number}", brmesh.LIGHT_TYPES.get(kind), kind or None, device_id, bridge=session.bridge)
+        until = self._ms() + JOIN_S * 1000
+        session.network = self.hub.networks.begin(Pending(network.id, session.bridge, until, lamp), session.new if session.network is None else None)
+        self.hub.forget_number(number, session.bridge, session.network)
+        self._joins(session, lamp, until)
+
+    async def stop(self, session_id, state):
+        """Ends a search or pairing. After its end: puts the result away.
+        state: what the page showed. A page that is behind must not stop the pairing that was started elsewhere meanwhile."""
+        session = self._this(session_id)
+        if state != session.state:
+            raise Problem("This has changed in the meantime. Look again.")
+        if session.state == "joining":
+            session.stopping = True          # its own task stops the bridge and finds out how far it came
+        elif session.state == "searching":
+            session.state, session.why = "stopped", "search"
+            session.task.cancel()
+            await self._call(session.bridge, "fastcon_stop_pairing")
+        else:
+            self.session = None
+
+    async def end_other(self, bridge):
+        """Stops a search or pairing that did not start here, or that a restart left behind."""
+        if bridge not in self.hub.there().bridges or self.bridge_problem(bridge) != "busy":
+            raise Problem("Nothing is running on this bridge.")
+        await self._call(bridge, "fastcon_stop_pairing")
+
+    def _this(self, session_id):
+        if self.session is None or self.session.id != session_id:
+            raise Problem("That is over already. Look again.")
+        return self.session
+
+    # -- the work ------------------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _ms():
+        return int(time.time() * 1000)
+
+    def _start(self, session, job):
+        session.task = asyncio.create_task(job)
+        self.hub.tasks.add(session.task)
+        session.task.add_done_callback(self.hub.tasks.discard)
+
+    async def _call(self, bridge, action, **data):
+        prefix = self.hub.there().prefix.get(bridge)
+        self.permit = (prefix, data["light_id"], data["device_id"]) if action == PAIR else None
+        self.force = action == PAIR and data["force"]
+        try:
+            await self.hub.call(Call("esphome", f"{prefix}_{action}", data))
+        finally:
+            self.permit, self.force = None, False
+
+    def _report(self, bridge):
+        there = self.hub.world
+        return there.pairing_report(bridge) if there and bridge in there.bridges else None
+
+    def look(self):
+        """Home Assistant has news. A state may be gone before the next regular look, for example when somebody clears the list."""
+        if self.session and self.session.state == "joining":
+            self._look(self.session)
+
+    def _look(self, session):
+        """The report, and remembers what it says about our lamp."""
+        report = self._report(session.bridge)
+        if not (session.lamp and session.sent):
+            return report
+        if report is None:
+            session.gap = True
+            return None
+        session.said.add(self._mine(session, report))
+        # Lost: its counts have started again, or there are none although it ran and nobody here has stopped it, or it was away.
+        if report["adverts"] < session.adverts or not (report["on"] or report["heard"]) and (session.gap or session.ran and not session.ending):
+            session.lost = True
+        session.adverts = max(session.adverts, report["adverts"])
+        session.ran = session.ran or report["on"] or report["heard"]
+        return report
+
+    async def _until(self, session, good, seconds):
+        """The first report that is good, or None after that time."""
+        end = time.monotonic() + seconds
+        while True:
+            report = self._look(session)
+            if report and good(report):
+                return report
+            if time.monotonic() >= end:
+                return None
+            await asyncio.sleep(self.poll)
+
+    async def _begin(self, session, device_id, seconds, number=None):
+        """Starts the bridge with an empty list, so that what it says is about this session. Returns a word if it did not start."""
+        await self._call(session.bridge, "fastcon_clear_pairing")
+        if not await self._until(session, lambda r: not r["on"] and not r["entries"], START_S):
+            return "silent"
+        if session.stopping:
+            return "stopped"
+        session.sent = True
+        await self._call(session.bridge, PAIR, light_id=number or session.number, seconds=seconds, device_id=device_id, force=session.move and device_id != NOBODY)
+        return None if await self._until(session, lambda r: r["on"], START_S) else "refused"
+
+    async def _search(self, session, numbers=(None,)):
+        try:
+            for number in numbers:
+                session.why = await self._begin(session, NOBODY, SEARCH_S, number)
+                if session.why != "refused":
+                    break
+            if session.why:
+                session.state = "failed"
+                return
+            session.until = self._ms() + SEARCH_S * 1000
+            end = time.monotonic() + SEARCH_S + SPARE_S
+            while time.monotonic() < end:
+                report = self._report(session.bridge)
+                if report:
+                    self._found(session, report)
+                    if not report["on"]:
+                        break
+                await asyncio.sleep(self.poll)
+            else:
+                await self._call(session.bridge, "fastcon_stop_pairing")
+            session.state = "found"
+        except TROUBLE as err:
+            LOG.info("search ended: %s", type(err).__name__)
+            session.state, session.why = ("found", None) if session.lamps else ("failed", "connection")
+
+    @staticmethod
+    def _found(session, report):
+        session.answers = max(session.answers, report["answers"])
+        for _, device_id, kind, state in report["entries"]:
+            if state == "seen" and device_id != NOBODY and device_id not in session.lamps and len(session.lamps) < MAX_FOUND:
+                session.lamps[device_id] = secrets.token_hex(4), kind
+
+    async def _join(self, session, old):
+        if old:                              # the search; the bridge drops it when its list is cleared
+            old.cancel()
+            await asyncio.gather(old, return_exceptions=True)
+        try:
+            why = await self._begin(session, session.lamp.device_id, JOIN_S)
+            if not session.sent:
+                self._end(session, False, why)
+                return
+            if why is None:
+                session.until = self._ms() + JOIN_S * 1000
+                await self._watch(session, JOIN_S + SPARE_S)
+        except TROUBLE as err:
+            LOG.info("pairing was interrupted: %s", type(err).__name__)
+            if not session.sent:
+                self._end(session, False, "connection")
+                return
+        await self._finish(session)
+
+    async def _watch(self, session, seconds):
+        """Until the lamp has joined, the bridge has ended, somebody pressed Stop, or the time is over."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and not session.stopping:
+            report = self._look(session)
+            if report and (not report["on"] or "ok" in session.said):
+                return
+            await asyncio.sleep(self.poll)
+
+    @staticmethod
+    def _mine(session, report):
+        """What the bridge says about our lamp and number: "ok" (its first sign of life under that number was heard), "wait", ... or None."""
+        return next((state for number, device_id, _, state in report["entries"]
+                     if device_id == session.lamp.device_id and number == session.number), None)
+
+    async def _finish(self, session, resumed=False):
+        self._look(session)
+        session.ending = True
+        try:
+            await self._call(session.bridge, "fastcon_stop_pairing")
+        except TROUBLE as err:
+            LOG.info("the bridge could not be stopped: %s", type(err).__name__)
+        report = await self._until(session, lambda r: not r["on"], START_S)
+        offered = "wait" in session.said
+        if "ok" in session.said and session.move and not self.hub.rekey.right_key(session.network, session.bridge):
+            self._end(session, None, "lost")                     # the key for new lamps was changed meanwhile, so which one did it get?
+        elif "ok" in session.said:
+            self._end(session, True, None)
+        elif offered or report is None or resumed or session.lost:
+            self._end(session, None, "resumed" if resumed else ("stopped" if session.stopping else "wait") if offered
+                      else "connection" if report is None else "lost")
+        else:                                # never offered a number: nothing has changed. One that refused has not even searched.
+            self._end(session, False, "stopped" if session.stopping else "quiet" if session.ran else "refused")
+
+    def _end(self, session, paired, why):
+        before = [(number, x.bridge, n.id) for n in self.hub.networks.all() for number, x in self.entries(n)
+                  if x.device_id == session.lamp.device_id and (n.id, number) != (session.network, session.number)]
+        try:
+            self.hub.networks.end(paired)
+            for number, bridge, network in before:           # those that are not saved any more, the lamp has given up
+                self.hub.forget_number(number, bridge, network, freed=True)
+        except NotSaved:
+            why = "unsaved"
+        session.state = {True: "done", False: "failed", None: "unknown"}[paired]
+        if session.stopping and paired is False:
+            session.state = "stopped"
+        session.why = why
+        if session.move and paired and why != "unsaved":
+            self.hub._later(self.hub.rekey.after_move(session.network))
+        LOG.info("pairing ended: %s", session.state)
+
+    def resume(self):
+        """After a restart: if a lamp was being paired, find out what became of it."""
+        pending = self.hub.networks.pending
+        if pending is None or self.session is not None:
+            return
+        session = Session(pending.bridge, pending.network, pending.lamp.number, pending.lamp.name)
+        session.state, session.lamp, session.until, session.sent, session.move = "joining", pending.lamp, pending.until, True, pending.move
+        self.session = session
+        self._start(session, self._resume(session))
+
+    async def _resume(self, session):
+        report = await self._until(session, lambda r: True, GONE_S)
+        if report and report["on"]:
+            await self._watch(session, max(0, min(JOIN_S, (session.until - self._ms()) / 1000)) + SPARE_S)
+        await self._finish(session, resumed=True)
+
+    # -- what the page is told -----------------------------------------------------------------------------------------
+
+    def view(self):
+        there, networks = self.hub.there(), self.hub.networks
+        bridges = []
+        for b in there.bridges:
+            if there.own_radio(b):               # this computer's Bluetooth cannot pair
+                continue
+            used, near = self.used_at(b), self._reach(b)
+            unnumbered = sum(l["device_id"] in near and not there.numbers(i, self.hub.store) and there.kind(i, self.hub.store) != "group"
+                             for i, l in there.lamps.items())
+            bridges.append({"id": b, "name": there.bridge_name(b), "problem": self.bridge_problem(b), "used": sorted(used),
+                            "elsewhere": {n: ids for n, ids in self.elsewhere(b).items() if n not in used},
+                            "unnumbered": unnumbered})
+        s, session = self.session, None
+        if s:
+            network = networks.get(s.network)
+            session = {
+                "id": s.id, "state": s.state, "why": s.why, "bridge": s.bridge,
+                "bridgeName": there.bridge_name(s.bridge) if s.bridge in there.bridges else "Bridge",
+                "network": s.network, "networkName": network.name if network else s.new, "number": s.number, "name": s.name, "until": s.until,
+                "move": s.move, "stopping": s.stopping, "heard": s.answers > 0, "lamps": [self._lamp_view(d, h, t) for d, (h, t) in s.lamps.items()]}
+        return {"bridges": bridges, "session": session}
+
+    def _lamp_view(self, device_id, handle, kind):
+        networks = self.hub.networks
+        return {"handle": handle, "end": device_id[-4:], "type": kind, "typeText": kind_text(kind),
+                "known": [{"id": n.id, "network": n.name, "number": l.number, "name": l.name} for n, l in networks.places(device_id)],
+                "removed": [{"id": n.id, "network": n.name, "number": k, "name": r.lamp.name} for n in networks.all() for k, r in n.removed.items()
+                            if r.lamp.device_id == device_id],
+                "tried": [{"id": n.id, "network": n.name, "number": k} for n in networks.all() for k, u in n.unsure.items() if u.device_id == device_id]}
+
+
+LIGHT_TEXT = {"rgbcw": "Color, cold and warm white", "rgbw": "Color and white", "rgb": "Color", "cct": "White, cold to warm", "dimmable": "White, one tone"}
+
+
+def kind_text(kind):
+    """What a device type is, or None. The add-on's own words first, then the table of the importer."""
+    family = next((f for f, kinds in brmesh.OTHER_TYPES.items() if kind in kinds), None)
+    return world.TYPE_TEXT.get(kind) or LIGHT_TEXT.get(brmesh.LIGHT_TYPES.get(kind)) or (family and f"Not a lamp ({family})")

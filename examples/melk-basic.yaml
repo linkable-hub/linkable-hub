@@ -1,0 +1,42 @@
+# One MELK lamp on a plain ESP32 dev board.
+esphome:
+  name: ble-bridge
+  friendly_name: BLE Bridge
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+- platform: esphome
+  password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none   # keeps BLE and Wi-Fi coexistence reliable
+
+packages:
+  melk: !include ../packages/melk.yaml
+  # Self-test (docs/SELF_TEST.md): uncomment this line and the button below to test a lamp and get a report.
+  # self_test: !include ../packages/self_test.yaml
+
+light:
+- platform: melk
+  melk_id: melk_controller
+  mac_address: BE:28:4A:00:00:00   # your lamp's Bluetooth address
+  name: "Floor lamp"
+
+# button:
+# - platform: template
+#   name: "Self-test: Floor lamp"
+#   entity_category: diagnostic
+#   on_press:
+#   - lambda: id(self_test).start_melk("BE:28:4A:00:00:00");   # the mac_address above

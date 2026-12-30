@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Chris Valentino
+# Lets Home Assistant offer the add-on in addon/ from this repository's address.
+name: LinkaBLE Hub
+url: https://github.com/linkable-hub/linkable-hub
+maintainer: Chris Valentino

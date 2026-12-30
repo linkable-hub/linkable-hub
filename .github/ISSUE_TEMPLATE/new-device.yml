@@ -1,0 +1,36 @@
+name: New device report
+description: A lamp model that works, partly works, or does not work
+labels: [device]
+body:
+- type: input
+  id: model
+  attributes: {label: Model, description: "Name on the box or lamp"}
+  validations: {required: true}
+- type: input
+  id: app
+  attributes: {label: Official app, description: "App name you use with it"}
+  validations: {required: true}
+- type: input
+  id: brand
+  attributes: {label: Brand and listing title, description: "Where you bought it, e.g. the store listing name"}
+- type: input
+  id: label
+  attributes: {label: Model number on the label, description: "Do not include serial numbers"}
+- type: input
+  id: type_id
+  attributes: {label: Lamp type number (optional), description: "BRMesh / Magic Home lamps only: the type number from the pairing log, for example 43169"}
+- type: input
+  id: mac
+  attributes: {label: First 3 bytes of the Bluetooth address, description: "For example BE:28:4A. Never the full address."}
+- type: input
+  id: name
+  attributes: {label: Advertised Bluetooth name, description: "As shown by a scanner app; hide the last address bytes if you like"}
+- type: textarea
+  id: works
+  attributes: {label: What works / what does not, description: "Power, color, brightness, effects, per-LED, state readback"}
+  validations: {required: true}
+- type: dropdown
+  id: capture
+  attributes:
+    label: Do you have a Bluetooth capture of the official app?
+    options: ["No", "Yes (please don't post it here: it can contain keys)"]

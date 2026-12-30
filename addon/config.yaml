@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Chris Valentino
+name: LinkaBLE Hub
+# The only place with the add-on's version. The add-on reads it from this file.
+version: "0.1.0"
+slug: linkable_hub
+description: Lamps, shows and bridges of LinkaBLE Hub on one page
+arch:
+- aarch64
+- amd64
+startup: application
+boot: auto
+init: true
+# Only through Home Assistant's own page (ingress), and only for administrators: no port, no host network, no devices.
+# host_dbus and mqtt are for the option bluetooth. The Supervisor cannot give them with the option only, so they are always there;
+# without the option the add-on does not use them. See DOCS.md, "What it may do".
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:string-lights
+panel_title: LinkaBLE Hub
+panel_admin: true
+homeassistant_api: true
+hassio_api: false
+host_dbus: true
+services:
+- mqtt:want
+options:
+  show_script_prefix: ""
+  bluetooth: false
+schema:
+  show_script_prefix: "match(^[a-z0-9_]{0,40}$)?"
+  bluetooth: bool?

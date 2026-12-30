@@ -1,0 +1,34 @@
+# ============================================================================
+# EXPERIMENTAL: Bluetooth proxy for Home Assistant. OFF by default.
+#
+# Enable at your own risk. Some boards may show DEGRADED LIGHT PERFORMANCE
+# (slower or missed lamp commands) with this enabled, because the single
+# Bluetooth radio is shared between scanning for advertisements and
+# connecting to lamps. Test with your board before relying on it.
+#
+# What it gives you: the ESP32 forwards the Bluetooth advertisements it hears
+# to Home Assistant. That enables presence-style features such as Bermuda BLE
+# Trilateration and the Private BLE Device integration (phones, watches, cars
+# that advertise), and lets Home Assistant integrations use this ESP32 as a
+# Bluetooth adapter. It is not needed for controlling lamps.
+#
+# Connection slots: the proxy and the lamp controller share the chip's BLE connection slots, so the
+# proxy is limited to 2 here (melk takes the third). Home Assistant can therefore hold at most 2
+# proxied connections while lamps are being controlled.
+#
+# Use: add it to your `packages:` list, see examples/with-bluetooth-proxy.yaml.
+# ============================================================================
+esp32_ble_tracker:
+  scan_parameters:
+    # Passive, low duty cycle scanning leaves more radio time for lamp commands.
+    active: false
+    interval: 320ms
+    window: 60ms
+
+bluetooth_proxy:
+  active: true
+  # The ESP32 has a small, fixed pool of BLE connection slots (esp32_ble max_connections, default 3).
+  # Each lamp protocol (melk) reserves 1, so leave the proxy fewer than the default 3. Config
+  # ESPHome 2026.10.1 only WARNS when the slots do not fit (the config still validates), so read the
+  # warning; lamp connections can fail if the total is over the limit. Raise esp32_ble `max_connections` only if you have the RAM.
+  connection_slots: 2

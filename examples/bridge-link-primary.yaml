@@ -1,0 +1,53 @@
+# Two bridges, one link: this is the primary. It drives its own MELK and FastCon lamps and keeps an encrypted Bluetooth
+# connection to the secondary (examples/bridge-link-secondary.yaml). See docs/BRIDGE_LINK.md.
+esphome:
+  name: ble-bridge-primary
+  friendly_name: BLE Bridge Primary
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  reboot_timeout: 0s   # keep running, and linked, without Home Assistant (default: restart after 15 min)
+  encryption:
+    key: !secret api_key
+
+ota:
+- platform: esphome
+  password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none
+  reboot_timeout: 1h   # not 0s: a restart is the only cure for stuck Wi-Fi (docs/BRIDGE_LINK.md)
+
+packages:
+  melk: !include ../packages/melk.yaml
+  fastcon: !include ../packages/fastcon.yaml
+  bridge_link: !include ../packages/bridge_link_primary.yaml
+
+bridge_link:
+  secondary_address: 02:00:00:00:00:01   # the secondary's Bluetooth address
+  readback:   # the secondary asks the lamps for their real state (needs state_from_replies below)
+    not_answering:
+      name: "Lamps not answering"
+
+light:
+- platform: fastcon
+  controller_id: fastcon_controller
+  light_id: 2
+  name: "Path light"
+  light_type: rgbw
+  state_from_replies: true
+  default_transition_length: 0s
+  gamma_correct: 1.0
+- platform: melk
+  melk_id: melk_controller
+  mac_address: BE:28:4A:00:00:00   # your MELK lamp's Bluetooth address
+  name: "Floor lamp"

@@ -1,0 +1,291 @@
+<!--
+SPDX-FileCopyrightText: 2026 Chris Valentino
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
+# Changelog
+
+Notable changes, newest first. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
+Experimental features that live on unreleased branches are listed once they reach `main`.
+
+## 0.1.0 - 2026-12-30
+
+The first release. The short version is in the [release post](docs/releases/0.1.0.md).
+
+The detailed entries follow. The fixes and changes are relative to earlier private builds.
+
+### Added
+- **Light shows (experimental, `packages/light_shows.yaml`):** scenes with animations for FastCon lamps. The bridge
+  holds the show and plays it by its own clock. Three come with it: Breathing, Chase and Roll the Dice. Write your own
+  as a small file without lamp numbers, and look at it first with `scripts/show_preview.py`. The bridge aims at no more
+  than 2 flashes a second whatever the file says (missed commands can make more), your own commands and Stop always come first,
+  and afterwards the lamps get back what they showed. A show plays on all lamps you listed or, with the action's field
+  `light_ids`, on some of them, such as one room or group (add `light_ids: []` to actions you wrote before that field
+  existed). Breathing was played on one real lamp, the others only on simulated ones. Without the package nothing of it is
+  in the firmware. See [docs/SHOWS.md](docs/SHOWS.md).
+- **FastCon: lamp reports.** Home Assistant gets an event with what each lamp says about itself, what it was told, and
+  whether the two agree. The action `fastcon_lamp_report` sends all of them again. Not tested on hardware yet.
+- **FastCon: which mesh key a lamp answers on.** `fastcon_link_stats` and the lamp reports have a new field `key`, the number of
+  the key a lamp's last answer came under. So a lamp that is still on its old key no longer looks as if it had moved: a
+  report says `confirmed` only on the key the lamp is listed on. The key itself is never sent. Not tested on hardware yet.
+- **FastCon: the bridge tells Home Assistant which lamps each of its lights has.** One event per light after Home
+  Assistant connects and on `fastcon_lamp_report`, so nobody has to type light IDs in. Not tested on hardware yet.
+- **FastCon: warm and cold white of RGB+CW/WW lamps in the lamp reports,** as measured by Zoft123. Not tested with this
+  firmware yet.
+- **FastCon: `readback:` for a single bridge.** The bridge asks its lamps for their state by itself. Off by default. Not
+  tested on hardware yet.
+- **Home Assistant add-on, first screens** (`addon/`, experimental): lamps as cards or a table, a page per lamp,
+  shows and bridges. It runs behind Home Assistant's ingress and can send only a short list of actions. No lamp
+  settings. It has the LinkaBLE icon. See [its documentation](addon/DOCS.md).
+- **Add-on: import from the BRMesh app.** Reads an Android export or the Share QR text, shows what is in it, and keeps the lamps and
+  the key. Several networks stay side by side and nothing saved is replaced unless you choose it. It writes the ESPHome `light:` block. Tested with made-up exports.
+  A damaged file is shown on the page, and nothing is written over it.
+- **Add-on: remove, rename and export.** Take lamps or a network off the list, put lamps back, and free a number once its lamp is reset or gone.
+  Nothing is sent to a lamp. Export networks to [one file](docs/NETWORKS_FILE.md), with a password if you like, and import it again: the page
+  asks before it replaces anything. Tested with made-up networks only.
+- **Add-on: pair one lamp through a bridge.** Search, pick one lamp, confirm. A double click cannot confirm. A number that the add-on
+  knows to be in use at the bridge or its linked partner is refused, whichever network is chosen. For a lamp in another network whose bridge it does
+  not know, for example an imported one, it does not suggest the number and warns. The add-on's documentation says how to keep device IDs out of Home Assistant's history.
+  Numbers that newer bridge firmware tells count as in use. When a number is freed or goes to another lamp, the add-on forgets what it knew of the old one,
+  also for imported lamps and for lights of its own Bluetooth that have left Home Assistant. If the number is still in use for another reason, the page says why.
+  Needs the bridge firmware that lists what a search hears (below).
+  Not tried with a real lamp yet.
+- **Add-on: change the key of a network,** for example after somebody has seen it. The add-on makes a random key, gives it to your bridges next to the old one,
+  and leads you through pairing each lamp again. The list of what has moved survives a restart, and with the saved file also the loss of the add-on's data.
+  A lamp counts only when a bridge says that it heard it with the new key, or you saw it blink. A key that a bridge gets only for a check is taken back, also after a restart in between.
+  After a step without a clear answer the add-on waits up to three minutes, so that a late message is not taken for a new answer. The old key goes when every lamp has moved, or when you give up the rest by name. At the end you get the line for ESPHome's
+  `secrets.yaml` as a file. Read [what it can't do](addon/DOCS.md#change-the-key) first: the BRMesh app loses the lamps, and Home Assistant's
+  history keeps the actions with the keys unless you turn that off. Tested with made-up lamps and bridges only.
+- **Add-on: FastCon lamps with the Bluetooth adapter of the Home Assistant computer,** without an ESP32 (option `bluetooth`, off by default,
+  **not yet tried with a real lamp**). The lamps of your saved networks become lights in Home Assistant through MQTT.
+  `python3 -m lampui.bluetooth` tries a single lamp. That an ordinary adapter can do this, and how, was found by
+  [Zoft123](https://github.com/Zoft123). The add-on now asks for D-Bus and MQTT access: see [what it may do](addon/DOCS.md#what-it-may-do).
+- **Add-on: tabs for lights, groups, effects, shows and bridges.** View, filters and sorting are one tap where there is room. Groups show their lamps.
+  Effects that lamps run by themselves can be started and stopped (most not yet tried with a real lamp). A new color or off ends an effect in a FastCon lamp: tried with one lamp and one effect. A light's area can be set and is stored in Home Assistant.
+  Lamp numbers, group members, signal and confirmations are read from newer bridge firmware, and what is not known is said once instead of on every row.
+- **Add-on: one lamp, one entry.** A lamp that several bridges reach, or a bridge and this computer's Bluetooth, is on the page once. Commands go
+  through the bridge that reaches it best, or the one you choose. The add-on puts lights together only when it is sure, and asks you otherwise.
+  Each bridge's lamp number can be changed by itself, and an area goes to all lights of the lamp.
+  Home Assistant's own lights stay as they are. Tested with made-up lamps only.
+- **Add-on: support bundle.** One text file for a time you choose, to show others what happened: versions, bridges, lamps and events, without names,
+  keys or addresses. You see the whole text before you download or copy it. The add-on keeps events for up to 3 days and 2 MB.
+  Tested with made-up lamps, not tried in Home Assistant's phone apps.
+- **FastCon: the pairing status sensor lists the lamps a search hears** (`0,<device id>,<type>,seen`). A search is
+  `fastcon_pair_device` with the device ID `000000000000`, which pairs no lamp. Before, they were only in the bridge's log.
+  Host-tested, not tried with a lamp yet.
+- **Group lights can use the groups made in the BRMesh app.** With `stored_group: <number>` a group light sends its
+  command to the group stored in the lamps, so no selector goes first that a lamp could miss. With all lamps on or all
+  off, a change is 3 or 6 frames instead of 6 to 9 (default `repeats`). Tried on one group of 12 RGBW
+  lamps: all changed together, every time.
+- **The BRMesh import brings the app's groups along,** each as a group light with its `stored_group`. Groups that can't be
+  one light (fewer than 2 lamps, or different device types) are listed as comments with the reason. A group with a device
+  that the import skipped gets no `stored_group`, because that would also switch the skipped device.
+- **Timers stored in the lamps.** New actions `fastcon_timers_read`, `fastcon_timer_set` and `fastcon_timer_clear` for lamps
+  with the `color_timer` capability (3 slots): time, on or off, once or every day, brightness, and a color or white. The
+  bridge reads the lamp's list first and changes only one slot, so timers made in the BRMesh app stay. Setting and clearing
+  need `allow_persistent_commands: true`.
+- **Real state for RGBCW lamps.** `state_from_replies` now also works with `light_type: rgbcw`: the light shows the
+  brightness, color, warm and cold white that the lamp reports.
+- **Import from the ESP BLE Bridge add-on** (`scripts/addon_import.py`): turns the add-on's saved lights, groups and
+  controllers into configs for this firmware, with the same names and without pairing again. Not flashed yet.
+- **Test tool: lamps from a Windows PC's Bluetooth adapter** (`scripts/pc_bluetooth.py`): asks lamps for their state and
+  sends on, off, color and white, without an ESP32. Tried with one adapter: asking four RGBCW lamps for their state and
+  setting white on one of them. On, off, color and RGBW lamps were tried with earlier versions of the script.
+- **FastCon: group lights** (`light_ids: [1, 2, 3]` instead of `light_id`): one Home Assistant light for several lamps.
+  A change of it is one command for all of them, and the lamps' own lights show it too. See "Group lights" in
+  docs/protocols/fastcon.md and `examples/fastcon-group.yaml`. Tried on groups of 2, 3 and 7 RGBW lamps.
+- **Release posts** (`docs/releases/`): one post per release that shows what is new with examples, and a short guide to
+  how they are written.
+- **Add your lamp** (`docs/ADD_YOUR_LAMP.md`): a prompt for your own AI agent, steps for an unknown lamp, a findings
+  template and a "Protocol findings" issue form.
+- **How this was built** (`docs/HOW_IT_WAS_BUILT.md`): the test bench, what it found and what fooled us.
+- **README: roadmap** by version, and ideas being explored.
+- **README: two bridges**: what the bridge link does, and which parts have been tried on hardware.
+- **README: why this exists**: lamps of different makers in one place, changed from wherever you can reach Home
+  Assistant, and what works in the original app before and after a key change.
+- **Credits**: related projects are listed in CREDITS.md.
+- **Bridge link** (`bridge_link`, `packages/bridge_link_primary.yaml` / `bridge_link_secondary.yaml`, experimental, off
+  unless configured): an encrypted Bluetooth connection between two of your own bridges, so one can query a FastCon light or
+  set one lamp through the other, also while that one has no Wi-Fi. The link is built to leave FastCon's frames as
+  they are, bytes and timing; that has not been measured on air yet. Set `reboot_timeout: 0s` under `api:` and `1h` under `wifi:` on both,
+  or ESPHome's 15-minute restarts drop the link. Tried on one pair of bridges; what was measured and what wasn't is in
+  `docs/BRIDGE_LINK.md`.
+- **Bridge link: readback** (`readback:` on the primary, off unless configured): the primary asks the other bridge for a
+  lamp's state after each command to it, and a few lamps at a time while nothing else happens. The answers update the light
+  entities that have `state_from_replies: true` (the config check warns if none has). Lamps that don't answer are listed
+  by the `not_answering` sensor.
+- **FastCon: lamp clocks** (`packages/fastcon_clock.yaml`, opt-in): the bridge gets its own clock and can set the
+  lamps' clocks at start, daily and at daylight saving changes, or on a button press. Lamps lose the time in a power
+  cut and their timers then don't fire until something sets it. The clock command was checked on one RGBCW lamp after a power cut.
+- **FastCon: the lamp's BRMesh group** is shown in reply log lines (`group=`, was `b1=`) and in the link statistics.
+- **FastCon: replies not accepted** are counted: "replies no key could read" and "replies read but not vouched
+  for" (9th and 10th `heard=` fields of the pairing status sensor, and the "Heard ..." line), so "no reply was
+  heard" can be told from "a lamp answered on a key the bridge does not hold" or "answered without a query covering
+  it". Counts only: no bytes of those frames are logged.
+- **Bridge self-test** (`bridge_self_test`, `packages/self_test.yaml`): a test mode you can switch on to produce
+  a log you can send in, plus `scripts/self_test_report.py`. Each step reports whether its command actually went
+  out (`sent=yes/no/unknown`); for MELK, "yes" only once the step's own write happened. See `docs/SELF_TEST.md`.
+- **BRMesh app export import** (`scripts/brmesh_import.py`): reads the app's encrypted backup file, its Share QR
+  text or its settings file; writes the mesh key into `secrets.yaml` (mode 600, never printed) and prints the
+  `light:` block. Tested on one real export.
+- **MELK raw-write allowlist**: raw MELK commands pass only if they are on a list of known-safe ones.
+- **Secret scanning**: `scripts/check_secrets.py`, a pre-push hook and gitleaks in CI. Only `main` and `v*`
+  tags can be pushed to the public remote.
+
+### Changed
+- **FastCon: many lamps change sooner.** A frame took about 74 ms instead of the intended 45, because ESPHome runs the
+  bridge's loop only every 16 ms. Until everything has gone out once, frames now follow each other every 45 ms. The
+  repeats keep the slower pace. With 12 lamps switched one by one, the last one's first frame went out after 0.56 s
+  instead of 0.98 s.
+- **FastCon: with `packages/fastcon.yaml` the bridge listens for up to 4 s after `fastcon_query_state`**
+  (`query_listen: 4s`). Until now it asked and heard no answer unless something else listened. `query_listen: 0s` in your
+  own YAML turns it off.
+- **FastCon: with `query_listen`, a question no longer holds up light commands** (measured: 24 ms instead of 366 ms). Once
+  every lamp asked has answered, the bridge stops asking and listening.
+- **Bridge link: `readback:` also asks lamps that are only in a group light.** Lamps that never answer are asked less
+  often.
+- **FastCon and bridge link: a clear message** instead of a Python error on an ESPHome that is too old.
+- **FastCon: the importer and the component know the same device types.** Most are unverified.
+- **FastCon: queue overflow:** with more than `max_queue_size` packets waiting, old commands are dropped whole. If a
+  light's power-on goes with one, its next command sends it again.
+- **FastCon: `color_interlock` is no longer an option.** RGBW lamps (type 43169) ignore commands that set color and white
+  at once (tested on real lamps), so an `rgbw` light now always has separate color and white modes in Home Assistant.
+  Before, that needed `color_interlock: true`. The other light types are untested and stay as they were by default. A
+  config that still has the option is refused with a message: delete the line.
+- **FastCon: commands to several lamps at once select them up to 3 times** (`group_selects`). A lamp that misses the
+  selection keeps its old state, or follows a command for other lamps. The repeats are meant to make both rarer; they don't
+  rule them out. They cost frames: `fastcon_lamp_set` to other lamps than the last time takes 8 instead of 6, and several
+  such calls at the same moment take 12 each instead of 6, so they are done later. `group_selects: 1` is the old way. Not
+  tried on lamps yet.
+- **FastCon: status questions wait for a command to several lamps** that is on its way. The bridge listens for about half a
+  second after each question, so a few of them could hold up such a command for seconds, and a lamp could answer with its
+  old state in between.
+- **FastCon: a newer command to several lamps also replaces the older one's selection.** Before, the bridge still sent the
+  selector of a command that it had already dropped.
+- **Bridge link: the public example key is refused** when the config is checked, and guessable keys get a warning. If you
+  used the example key, make your own (docs/BRIDGE_LINK.md, Setup).
+- **FastCon: the placeholder mesh key `00000000` is refused** when the config is checked, and
+  `scripts/brmesh_import.py` replaces it without `--force`.
+- **Examples: the OTA password comes from `secrets.yaml`** (`ota_password`).
+- **FastCon: the component reports the project's version.**
+- **Docs:** what works with groups, what "verified" means, and what to do without the Android app's export.
+- **FastCon: the code that builds a frame is rewritten** (header, checksum, whitening) from the protocol notes and the
+  public definitions. The bytes on air are the same.
+- **Docs:** CREDITS says plainly what was learned from the vendor app and how. Notes about the mesh key are shorter, with
+  one clear warning: it does not protect lamps from someone within radio range.
+- **Docs:** how the temporary group (253) selects lamps (start ID plus bitmap, gaps allowed), with thanks to
+  @christian881980-cpu and @teskanoo.
+- **FastCon code layout**: the command queue is its own class (`fastcon_queue.*`), and the scanner
+  (`fastcon_scan.cpp`) and the queries and diagnostic commands (`fastcon_diag.cpp`) moved out of
+  `fastcon_pairing.cpp`. Queue warnings now log as `fastcon.queue`. Dropping queued query retries or pairing
+  packets no longer changes whose turn is next.
+- **License: GPL-3.0-or-later.** You can use, change, share and sell it; if you give it to others, share the source under
+  the same license. Examples and templates are MIT, and older MIT code keeps its notices.
+- README says up front that the project is experimental and actively updated.
+- CREDITS lists who published which feature first, with dates.
+- README leads with FastCon, the more mature of the two protocols, and has examples for FastCon, MELK and
+  both on one bridge.
+- Find it / identify ends with the last state this bridge sent; a lamp it hasn't set since restart ends off
+  (now stated in the docs).
+
+### Fixed
+- **Bridge link: asking the lamps every few seconds could keep the link down.** Every short pause between two listens started
+  the primary's 45 s wait for a quiet radio again. Now listens less than 10 s apart count as one wait, and every pairing still gets its full 45 s.
+- **FastCon: lamps could ignore a bridge after it restarted.** Probably because it started counting its messages from 0
+  again, with numbers the lamps still remembered. Now it goes on where it stopped, also after an update or a power cut, and
+  a new bridge starts at a random number. Tried on one lamp: before, it ignored the first command after 3 of 5 restarts,
+  now it took all 8. Not tried after a power cut yet. Two bridges still count
+  separately. See [Message numbers](docs/protocols/fastcon.md#message-numbers).
+- **FastCon: a lamp counted as silent when the bridge stopped listening right after asking it.** Such a question now counts
+  for nothing in the lamp reports, the link statistics and `readback:`.
+- **Add-on: "No answer" although no bridge had listened.** It is shown only if a bridge says that it listened and heard nothing (its lamp report, its
+  list of silent lamps, or its count of questions). Otherwise the page says "Asked, not known".
+- **Add-on: "No answer" for a lamp that a bridge had just heard.** With two linked bridges, "Lamps not answering" and the lamp reports of the
+  primary also count what the other bridge asked, and that one may be too far from the lamp. Now its silence says nothing if any bridge heard the lamp
+  in the last 45 minutes and has not missed an answer to a question of its own since. Such a report no longer moves commands to the far bridge either.
+- **Add-on: Stop did not end the bridge's own light shows (`packages/light_shows.yaml`).** It now also calls `light_show_stop` of each bridge that has it.
+- **FastCon: with `state_from_replies`, the first reply after a start could show the wrong color.** A light that had not been
+  on since the start took over on and the brightness, but not the color, until the lamp's next reply.
+- **Add-on import: ESPHome refused the config of a controller with a name of 24 or more characters,** because its fallback
+  Wi-Fi name was one character too long.
+- **Add-on import: it reads the file from the add-on's Download configuration button.** If that file has no groups, because
+  the add-on is older than 0.64.2, it says so.
+- **FastCon: a lamp that missed a white command could count as confirmed.** `delivery:` and the bridge self-test compared
+  only on/off and brightness for white, so a lamp still showing a color at the same brightness passed. Now a color in the
+  answer means that the command is sent again. Lamps known to be of another type than RGBW or RGBCW are checked as before; the type can
+  also come from a heartbeat or the group light.
+- **MELK and the bridge link build with ESPHome 2026.12,** which dropped functions they used. CI now builds with
+  2026.10.1 and 2026.12.2.
+- **Bridge link: fixed a case where the bridge could freeze.**
+- **Bridge link: more time to connect when the two bridges hear each other badly,** and a log line that says how
+  far an attempt got. Update both bridges.
+- **FastCon: a lamp could stay off after a turn-on** when it was switched off one way (light entity, `fastcon_lamp_set`,
+  `fastcon_lamp_raw`, the end of `fastcon_lamp_identify`) and on another way. Each kept its own record of on and off, and the power command was left out.
+- **FastCon: the bridge could stop sending commands.** This could happen when another bridge took over a lamp of a group while
+  a scene or a stored-group command was waiting, and another group was set right after.
+- **FastCon: commands were lost when the radio refused a frame,** for example while Bluetooth is off. A lamp's
+  latest state now waits until the radio works again. Commands that set no light (settings, questions, the clock) are
+  dropped once it has refused for 10 s, because the time in them would be wrong later; `clock_keep` sends it again.
+- **FastCon: with about 70 lamps or more, some stayed off** after a scene followed by a dimming step. A
+  lamp's own power-on whose newer state is waiting is never dropped from a full queue any more. Commands to several lamps
+  at once still can be, whole: see `max_queue_size` in docs/protocols/fastcon.md.
+- **FastCon: `repeats` applied only to the last of several temporary groups** sent together. Groups with no lamp in
+  common now all get their repeats.
+- **FastCon: status queries for different lamps replaced each other.** They now all go out;
+  only those asked at the same moment are all repeated.
+- **FastCon: with `state_from_replies`, a status reply could cancel a command** that arrived in the same moment.
+- **FastCon: a key ring change was lost on a restart** within 5 s of the previous one. A few changes in a row are now
+  stored at once, and a planned restart stores the rest.
+- **FastCon: memory error** when a group with lamps on two keys was rebuilt for the bridge link.
+- **FastCon: `mesh_key` accepted values such as `0x1234ab`** and used a different key. It now takes 8 hex digits only.
+- **MELK: an `on_status` automation could crash or hang the bridge** when it called `melk_disconnect` or sent a command
+  again. Both are safe now.
+- **MELK: a switched-off lamp that kept getting commands blocked the others.** After each failed attempt the other lamps
+  go first; an attempt takes up to 20 s.
+- **MELK: a dead link was kept open with the default `idle_timeout`.** It is now closed on the first write or read that
+  finds it dead, and the next command connects again.
+- **Self-test: MELK lamps could be set to a state they never had.** The test put back the light entity's state from
+  before a reboot. It now puts back the last command the bridge sent since it started, or nothing if there is none, and
+  the report says which.
+- **`scripts/self_test_report.py` accepted a report in which nothing was sent to the lamp.** It now refuses it, and notes
+  when only some steps were sent.
+- **Bridge link: a lamp command that was held up on the way could be carried out late.** The secondary now accepts
+  only commands it knows to be at most 12 s old; the primary sends a refused one again.
+- **Bridge link: after 25 days without a restart** the time of a light's last command could count as the future, and
+  the reading back of lamp states stopped.
+- **FastCon: a new command ends every older one for the same lamps.** Before, only commands sent the same way (to the same
+  lamp, or as the same kind of group) replaced each other, so leftover repeats of a group command could undo a newer
+  command to one of its lamps, and the other way round. Now older repeats are dropped, a group command that has not gone
+  out yet goes out once before the newer one, and open status questions about these lamps end, also at the other bridge
+  of a bridge link. Two commands for stored groups don't affect each other: the bridge doesn't know their members.
+- **FastCon: a lamp showing white kept its old color in Home Assistant.** With `state_from_replies`, a reply from a lamp
+  that is on and reports no color now puts an `rgbw` light entity into white mode, and a later reply with a color puts it back into RGB mode. Before, only the brightness was
+  updated.
+- **FastCon: status replies from lamps in a BRMesh group were thrown away.** The reply's second byte is the lamp's
+  group, where the bridge insisted on 0. Replies are now read for groups up to 15, and up to 63 when the bridge asked
+  that lamp, when their checksum matches. When a reply can be read under two keys, the key the lamp was just asked on
+  now wins.
+- **FastCon: with `delivery:`, a lamp that was switched off elsewhere stayed off.** When the bridge thought that the lamp was
+  on, it left out the power command and kept resending only the color. Now the lamp gets the power command when it answers
+  that it is off.
+
+### Tests
+- **Test a version on your own lamps, alone or with an AI agent:** [docs/TESTING_ON_LAMPS.md](docs/TESTING_ON_LAMPS.md) and
+  `scripts/lamp_test.py` send colors and read them back, check the first command after a restart and the forward flag, and
+  compare one bridge with two linked ones, also while one of them is unplugged. The result is a report to paste,
+  checked for addresses and keys. FastCon / BRMesh only. The color test was run on one real lamp, the others only with a simulated bridge.
+- `scripts/pc_bluetooth.py` now has tests. They compare 1,000 of its frames with the ones the firmware's own code builds.
+- More tests of `query_listen`: replies during a light's hold, lamps on two keys, and a listen or key check at the same time.
+
+### Documentation
+- **FastCon: lamps honor the forward flag.** Measured on RGBW lamps: they obey and answer frames marked "don't relay", and
+  don't relay the status queries tried. See docs/protocols/fastcon.md.
+
+### For contributors
+- **CI:** memory checks, the bridges' own crypto, and builds of the self-test, the lamp clocks and the template.
+- CI compiles both bridge link examples and installs the OpenSSL headers that the bridge link tests need.
+- The FastCon tests compile the controller sources once per flag set and share them across all 17 tests:
+  the suite went from about 18 to about 4 minutes, and a compile error now stops it right away with the
+  compiler's own message.
+- The secret scanner handles Markdown code fences, unusual file names and line endings, and refuses a broken
+  private-pattern list without printing it.

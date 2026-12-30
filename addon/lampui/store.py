@@ -1,0 +1,155 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Chris Valentino
+"""What the add-on keeps itself: the lamp order, lamp numbers the user typed, the last thing each bridge told, and the effects it started."""
+import json
+import logging
+import os
+import pathlib
+
+from .effects import PRESETS, SPEED_MAX
+
+LOG = logging.getLogger("lampui.store")
+EMPTY = {"order": [], "numbers": {}, "kinds": {}, "prefixes": {}, "partners": {}, "stats": {}, "info": {}, "replies": {}, "asked": {},
+         "reports": {}, "entities": {}, "running": {}, "bluetooth": {},
+         # One lamp at several bridges (twins.py): what the user said about two lights, the way to use if one was chosen, the way that is used and since when
+         "same": {}, "pins": {}, "chosen": {}}
+VERDICTS = ("confirmed", "different", "asking", "no_answer", "unknown")
+MEMBERS_MAX = 255
+
+
+def _whole(value, low, high):
+    return type(value) is int and low <= value <= high
+
+
+def _time(value):
+    return _whole(value, 0, 10**14)
+
+
+def _maybe(ok, value, *args):
+    return value is None or ok(value, *args)
+
+
+def _text(value):
+    return type(value) is str
+
+
+def _rgb(value):
+    return type(value) is list and len(value) == 3 and all(_whole(c, 0, 255) for c in value)
+
+
+def _color(value):
+    if type(value) is not dict:
+        return False
+    if set(value) == {"rgb"}:
+        return _rgb(value["rgb"])
+    return value.get("white") is True and set(value) <= {"white", "kelvin"} and _maybe(_whole, value.get("kelvin"), 1000, 12000)
+
+
+def _look(value):
+    """A state with its time: what was asked, or what a lamp said."""
+    return (type(value) is dict and set(value) <= {"on", "brightness", "color", "at"} and type(value.get("on")) is bool
+            and _maybe(_whole, value.get("brightness"), 1, 255) and _maybe(_color, value.get("color")) and _time(value.get("at")))
+
+
+def _stats(value):
+    names = {"rssi", "heardAt", "queries", "answered", "rate", "at"}        # older settings do not have silent and key
+    return (type(value) is dict and names <= set(value) <= names | {"silent", "key"} and _time(value["at"]) and _maybe(_time, value["heardAt"])
+            and _maybe(lambda v: type(v) is list and len(v) == 2 and all(map(_time, v)), value.get("silent"))
+            and _maybe(_whole, value.get("key"), 0, 255)
+            and _maybe(lambda v: type(v) is list and len(v) == 3 and all(_whole(i, -200, 200) for i in v), value["rssi"])
+            and all(_maybe(_whole, value[n], 0, 10**12) for n in ("queries", "answered", "rate")))
+
+
+def _info(value):
+    names = {"type", "version", "caps", "group", "at"}
+    return (type(value) is dict and set(value) == names and _time(value["at"]) and _maybe(_text, value["version"])
+            and _maybe(_text, value["caps"]) and all(_maybe(_whole, value[n], 0, 10**9) for n in ("type", "group")))
+
+
+def _report(value):
+    """What a bridge last told of a lamp (esphome.fastcon_lamp_report)."""
+    names = {"verdict", "signal", "best", "by", "questions", "answers", "heardAt", "at"}
+    return (type(value) is dict and set(value) == names and value["verdict"] in VERDICTS and value["by"] in ("this", "other") and _time(value["at"])
+            and _maybe(_time, value["heardAt"]) and all(_maybe(_whole, value[n], -200, 0) for n in ("signal", "best"))
+            and all(_maybe(_whole, value[n], 0, 10**12) for n in ("questions", "answers")))
+
+
+def good_entity(value):
+    """Which lamps a light of a bridge stands for (esphome.fastcon_light_entity)."""
+    return (type(value) is dict and set(value) == {"group", "lights"} and type(value["group"]) is bool and type(value["lights"]) is list
+            and 1 <= len(value["lights"]) <= MEMBERS_MAX and all(_whole(i, 1, 255) for i in value["lights"])
+            and len(set(value["lights"])) == len(value["lights"]) and (value["group"] or len(value["lights"]) == 1))
+
+
+def _running(value):
+    """An effect that the add-on started, with the look to go back to (Hub.running)."""
+    return (type(value) is dict and set(value) == {"preset", "speed", "at", "look"} and _text(value["preset"]) and value["preset"] in PRESETS
+            and _whole(value["speed"], 1, SPEED_MAX) and _time(value["at"])
+            and (value["look"] is None or type(value["look"]) is dict and "at" not in value["look"] and _look({**value["look"], "at": 0})))
+
+
+ENTRY = {"numbers": lambda v: _whole(v, 1, 255), "kinds": lambda v: v in ("lamp", "group"), "prefixes": _text, "partners": _text, "stats": _stats, "info": _info,
+         "replies": lambda v: _look(v) and len(v) == 4, "asked": _look, "reports": _report, "entities": good_entity,
+         "running": _running, "bluetooth": _text, "same": lambda v: v in ("same", "not"), "pins": _time, "chosen": _time}
+
+
+def clean(saved):
+    """(the good entries of saved settings, how many were left out). Whatever is in the file, the rest of the add-on can rely on it."""
+    data, bad = {k: type(v)() for k, v in EMPTY.items()}, 0
+    if type(saved) is not dict:
+        return data, 1
+    for key, empty in EMPTY.items():
+        entries = saved.get(key, empty)
+        if type(entries) is not type(empty):
+            bad += 1
+        elif key == "order":
+            data[key] = list(dict.fromkeys(i for i in entries if type(i) is str))
+            bad += len(entries) - len(data[key])
+        else:
+            data[key] = {k: v for k, v in entries.items() if type(k) is str and _hashable(v) and ENTRY[key](v)}
+            bad += len(entries) - len(data[key])
+    return data, bad
+
+
+def _hashable(value):
+    return type(value) in (int, str, dict)
+
+
+class Store:
+    def __init__(self, path=None):
+        """path None: keep everything in memory only."""
+        self.path = pathlib.Path(path) if path else None
+        self.data = {k: type(v)() for k, v in EMPTY.items()}
+        self.dirty = False
+        if self.path and self.path.exists():
+            try:
+                self.load(json.loads(self.path.read_text(encoding="utf-8")))
+            except (OSError, ValueError, RecursionError) as err:
+                # Keep the unreadable file for a look, and go on without it.
+                LOG.warning("saved settings cannot be read (%s); starting with none", type(err).__name__)
+                try:
+                    os.replace(self.path, self.path.with_suffix(".unreadable"))
+                except OSError:
+                    pass
+
+    def load(self, saved):
+        self.data, bad = clean(saved)
+        if bad:
+            LOG.warning("left out %d saved entries that make no sense", bad)
+
+    def __getitem__(self, key):
+        return self.data[key]
+
+    def save(self):
+        """Whether it worked. If not, it stays marked as not saved and is tried again."""
+        self.dirty = True
+        if self.path:
+            new = self.path.with_suffix(".new")
+            try:
+                new.write_text(json.dumps(self.data), encoding="utf-8")
+                os.replace(new, self.path)
+            except OSError as err:
+                LOG.warning("settings cannot be saved: %s", type(err).__name__)
+                return False
+        self.dirty = False
+        return True

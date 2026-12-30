@@ -1,0 +1,14 @@
+# gitleaks (CI) with its default rules. The values below are the public placeholders of examples/secrets.example.yaml
+# (base64 of plain text), never real keys. They are listed by value, not by commit, so this works in any history.
+title = "LinkaBLE Hub"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Published placeholders"
+regexTarget = "secret"
+regexes = [
+  '''^ZmFrZWZha2VmYWtlZmFrZWZha2VmYWtlZmFrZWZha2U=$''',
+  '''^ZmFrZS1saW5rLWtleS1mYWtlLWxpbmsta2V5LWZha2U=$''',
+]

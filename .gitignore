@@ -1,0 +1,16 @@
+secrets.yaml
+.esphome/
+*.log
+__pycache__/
+*.pyc
+
+# Bluetooth recordings: keep them outside the repo
+*.pcap*
+btsnoop*
+bugreport*
+
+# BRMesh app exports hold your mesh key: keep them outside the repo
+BRMESH_BACKUP*
+
+# Maintainer-only list of private names for scripts/check_secrets.py
+.check_secrets_private

@@ -1,0 +1,963 @@
+{
+ "about": "Made up. Not a real home.",
+ "devices": [
+  {
+   "id": "dev-north",
+   "name": "BLE Bridge North",
+   "name_by_user": "North bridge",
+   "model": "esp32-s3-devkitc-1",
+   "sw_version": "2026.12.2 (2026-12-01 10:00:00 +0000)",
+   "area_id": "shed"
+  },
+  {
+   "id": "dev-south",
+   "name": "BLE Bridge South",
+   "name_by_user": null,
+   "model": "esp32-c6-devkitc-1",
+   "sw_version": "2026.12.2 (2026-12-01 10:05:00 +0000)",
+   "area_id": null
+  },
+  {
+   "id": "dev-plug",
+   "name": "Kitchen plug",
+   "name_by_user": null,
+   "model": "plug",
+   "sw_version": "1.0",
+   "area_id": null
+  }
+ ],
+ "entities": [
+  {
+   "entity_id": "light.oak_1",
+   "original_name": "Oak 1",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": "garden",
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "light.oak_2",
+   "original_name": "Oak 2",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": "garden",
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "light.oak_10",
+   "original_name": "Oak 10",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": "garden",
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "light.evil",
+   "original_name": "<img src=x onerror=window.pwned=1><b>Gate</b>",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": "drive",
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "light.porch",
+   "original_name": "Porch",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": "drive",
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "light.step",
+   "original_name": "Step light with a name that is far too long for any small card",
+   "name": null,
+   "device_id": "dev-south",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "light.hedge",
+   "original_name": "Hedge",
+   "name": null,
+   "device_id": "dev-south",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "light.all_oaks",
+   "original_name": "All oaks",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": "garden",
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "light.switch_lamp",
+   "original_name": "Relay lamp",
+   "name": null,
+   "device_id": "dev-south",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "binary_sensor.north_link",
+   "original_name": "Bridge link",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "sensor.north_link_rssi",
+   "original_name": "Bridge link RSSI",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "sensor.north_link_heard",
+   "original_name": "Bridge link last heard",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "sensor.north_link_sent",
+   "original_name": "Bridge link messages sent",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "sensor.north_link_got",
+   "original_name": "Bridge link messages received",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "binary_sensor.south_link",
+   "original_name": "Bridge link",
+   "name": null,
+   "device_id": "dev-south",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "sensor.south_link_rssi",
+   "original_name": "Bridge link RSSI",
+   "name": null,
+   "device_id": "dev-south",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "sensor.south_link_heard",
+   "original_name": "Bridge link last heard",
+   "name": null,
+   "device_id": "dev-south",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "sensor.south_link_sent",
+   "original_name": "Bridge link messages sent",
+   "name": null,
+   "device_id": "dev-south",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "sensor.south_link_got",
+   "original_name": "Bridge link messages received",
+   "name": null,
+   "device_id": "dev-south",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "sensor.north_wifi",
+   "original_name": "WiFi signal",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "sensor.north_silent",
+   "original_name": "Lamps not answering",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "sensor.north_pairing",
+   "original_name": "FastCon pairing",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "sensor.north_ring",
+   "original_name": "FastCon key ring",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "light.kitchen",
+   "original_name": "Kitchen",
+   "name": null,
+   "device_id": "dev-plug",
+   "area_id": null,
+   "platform": "hue",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "switch.north_restart",
+   "original_name": "Restart",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  }
+ ],
+ "states": [
+  {
+   "entity_id": "light.oak_1",
+   "state": "on",
+   "attributes": {
+    "friendly_name": "Oak 1",
+    "supported_color_modes": [
+     "rgb",
+     "white"
+    ],
+    "brightness": 255,
+    "color_mode": "rgb",
+    "rgb_color": [
+     255,
+     0,
+     0
+    ]
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "light.oak_2",
+   "state": "on",
+   "attributes": {
+    "friendly_name": "Oak 2",
+    "supported_color_modes": [
+     "rgb",
+     "white"
+    ],
+    "brightness": 191,
+    "color_mode": "rgb",
+    "rgb_color": [
+     0,
+     0,
+     255
+    ]
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "light.oak_10",
+   "state": "off",
+   "attributes": {
+    "friendly_name": "Oak 10",
+    "supported_color_modes": [
+     "rgb",
+     "white"
+    ]
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "light.evil",
+   "state": "on",
+   "attributes": {
+    "friendly_name": "<img src=x onerror=window.pwned=1><b>Gate</b>",
+    "supported_color_modes": [
+     "rgb",
+     "white"
+    ],
+    "brightness": 128,
+    "color_mode": "white"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "light.porch",
+   "state": "off",
+   "attributes": {
+    "friendly_name": "Porch",
+    "supported_color_modes": [
+     "color_temp"
+    ],
+    "min_color_temp_kelvin": 2700,
+    "max_color_temp_kelvin": 6500
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "light.step",
+   "state": "on",
+   "attributes": {
+    "friendly_name": "Step light with a name that is far too long for any small card",
+    "supported_color_modes": [
+     "brightness"
+    ],
+    "brightness": 64,
+    "color_mode": "brightness"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "light.hedge",
+   "state": "unavailable",
+   "attributes": {
+    "friendly_name": "Hedge"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "light.all_oaks",
+   "state": "on",
+   "attributes": {
+    "friendly_name": "All oaks",
+    "supported_color_modes": [
+     "rgb",
+     "white"
+    ],
+    "brightness": 200,
+    "color_mode": "white"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "light.switch_lamp",
+   "state": "unknown",
+   "attributes": {
+    "friendly_name": "Relay lamp",
+    "supported_color_modes": [
+     "onoff"
+    ]
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "binary_sensor.north_link",
+   "state": "on",
+   "attributes": {
+    "friendly_name": "Bridge link"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "sensor.north_link_rssi",
+   "state": "-71",
+   "attributes": {
+    "friendly_name": "Bridge link RSSI"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "sensor.north_link_heard",
+   "state": "4",
+   "attributes": {
+    "friendly_name": "Bridge link last heard"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "sensor.north_link_sent",
+   "state": "1200",
+   "attributes": {
+    "friendly_name": "Bridge link messages sent"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "sensor.north_link_got",
+   "state": "1188",
+   "attributes": {
+    "friendly_name": "Bridge link messages received"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "binary_sensor.south_link",
+   "state": "on",
+   "attributes": {
+    "friendly_name": "Bridge link"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "sensor.south_link_rssi",
+   "state": "-73",
+   "attributes": {
+    "friendly_name": "Bridge link RSSI"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "sensor.south_link_heard",
+   "state": "4",
+   "attributes": {
+    "friendly_name": "Bridge link last heard"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "sensor.south_link_sent",
+   "state": "1200",
+   "attributes": {
+    "friendly_name": "Bridge link messages sent"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "sensor.south_link_got",
+   "state": "1188",
+   "attributes": {
+    "friendly_name": "Bridge link messages received"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "sensor.north_wifi",
+   "state": "-58",
+   "attributes": {
+    "friendly_name": "WiFi signal"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "sensor.north_silent",
+   "state": "Oak 10",
+   "attributes": {
+    "friendly_name": "Lamps not answering"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "sensor.north_pairing",
+   "state": "off|1,SECRET-DEVICE-ID,43169,ok;2,4711,43168,ok;10,4712,43168,failed;",
+   "attributes": {
+    "friendly_name": "FastCon pairing"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "sensor.north_ring",
+   "state": "active=1 keys=1 lights=SECRET-FINGERPRINT",
+   "attributes": {
+    "friendly_name": "FastCon key ring"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "light.kitchen",
+   "state": "on",
+   "attributes": {
+    "friendly_name": "Kitchen"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "switch.north_restart",
+   "state": "off",
+   "attributes": {},
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "script.garden_show_breathing",
+   "state": "off",
+   "attributes": {
+    "friendly_name": "Garden show: Breathing",
+    "last_triggered": "2026-12-01T10:00:00+00:00"
+   },
+   "last_changed": "2026-12-01T10:00:30+00:00",
+   "last_updated": "2026-12-01T10:00:30+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "script.garden_show_flashes",
+   "state": "off",
+   "attributes": {
+    "friendly_name": "Garden show: Flashes",
+    "last_triggered": "2026-12-01T10:00:00+00:00"
+   },
+   "last_changed": "2026-12-01T10:00:30+00:00",
+   "last_updated": "2026-12-01T10:00:30+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "script.garden_show_sparkle",
+   "state": "off",
+   "attributes": {
+    "friendly_name": "Garden show: Sparkle",
+    "last_triggered": "2026-12-01T10:00:00+00:00"
+   },
+   "last_changed": "2026-12-01T10:00:30+00:00",
+   "last_updated": "2026-12-01T10:00:30+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "script.garden_disco_show",
+   "state": "off",
+   "attributes": {
+    "friendly_name": "Garden disco show",
+    "last_triggered": "2026-12-01T10:00:00+00:00"
+   },
+   "last_changed": "2026-12-01T10:00:30+00:00",
+   "last_updated": "2026-12-01T10:00:30+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "script.garden_roll_call",
+   "state": "off",
+   "attributes": {
+    "friendly_name": "Garden roll call",
+    "last_triggered": "2026-12-01T10:00:00+00:00"
+   },
+   "last_changed": "2026-12-01T10:00:30+00:00",
+   "last_updated": "2026-12-01T10:00:30+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "script.garden_show_stop",
+   "state": "off",
+   "attributes": {
+    "friendly_name": "Garden show: Stop",
+    "last_triggered": "2026-12-01T10:00:00+00:00"
+   },
+   "last_changed": "2026-12-01T10:00:30+00:00",
+   "last_updated": "2026-12-01T10:00:30+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "script.garden_disco_restore",
+   "state": "off",
+   "attributes": {
+    "friendly_name": "Garden disco restore",
+    "last_triggered": "2026-12-01T10:00:00+00:00"
+   },
+   "last_changed": "2026-12-01T10:00:30+00:00",
+   "last_updated": "2026-12-01T10:00:30+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "script.open_garage",
+   "state": "off",
+   "attributes": {
+    "friendly_name": "Open garage"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  }
+ ],
+ "areas": [
+  {
+   "area_id": "garden",
+   "name": "Garden"
+  },
+  {
+   "area_id": "drive",
+   "name": "Driveway"
+  },
+  {
+   "area_id": "shed",
+   "name": "Shed"
+  }
+ ],
+ "esphome_services": {
+  "ble_bridge_north_fastcon_lamp_set": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_lamp_raw": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_lamp_identify": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_effect": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_query_state": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_lamp_set_direct": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_query_state_direct": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_delivery_status": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_delivery_cancel": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_link_stats": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_link_stats_reset": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_query_state_delay": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_lamp_info": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_pair_device": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_stop_pairing": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_clear_pairing": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_set_key": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_use_key": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_forget_key": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_set_light_kvno": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_verify_key": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_verify_key_delay": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_echo_probe": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_lamp_config": {
+   "fields": {}
+  },
+  "ble_bridge_north_melk_write": {
+   "fields": {}
+  },
+  "ble_bridge_north_melk_read": {
+   "fields": {}
+  },
+  "ble_bridge_north_melk_scan": {
+   "fields": {}
+  },
+  "ble_bridge_north_melk_disconnect": {
+   "fields": {}
+  },
+  "ble_bridge_north_bridge_link_query": {
+   "fields": {}
+  },
+  "ble_bridge_north_bridge_link_lamp_set": {
+   "fields": {}
+  },
+  "ble_bridge_north_fastcon_self_test": {
+   "fields": {}
+  },
+  "ble_bridge_north_melk_self_test": {
+   "fields": {}
+  },
+  "ble_bridge_north_self_test_cancel": {
+   "fields": {}
+  },
+  "ble_bridge_north_lamp_show_pick": {
+   "fields": {}
+  },
+  "ble_bridge_north_lamp_show_stop": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_lamp_set": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_lamp_raw": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_lamp_identify": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_effect": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_query_state": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_lamp_set_direct": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_query_state_direct": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_delivery_status": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_delivery_cancel": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_link_stats": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_link_stats_reset": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_query_state_delay": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_lamp_info": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_pair_device": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_stop_pairing": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_clear_pairing": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_set_key": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_use_key": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_forget_key": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_set_light_kvno": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_verify_key": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_verify_key_delay": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_echo_probe": {
+   "fields": {}
+  },
+  "ble_bridge_south_fastcon_lamp_config": {
+   "fields": {}
+  },
+  "ble_bridge_south_bridge_link_wifi_pause": {
+   "fields": {}
+  },
+  "ble_bridge_south_lamp_show_pick": {
+   "fields": {}
+  },
+  "ble_bridge_south_lamp_show_stop": {
+   "fields": {}
+  }
+ },
+ "script_services": {
+  "garden_show_sparkle": {
+   "description": "Single lamps light up for a moment."
+  }
+ },
+ "settings": {
+  "numbers": {
+   "light.oak_1": 1,
+   "light.oak_2": 2,
+   "light.oak_10": 10,
+   "light.evil": 7
+  },
+  "kinds": {
+   "light.all_oaks": "group"
+  }
+ },
+ "offering": [
+  {"device_id": "2aad00000001", "type": 43169},
+  {"device_id": "2aad00000002", "type": 43050},
+  {"device_id": "2aad00000003", "type": 49999}
+ ],
+ "events": [
+  {
+   "type": "esphome.fastcon_link_stats",
+   "ago_s": 30,
+   "data": {
+    "device_id": "dev-north",
+    "light_id": "1",
+    "group": "-1",
+    "queries": "10",
+    "answered": "10",
+    "rate": "100",
+    "rssi": "-60/-52/-49",
+    "last_heard_ms": "60000"
+   }
+  },
+  {
+   "type": "esphome.fastcon_link_stats",
+   "ago_s": 30,
+   "data": {
+    "device_id": "dev-south",
+    "light_id": "1",
+    "group": "-1",
+    "queries": "10",
+    "answered": "6",
+    "rate": "60",
+    "rssi": "-90/-84/-80",
+    "last_heard_ms": "60000"
+   }
+  },
+  {
+   "type": "esphome.fastcon_link_stats",
+   "ago_s": 30,
+   "data": {
+    "device_id": "dev-north",
+    "light_id": "2",
+    "group": "-1",
+    "queries": "10",
+    "answered": "9",
+    "rate": "90",
+    "rssi": "-78/-70/-66",
+    "last_heard_ms": "180000"
+   }
+  },
+  {
+   "type": "esphome.fastcon_link_stats",
+   "ago_s": 30,
+   "data": {
+    "device_id": "dev-north",
+    "light_id": "10",
+    "group": "-1",
+    "queries": "4",
+    "answered": "0",
+    "rate": "0",
+    "rssi": "-",
+    "last_heard_ms": "-1"
+   }
+  },
+  {
+   "type": "esphome.fastcon_link_stats",
+   "ago_s": 30,
+   "data": {
+    "device_id": "dev-north",
+    "light_id": "7",
+    "group": "-1",
+    "queries": "10",
+    "answered": "3",
+    "rate": "30",
+    "rssi": "-96/-91/-88",
+    "last_heard_ms": "7200000"
+   }
+  },
+  {
+   "type": "esphome.fastcon_lamp_info",
+   "ago_s": 30,
+   "data": {
+    "device_id": "dev-north",
+    "light": "1",
+    "type": "43169",
+    "version": "1.2",
+    "caps": "on/off, dim, rgb",
+    "group": "0"
+   }
+  },
+  {
+   "type": "esphome.bridge_link_reply",
+   "ago_s": 20,
+   "data": {
+    "device_id": "dev-north",
+    "light_id": "2",
+    "kind": "0",
+    "data": "5FFF00000000",
+    "rssi": "-80",
+    "strong": "true"
+   }
+  }
+ ]
+}

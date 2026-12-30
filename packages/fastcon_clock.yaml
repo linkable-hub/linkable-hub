@@ -1,0 +1,104 @@
+# Lamp clocks for FastCon / BRMesh lamps. Lamps run their own timers but lose the time in a power cut, and then the
+# timers don't fire until something sets the clock again. This package gives the bridge a clock (NTP and Home
+# Assistant) and lets it set the lamps' clocks: at start, once a day after 03:00 and when daylight saving changes.
+# Include it after packages/fastcon.yaml and set your time zone:
+#   substitutions:
+#     fastcon_clock_timezone: America/New_York
+#   packages:
+#     fastcon: !include packages/fastcon.yaml
+#     fastcon_clock: !include packages/fastcon_clock.yaml
+# Every lamp on the chosen key takes the time, so the switch is off until you turn it on.
+substitutions:
+  fastcon_clock_timezone: UTC
+  # Key number in the bridge's key ring whose lamps get the time; 0 = the lamps on every key in use.
+  fastcon_clock_key: "0"
+
+time:
+- platform: sntp
+  id: fastcon_clock_sntp
+  timezone: ${fastcon_clock_timezone}
+  on_time_sync:
+  - lambda: |-
+      id(fastcon_controller).clock_synced(id(fastcon_clock_sntp).timestamp_now());
+      id(fastcon_clock_last_sync).publish_state(id(fastcon_clock_sntp).now().strftime("%Y-%m-%d %H:%M:%S %Z"));
+- platform: homeassistant
+  id: fastcon_clock_ha
+  timezone: ${fastcon_clock_timezone}
+  on_time_sync:
+  - lambda: |-
+      id(fastcon_controller).clock_synced(id(fastcon_clock_ha).timestamp_now());
+      id(fastcon_clock_last_sync).publish_state(id(fastcon_clock_ha).now().strftime("%Y-%m-%d %H:%M:%S %Z"));
+
+script:
+# force: also when the switch is off or nothing is due (the button and the action).
+- id: fastcon_clock_run
+  parameters:
+    force: bool
+  then:
+  - lambda: |-
+      ESPTime t = id(fastcon_clock_sntp).now();
+      if (!t.is_valid() && !force)  // forced: clock_set_now refuses it and logs why
+        return;
+      fastcon::ClockTime c;
+      c.year = t.year; c.month = t.month; c.day = t.day_of_month; c.weekday = t.day_of_week - 1;
+      c.hour = t.hour; c.minute = t.minute; c.second = t.second;
+      const bool sent = force ? id(fastcon_controller).clock_set_now(t.timestamp, c, ${fastcon_clock_key})
+                              : id(fastcon_controller).clock_tick(t.timestamp, ESPTime::timezone_offset(), c);
+      if (sent)
+        id(fastcon_clock_last_set).publish_state(t.strftime("%Y-%m-%d %H:%M:%S %Z"));
+
+interval:
+- interval: 10s
+  then:
+  - script.execute:
+      id: fastcon_clock_run
+      force: false
+
+switch:
+- platform: template
+  name: "Keep lamp clocks set"
+  id: fastcon_clock_keep
+  icon: mdi:clock-check-outline
+  entity_category: config
+  optimistic: true
+  restore_mode: RESTORE_DEFAULT_OFF
+  on_turn_on:
+  - lambda: id(fastcon_controller).clock_keep(true, ${fastcon_clock_key});
+  on_turn_off:
+  - lambda: id(fastcon_controller).clock_keep(false, ${fastcon_clock_key});
+
+button:
+- platform: template
+  name: "Set lamp clocks now"
+  icon: mdi:clock-start
+  entity_category: config
+  on_press:
+  - script.execute:
+      id: fastcon_clock_run
+      force: true
+
+# Text, not timestamp sensors: ESPHome sends sensor values as 32-bit floats, which puts a timestamp off by up to a
+# minute.
+text_sensor:
+- platform: template
+  name: "Bridge clock last synced"
+  id: fastcon_clock_last_sync
+  icon: mdi:clock-check
+  entity_category: diagnostic
+  update_interval: never
+- platform: template
+  name: "Lamp clocks last sent"
+  id: fastcon_clock_last_set
+  icon: mdi:clock-start
+  entity_category: diagnostic
+  update_interval: never
+- platform: template
+  name: "Bridge time"
+  icon: mdi:clock-outline
+  entity_category: diagnostic
+  update_interval: 60s
+  lambda: |-
+    ESPTime t = id(fastcon_clock_sntp).now();
+    if (!t.is_valid())
+      return std::string("not set");
+    return t.strftime("%Y-%m-%d %H:%M %Z");

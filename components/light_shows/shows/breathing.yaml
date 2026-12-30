@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Chris Valentino
+format: 1
+name: Breathing
+version: 1
+author: LinkaBLE Hub
+description: All lamps breathe together, slowly, in white, orange and blue. Never fully dark.
+repeat: 0          # until stopped
+steps:
+- breathe: {color: white, low: 25, high: 100, period: 6s, time: 18s}
+- breathe: {color: orange, low: 25, high: 100, period: 6s, time: 18s}
+- breathe: {color: blue, low: 25, high: 100, period: 6s, time: 18s}

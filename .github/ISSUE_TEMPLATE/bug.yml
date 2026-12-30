@@ -1,0 +1,16 @@
+name: Bug report
+description: Something in the firmware or config does not work. Security problems go through private vulnerability reporting, not here.
+labels: [bug]
+body:
+- type: input
+  id: version
+  attributes: {label: ESPHome version}
+  validations: {required: true}
+- type: input
+  id: board
+  attributes: {label: ESP32 board and framework}
+  validations: {required: true}
+- type: textarea
+  id: what
+  attributes: {label: What happened, description: "Include your YAML (without secrets) and the log"}
+  validations: {required: true}

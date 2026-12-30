@@ -1,0 +1,61 @@
+# Bridge self-test package (docs/SELF_TEST.md): runs a fixed, harmless sequence on ONE lamp (on, red, green, blue,
+# 25 %, 100 %, off, then back to its earlier state if the bridge knows it) and writes a report you can paste into a
+# compatibility report.
+# Include it after the protocol package(s):
+#   packages:
+#     fastcon: !include packages/fastcon.yaml     # and/or melk
+#     self_test: !include packages/self_test.yaml
+# Without this package (or another `bridge_self_test:` block) nothing of the self-test is compiled in.
+external_components:
+- source:
+    type: local
+    path: ../components
+  components: [bridge_self_test]
+
+bridge_self_test:
+  id: self_test
+  # Shows the progress and, at the end, one line: "fastcon light 5: complete, 7 of 7 confirmed, crc32 ...".
+  summary:
+    name: "Self-test"
+  # The whole report as a Home Assistant event (Developer tools > Events, listen to esphome.bridge_self_test).
+  # No extra Home Assistant permission is needed for an esphome.* event. The same block is in the device log.
+  on_report:
+  - homeassistant.event:
+      event: esphome.bridge_self_test
+      data:
+        report: !lambda return report;
+        summary: !lambda return summary;
+
+api:
+  actions:
+  # One FastCon lamp by its light ID (1..255). Refused while pairing, during a MELK scan, while another test runs,
+  # or within 3 s of another command to that lamp.
+  - action: fastcon_self_test
+    variables:
+      light_id: int
+    then:
+    - lambda: id(self_test).start_fastcon(light_id);
+  # One MELK lamp by its Bluetooth address ("BE:28:4A:00:00:00" style). Refused during a scan or while another test
+  # runs.
+  - action: melk_self_test
+    variables:
+      mac: string
+    then:
+    - lambda: id(self_test).start_melk(mac);
+  # Stops a running test and puts the lamp back as it was.
+  - action: self_test_cancel
+    then:
+    - lambda: id(self_test).cancel();
+
+# A button per lamp, in your own YAML (light ID or address of that lamp):
+# button:
+# - platform: template
+#   name: "Self-test: Garden light"
+#   entity_category: diagnostic
+#   on_press:
+#   - lambda: id(self_test).start_fastcon(1);
+# - platform: template
+#   name: "Self-test: Floor lamp"
+#   entity_category: diagnostic
+#   on_press:
+#   - lambda: id(self_test).start_melk("BE:28:4A:00:00:00");

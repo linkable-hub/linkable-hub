@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Chris Valentino
+aiohttp==3.14.5
+cryptography==51.0.1
+# for the option bluetooth
+aiomqtt==2.5.1
+dbus-fast==5.2.0
+paho-mqtt==2.2.0
