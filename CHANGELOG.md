@@ -8,6 +8,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 Notable changes, newest first. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Experimental features that live on unreleased branches are listed once they reach `main`.
 
+## Unreleased
+
+### Fixed
+- **Add-on: lamp numbers, signals and the lamps of a group stayed "Not known yet" with a current Home Assistant** (seen with
+  2026.12.3), although the bridge told them. Home Assistant now names the lights of ESPHome devices in another form, and the
+  add-on looked for the old one. It knows both now.
+
 ## 0.1.0 - 2026-12-30
 
 The first release. The short version is in the [release post](docs/releases/0.1.0.md).

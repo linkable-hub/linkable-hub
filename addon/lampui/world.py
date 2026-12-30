@@ -76,6 +76,15 @@ def millis(iso):
         return None
 
 
+def light_key(unique_id):
+    """What names a light within its bridge, from the unique ID that Home Assistant's ESPHome integration gives it: the name in the
+    newer form MAC/sub-device/light/NAME (it also turns the older IDs into this one), else the object ID in MAC-light-OBJECT_ID. "": neither."""
+    if not isinstance(unique_id, str):
+        return ""
+    parts = unique_id.split("/", 3)
+    return parts[3] if len(parts) == 4 and parts[2] == "light" else unique_id.partition("-light-")[2]
+
+
 def number_or_none(text):
     try:
         value = float(text)
@@ -220,9 +229,8 @@ class World:
     def reported(self, entity_id, store):
         """{"group": bool, "lights": [numbers]} as the bridge told it (esphome.fastcon_light_entity), or None."""
         entity = self.lamps[entity_id]
-        unique_id = entity.get("unique_id")
-        object_id = unique_id.partition("-light-")[2] if isinstance(unique_id, str) else ""
-        return store["entities"].get(f"{entity['device_id']}/{object_id}") if object_id else None
+        own = light_key(entity.get("unique_id"))
+        return store["entities"].get(f"{entity['device_id']}/{own}") if own else None
 
     def reported_number(self, entity_id, store):
         told = self.reported(entity_id, store)
