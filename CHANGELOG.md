@@ -285,6 +285,8 @@ The detailed entries follow. The fixes and changes are relative to earlier priva
 - More tests of `query_listen`: replies during a light's hold, lamps on two keys, and a listen or key check at the same time.
 
 ### Documentation
+- **FastCon: pairing and white, from Zoft123's tests with six bulbs.** Start pairing before you switch the lamp on, and give
+  RGBW lamps warm 127 and cold 127 for white in `fastcon_lamp_set`.
 - **FastCon: lamps honor the forward flag.** Measured on RGBW lamps: they obey and answer frames marked "don't relay", and
   don't relay the status queries tried. See docs/protocols/fastcon.md.
 
