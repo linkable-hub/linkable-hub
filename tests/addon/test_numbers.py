@@ -381,6 +381,25 @@ class Requests(test_addon.Web):
             with self.subTest(device_id=device_id):
                 self.assertEqual(await self.bring([], {"name": "Porch", "did": ID2}, unsure={3: Unsure(device_id, NORTH)}), 0 if gone else 10)
 
+    def test_newer_ids_of_the_lights(self):
+        """Home Assistant's newer IDs hold the name of a light and not its object ID. The same is known with both."""
+        def known(change=lambda row, event: None):
+            raw = newer(test_addon.FIXTURE)
+            events = {e["data"]["object_id"]: e["data"] for e in raw["events"] if e["type"] == "esphome.fastcon_light_entity"}
+            for row in raw["entities"]:
+                own = str(row.get("unique_id")).partition("-light-")[2]
+                if own in events:
+                    change(row, events[own])
+            hub = test_addon.hubs.FixtureHub(test_addon.Store(), raw, "garden")
+            return {i: (hub.world.number(i, hub.store), hub.world.kind(i, hub.store), hub.world.members(i, hub.store)) for i in hub.world.lamps}
+
+        def rename(row, event):
+            event["name"] = f"Lämp / {event['object_id']}-light-"
+            row["unique_id"] = f"02:00:00:00:00:01/0/light/{event['name']}"
+        before = known()
+        self.assertTrue(any(number for number, _, _ in before.values()) and any(members for _, _, members in before.values()))
+        self.assertEqual(known(rename), before)
+
     def test_a_light_whose_number_the_bridge_tells(self):
         """The import matches it by that number and never stores a number for it."""
         raw = newer(test_addon.FIXTURE)

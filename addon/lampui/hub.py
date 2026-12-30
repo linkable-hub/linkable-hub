@@ -912,10 +912,13 @@ class Hub:
 
     def _on_entity(self, device_id, data):
         """Which lamps a light of the bridge stands for."""
-        object_id, lights = data.get("object_id"), str(data.get("light_ids") or "").split(",")
+        lights = str(data.get("light_ids") or "").split(",")
         entry = {"group": data.get("group") == "true", "lights": [int(i) if i.isascii() and i.isdigit() and len(i) <= 3 else 0 for i in lights]}
-        if isinstance(object_id, str) and 0 < len(object_id) <= 200 and data.get("group") in ("true", "false") and good_entity(entry):
-            self.store["entities"][f"{device_id}/{object_id}"] = entry
+        if data.get("group") not in ("true", "false") or not good_entity(entry):
+            return
+        # Under both: which one Home Assistant's ID of the light has depends on its version (world.light_key).
+        for own in {i for i in (data.get("object_id"), data.get("name")) if isinstance(i, str) and 0 < len(i) <= 200}:
+            self.store["entities"][f"{device_id}/{own}"] = entry
             self.store.dirty = True
 
     def _on_report(self, device_id, number, data, at):
