@@ -4,6 +4,10 @@ Experimental. One page in Home Assistant with the lamps, groups, effects, shows 
 
 ## Install
 
+The button does steps 1 and 2 for you: it opens your own Home Assistant, which asks before it adds the repository.
+
+[![Add the repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Flinkable-hub%2Flinkable-hub)
+
 1. In Home Assistant, open the add-on store (newer versions call add-ons apps), then the menu at the top right, then **Repositories**.
 2. Add `https://github.com/linkable-hub/linkable-hub`.
 3. Pick **LinkaBLE Hub**, install it and start it. Home Assistant builds it on your computer, which can take a few minutes.

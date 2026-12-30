@@ -8,13 +8,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 Notable changes, newest first. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Experimental features that live on unreleased branches are listed once they reach `main`.
 
-## Unreleased
-
-### Fixed
-- **Add-on: lamp numbers, signals and the lamps of a group stayed "Not known yet" with a current Home Assistant** (seen with
-  2026.12.3), although the bridge told them. Home Assistant now names the lights of ESPHome devices in another form, and the
-  add-on looked for the old one. It knows both now.
-
 ## 0.1.0 - 2026-12-30
 
 The first release. The short version is in the [release post](docs/releases/0.1.0.md).
@@ -196,6 +189,9 @@ The detailed entries follow. The fixes and changes are relative to earlier priva
   (now stated in the docs).
 
 ### Fixed
+- **Add-on: lamp numbers, signals and the lamps of a group stayed "Not known yet" with a current Home Assistant** (seen with
+  2026.12.3), although the bridge told them. Home Assistant now names the lights of ESPHome devices in another form, and the
+  add-on looked for the old one. It knows both now.
 - **Bridge link: asking the lamps every few seconds could keep the link down.** Every short pause between two listens started
   the primary's 45 s wait for a quiet radio again. Now listens less than 10 s apart count as one wait, and every pairing still gets its full 45 s.
 - **FastCon: lamps could ignore a bridge after it restarted.** Probably because it started counting its messages from 0

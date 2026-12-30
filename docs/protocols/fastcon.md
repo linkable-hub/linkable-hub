@@ -1200,8 +1200,9 @@ data:
 | `group` | `"true"`: one light for several lamps (`light_ids:`). `"false"`: one lamp (`light_id:`) |
 | `light_ids` | always text: one number, or several with commas and no spaces, lowest first |
 
-- **To find the entity:** among the light entities of the device `device_id`, it is the one whose unique ID ends in
-  `-light-` and the `object_id`. The entity ID can't be used for that, as people change it.
+- **To find the entity:** among the light entities of the device `device_id`, look at the unique ID. Current Home Assistant
+  versions write `MAC/0/light/` and the `name`, older ones `MAC-light-` and the `object_id`. The entity ID can't be used for that,
+  as people change it.
 - **When:** 5 seconds after Home Assistant (or another program using ESPHome's API) connects, 20 events a second, then
   all lamp reports. Also on the action below.
 - Lights marked `internal` are left out, and so are lamps without a light entity and MELK lights.
