@@ -40,7 +40,6 @@ void FastconController::queueCommand(uint32_t target, const std::vector<uint8_t>
   const auto asks = std::move(this->queue_asks_);
   const std::vector<uint8_t> *const expect = this->queue_expect_;
   this->queue_expect_ = nullptr;
-  const bool resend = this->delivery_sending_ && expect == nullptr;
 #ifdef USE_LIGHT_SHOWS
   // The bridge would stop sending to listen for the answer, and the answer would only be the show.
   if (asks != nullptr && this->show_refuses_("A question to the lamps"))
@@ -53,6 +52,8 @@ void FastconController::queueCommand(uint32_t target, const std::vector<uint8_t>
   // Handlers called from here may send commands of their own: those are neither an identify job's nor settings.
   const bool identify = this->identify_sending_, settings = this->settings_command_;
   this->identify_sending_ = this->settings_command_ = false;
+  const bool resend = this->delivery_resending_, outer_resend = this->notifying_resend_;
+  this->delivery_resending_ = false;
   // Delivery manager: any other command for a light replaces its pending delivery (latest wins).
   if (this->delivery_on_ && !this->delivery_sending_ && !lights.empty())
     this->delivery_superseded_(lights);
@@ -64,6 +65,7 @@ void FastconController::queueCommand(uint32_t target, const std::vector<uint8_t>
     this->identify_commanded_(lights);
   if (identify && (this->identify_now_.empty() || this->identify_now_.front() != target)) {
     this->identify_sending_ = true;
+    this->delivery_resending_ = resend;
     return;  // a handler just gave this light a newer command, or cancelled it
   }
   this->queue_.set_now(millis());
@@ -72,12 +74,15 @@ void FastconController::queueCommand(uint32_t target, const std::vector<uint8_t>
       this->queue_.push(target, data, required, owner, std::move(lights), this->repeats_, !settings, group, selector,
                          asks.get());
   this->power_needed_ |= this->queue_.take_dropped();
-  if (this->reports_on_ && !replaced.empty())
+  if ((this->reports_on_ || this->startup_) && !replaced.empty())
     this->report_commanded_(replaced, expect, resend);  // before the handlers: they may send newer commands
+  this->notifying_resend_ = resend;
   for (uint8_t id : notify)
     this->light_commanded_callbacks_.call(id);
   for (uint8_t id : replaced)
     this->light_state_replaced_callbacks_.call(id);
+  this->notifying_resend_ = outer_resend;
+  this->delivery_resending_ = resend;
 #ifdef USE_LIGHT_SHOWS
   if (this->show_ != nullptr && !replaced.empty())
     this->show_->lights_commanded(replaced);
@@ -117,7 +122,7 @@ void FastconController::cancel_lights(const std::vector<uint8_t> &lights) {
   }
   if (this->delivery_on_)
     this->delivery_superseded_(lights);
-  if (this->reports_on_)
+  if (this->reports_on_ || this->startup_)
     this->report_commanded_(lights, nullptr, false);  // what the other bridge asked for is not known here
   this->query_retry_commanded_(lights);
   this->identify_commanded_(lights);
@@ -172,6 +177,9 @@ void FastconController::setup() {
   this->lamps_setup_();
   this->keys_setup_();
   this->report_setup_();
+  this->startup_setup_();
+  if (this->pairing_mode_ != nullptr)
+    this->pairing_mode_->begin();
 }
 
 void FastconController::dump_config() {
@@ -190,13 +198,17 @@ void FastconController::dump_config() {
     ESP_LOGCONFIG(TAG, "  Echo watch: on (relay detection while listening)");
   }
   if (delivery_on_) {
-    ESP_LOGCONFIG(TAG, "  Delivery: on (backoff from %ums doubling up to %ums, then every %ums, give up at %ums; direct %ums)",
-                  (unsigned) delivery_timing_.fast_interval_ms, (unsigned) delivery_timing_.fast_phase_ms,
+    ESP_LOGCONFIG(TAG, "  Delivery: on (resends from %ums, doubling to every %ums, up to %ums, then every %ums, give up at %ums; "
+                       "direct %ums)",
+                  (unsigned) delivery_timing_.fast_interval_ms, (unsigned) delivery_backoff(delivery_timing_).gap,
+                  (unsigned) delivery_fast_last(delivery_timing_),
                   (unsigned) delivery_timing_.slow_interval_ms, (unsigned) delivery_timing_.give_up_ms,
                   (unsigned) delivery_direct_window_ms_);
   }
   if (this->readback_)
     ESP_LOGCONFIG(TAG, "  Readback: on (this bridge asks the lamps of its lights for their state)");
+  if (this->startup_ && this->startup_->size() > 0)
+    ESP_LOGCONFIG(TAG, "  Ask after start: %u lamps", (unsigned) this->startup_->size());
   ESP_LOGCONFIG(TAG, "  Lamps known: %u (%s)", (unsigned) lamps_.size(), store_lamps_ ? "stored in flash" : "not stored");
 }
 
@@ -266,6 +278,8 @@ void FastconController::loop() {
   if (this->pairing_)
     this->pairing_loop_(now);
   this->watch_loop_(now);
+  if (this->pairing_mode_ != nullptr)
+    this->pairing_mode_->tick(now);
   if (this->echo_watch_)
     this->echo_loop_(now);  // fastcon_echo.cpp: summaries of our frames leaving the echo ring
   this->lamps_loop_(now);
@@ -275,8 +289,12 @@ void FastconController::loop() {
   this->query_retry_loop_(now);
   this->timers_loop_(now);
   this->link_stats_.expire(now);
+  if (now - this->forgot_at_ >= CommandQueue::OLD_MS) {
+    this->forgot_at_ = now;
+    this->queue_.forget_old(now);
+  }
   this->link_report_loop_();
-  if (this->reports_on_ || this->entities_on_ || this->holding_)
+  if (this->reports_on_ || this->entities_on_ || this->holding_ || this->startup_)
     this->report_loop_(millis());  // fastcon_report.cpp: lamp reports, light entities, and this bridge's own readback
   // Everything queued during one pass of the main loop (one write_state() call) is one submission; packets
   // queued after this point start a new one.
@@ -296,7 +314,9 @@ void FastconController::loop() {
         const bool give_way = quiet_soft_ ? this->queue_.others_waiting()
                                           : this->listen_until_answered_ && this->listen_priority_ms_ == 0 &&
                                                 this->queue_.unsent_waiting_except(this->query_frame_test_());
-        if (now - quiet_start_ < quiet_ms_ && !give_way) {
+        // The same for a light entity's own command while `delivery:` asks the lamps (fastcon_light_delivery.cpp).
+        const bool light_waits = this->listen_priority_ms_ == 0 && this->light_command_waits_now_();
+        if (now - quiet_start_ < quiet_ms_ && !give_way && !light_waits) {
           this->radio_scan_listen_(true);
           return;
         }
@@ -485,7 +505,13 @@ void FastconController::numbers_start_() {
 }
 
 void FastconController::numbers_idle_(uint32_t now) {
-  if (!(this->numbers_unsaved_ || this->numbers_.renewable()) || now - this->state_start_time_ < NUMBERS_QUIET_MS ||
+  if (!this->numbers_unsaved_ && !this->numbers_.renewable()) {
+    this->numbers_due_at_ = 0;
+    return;
+  }
+  if (this->numbers_due_at_ == 0)
+    this->numbers_due_at_ = std::max<uint32_t>(now, 1);
+  if ((now - this->state_start_time_ < NUMBERS_QUIET_MS && now - this->numbers_due_at_ < NUMBERS_OVERDUE_MS) ||
       (this->numbers_tried_at_ != 0 && now - this->numbers_tried_at_ < NUMBERS_RETRY_MS))
     return;
 #ifdef USE_LIGHT_SHOWS

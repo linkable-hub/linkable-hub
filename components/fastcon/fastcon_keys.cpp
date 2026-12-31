@@ -93,10 +93,12 @@ uint8_t FastconController::base_kvno_() const {
 
 static bool bit_set_(const std::array<uint8_t, 32> &bits, uint8_t id) { return (bits[id >> 3] >> (id & 7)) & 1; }
 
-// Known: in the lamp list, a YAML light entity or group light, or ever commanded (stored), see light_known_ in the header.
+// Known: in the lamp list or the lamp slots' list, a YAML light entity or group light, or ever commanded (stored), see
+// light_known_ in the header.
 bool FastconController::light_known_(uint8_t id) const {
   return id != 0 && (this->find_lamp(id) != nullptr || this->lamp_states_[id].known ||
-                     bit_set_(this->known_ids_, id) || bit_set_(this->entity_ids_, id) || this->light_board_.find(id) != nullptr);
+                     bit_set_(this->known_ids_, id) || bit_set_(this->entity_ids_, id) || this->light_board_.find(id) != nullptr ||
+                     (this->slot_hooks_ != nullptr && this->slot_hooks_->lamp_listed(id)));
 }
 
 void FastconController::note_known_(uint8_t id) {

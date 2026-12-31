@@ -27,8 +27,12 @@
 #include "fastcon_heartbeat.h"
 #include "fastcon_lamp_report.h"
 #include "fastcon_readback.h"
+#include "fastcon_startup.h"
 #include "fastcon_light_board.h"
+#include "fastcon_route.h"
+#include "fastcon_pairing_mode.h"
 #include "fastcon_sequence.h"
+#include "fastcon_slots.h"
 #include "fastcon_timers.h"
 #include "esphome/core/defines.h"
 #ifdef USE_LIGHT_SHOWS
@@ -63,6 +67,21 @@ namespace esphome
             // The app's device type, used as the temporary group's device type (0 = unknown).
             uint16_t type_code{0};
             std::string name;
+        };
+
+        // What the lamp slots want to know from the controller (fastcon_lamp_slots.h). None without `lamp_slots:`.
+        class LampSlotHooks
+        {
+        public:
+            // A slot has this light ID and none of the lamps in `only` (the lamps that may be paired) is its lamp.
+            virtual bool light_id_taken(uint8_t id, const std::vector<std::array<uint8_t, 6>> &only) const = 0;
+            // A lamp joined as `id` in this pairing session; it is on the active key.
+            virtual void lamp_paired(uint8_t id, const std::array<uint8_t, 6> &device_id, uint16_t type) = 0;
+            // The saved list has a lamp with this light ID, with a light or without one: a lamp the bridge knows.
+            virtual bool lamp_listed(uint8_t id) const = 0;
+
+        protected:
+            ~LampSlotHooks() = default;
         };
 
         // What this controller last sent to a lamp. Lamps report nothing, so this is "last commanded",
@@ -130,6 +149,7 @@ namespace esphome
         struct LightEntityReport
         {
             std::string name, object_id, light_ids;  // light_ids: "1,2,3"
+            std::string sub_device{"0"};             // ESPHome's number of the sub-device (devices:) the light is on
             bool group{false};                       // one entity for several lamps
         };
 
@@ -282,6 +302,8 @@ namespace esphome
             void set_lamps(const std::string &spec);
             const std::vector<LampInfo> &get_lamps() const { return lamps_; }
             const LampInfo *find_lamp(uint8_t id) const;
+            // For texts: the name in the lamp list, else that of its light entity, else "light 9".
+            std::string lamp_name(uint8_t id) const;
             LampState get_lamp_state(uint8_t id) const { return lamp_states_[id]; }
             // "count:crc32" of the lamp list, so Home Assistant can tell whether it has to send it again.
             std::string lamp_list_signature() const;
@@ -337,6 +359,39 @@ namespace esphome
             }
             bool has_light_entity(uint8_t id) const { return (entity_ids_[id >> 3] >> (id & 7)) & 1; }
             bool is_pairing() const { return pairing_; }
+            // Pairing modes (`pairing_mode:`, fastcon_pairing_mode.h). nullptr = not configured: nothing changes.
+            void set_pairing_mode(PairingModeHooks *mode) { pairing_mode_ = mode; }
+            // Lamp slots (`lamp_slots:`): lamps added without a new firmware, see fastcon_slots.h. nullptr = not configured.
+            LampSlots *slots() const { return slots_; }
+            void set_slots(LampSlots *slots, LampSlotHooks *hooks) { slots_ = slots; slot_hooks_ = hooks; }
+            // The lamp with this device ID in the lamp slots, nullptr = none (or no slots). Valid until the list changes.
+            const LampSlot *lamp_slot_of(const std::array<uint8_t, 6> &did) const
+            {
+                if (slots_ == nullptr || did == std::array<uint8_t, 6>{})  // zeros: not known
+                    return nullptr;
+                for (const auto &lamp : slots_->list())
+                    if (lamp.did == did)
+                        return &lamp;
+                return nullptr;
+            }
+            // The restart after a change of the lamp slots waits while one of these returns true, for a limited time.
+            // `lamp`: somebody is adding a lamp, which may take minutes. Else: a command is under way.
+            void add_restart_hold(std::function<bool()> &&hold, bool lamp = false)
+            {
+                restart_holds_.push_back({std::move(hold), lamp});
+            }
+            bool restart_held(bool lamp) const
+            {
+                return std::any_of(restart_holds_.begin(), restart_holds_.end(),
+                                   [lamp](const RestartHold &h) { return h.lamp == lamp && h.holds(); });
+            }
+            // Pairing still has something to do: a light ID nobody took yet, or a lamp that has not confirmed.
+            bool pairing_waits() const;
+            // The key number a light ID was given (a pairing, set_light_kvno), 0 = none: it is on the base key.
+            uint8_t assigned_kvno(uint8_t id) const { return light_kvno_[id]; }
+            bool has_key(uint8_t kvno) const { return key_slot_(kvno) != nullptr; }
+            // The key number that lamps without a number of their own are on.
+            uint8_t base_kvno() const { return base_kvno_(); }
             bool is_pairing_lamps() const { return pairing_ && !listen_only_; }  // not a listen
             // Scan sharing with another component (melk's MELK scan; wired by components/melk/__init__.py). Both use the
             // one Bluedroid scanner, with their own parameters, so only one scans at a time:
@@ -403,14 +458,16 @@ namespace esphome
             // With it on, every lamp_set becomes one tracked delivery per light: sent direct (forward=0) first, then a
             // status query for the light while listening; a state reply showing the asked state confirms it (any
             // reply counts, never matched by sequence number); one showing neither that nor the state from before
-            // the command ends it as "overridden" (changed elsewhere); otherwise the command is sent again with
-            // backoff (DeliveryTiming), escalating to forward=1 after direct_window. Off: nothing here runs or is sent.
+            // the command ends it as "overridden" (changed elsewhere); otherwise the command is sent again, often at
+            // first, then rarely (DeliveryTiming), with forward=1 once direct_window is over. Off: nothing here runs or
+            // is sent.
             void set_delivery(bool on) { delivery_on_ = on; }
             bool delivery_enabled() const { return delivery_on_; }
             void set_delivery_timing(uint32_t fast_interval_ms, uint32_t fast_phase_ms, uint32_t slow_interval_ms,
-                                     uint32_t give_up_ms)
+                                     uint32_t give_up_ms, uint32_t fast_max_gap_ms = DeliveryTiming{}.fast_max_gap_ms)
             {
-                delivery_timing_ = DeliveryTiming{fast_interval_ms, fast_phase_ms, slow_interval_ms, give_up_ms};
+                delivery_timing_ =
+                    DeliveryTiming{fast_interval_ms, fast_phase_ms, slow_interval_ms, give_up_ms, fast_max_gap_ms};
             }
             void set_delivery_direct_window(uint32_t ms) { delivery_direct_window_ms_ = ms; }
             void set_delivery_relay_memory(uint32_t ms) { delivery_relay_memory_ms_ = ms; }
@@ -428,6 +485,14 @@ namespace esphome
                 delivery_callbacks_.add(std::move(cb));
             }
             size_t delivery_pending() const { return deliveries_.size(); }
+            uint32_t delivery_give_up_ms() const { return delivery_timing_.give_up_ms; }
+            // For the light entity of one lamp (fastcon_light_delivery.cpp). confirm_light: `confirm: true` for this ID.
+            // light_queued: the frames of a change of its entity were just queued. `data`: the light data; `power`: the
+            // power command was among them; `effect`: an ESPHome effect runs.
+            void confirm_light(uint8_t id) { confirm_lights_.set(id); }
+            void light_queued(uint8_t id, uint8_t kind, const std::vector<uint8_t> &data, bool power, bool effect);
+            // This reply shows that someone else changed a light whose command is pending; the delivery ends with it.
+            bool light_changed_elsewhere(uint8_t id, const FastconReportedState &got) const;
             // --- lamp reports and this bridge's own readback (fastcon_report.cpp) -----------------------------------
             // on_lamp_report: what a lamp last said, next to what it was told. Kept in RAM only while a callback or
             // readback is configured. docs/protocols/fastcon.md "Lamp reports".
@@ -444,6 +509,23 @@ namespace esphome
             void announce();
             // Asks the lamps of this bridge's lights for their state (fastcon_readback.h). Off unless called.
             void set_readback(uint32_t settle_ms, uint32_t poll_ms);
+            // After a start: asks the lamps of lights with state_from_replies for their state (fastcon_startup.cpp). Off
+            // unless called, before the lights' setup.
+            void set_ask_after_start(bool on);
+            void startup_add_light(uint8_t id);
+            // The light entity took over what the lamp said.
+            void startup_heard(uint8_t id) { if (startup_) startup_->heard(id); }
+            // False: since the start the lamp neither answered nor got a command, so its light shows only what was restored.
+            bool state_known(uint8_t id) const { return !startup_ || startup_->known(id) != StartupAsk::Known::NO; }
+            // Answers this soon after a command never count while this bridge asks after a start, whatever state_reply_hold.
+            uint32_t startup_hold() const { return startup_ && !startup_done_ ? 3000 : 0; }
+            void set_not_heard_sensor(text_sensor::TextSensor *s) { not_heard_sensor_ = s; }
+            bool asks_after_start() const { return startup_ != nullptr; }
+            // While any of these returns true, no question after a start begins: an open pairing offer, or a command that
+            // waits for the other bridge.
+            void add_startup_wait(std::function<bool()> &&busy) { startup_wait_.push_back(std::move(busy)); }
+            // For the bridge link: has the other bridge ask these lamps. Used while `elsewhere` (set_readback_elsewhere) is true.
+            void set_ask_elsewhere(std::function<void(const uint8_t *, size_t)> &&ask) { ask_elsewhere_ = std::move(ask); }
             // For a component that sends a stream (a show, WLED): for `ms` from now, at most an hour, this bridge asks
             // nothing by itself: no readback, no delivery queries, nothing for the bridge link, and retries of earlier
             // queries end. Call it again to go on; it never shortens a longer hold. Commands and queries started by an
@@ -489,9 +571,9 @@ namespace esphome
             static const size_t DELIVERY_SEEN_MAX = 16;     // recent reply bursts (light, sequence number)
             static const uint32_t DELIVERY_BURST_MS = 3000; // a reply copy within this of the last one is a repeat
             static const uint8_t DELIVERY_SILENT_HINT = 3;  // failed deliveries without any reply before the hint
-            static const size_t DELIVERY_FAST_MAX = 4;      // lights in the fast (backoff) phase at once; others wait slow
-            static const uint8_t DELIVERY_POWER_MAX = 2;
-            static const uint8_t DELIVERY_QUIET_MAX = 6;    // unanswered queries in a row: the light goes to slow mode
+            static const size_t DELIVERY_FAST_MAX = 4;      // lights in the fast phase at once; others wait slow
+            static const uint8_t DELIVERY_POWER_MAX = 2;    // power commands per turn-on and forward flag to a silent lamp
+            static const uint8_t DELIVERY_SLICE_SENDS = 6;  // sends before a light lends its fast slot to one that waits
             static const uint8_t DELIVERY_EARLY_MAX = 2;    // mismatch-triggered early resends per delivery
             static const size_t DELIVERY_OWN_MAX = 8;       // earlier own commands that aired and a reply may still show
             static const uint32_t DELIVERY_PRE_MAX_AGE_MS = 10000;  // a "state before" older than this is unknown
@@ -644,12 +726,18 @@ namespace esphome
                 this->power_needed_.reset(id);
                 return needed;
             }
+            // send_from of the light entities (fastcon_route.h); nullptr without a linked bridge.
+            void set_lamp_router(LampRouter *router) { lamp_router_ = router; }
+            LampRouter *lamp_router() const { return lamp_router_; }
             // Called once per light ID per loop pass when a command for it is queued (0 = a group or whole-mesh
             // command, i.e. possibly every light). Status queries and pairing packets are not commands.
             void add_on_light_commanded_callback(std::function<void(uint8_t)> &&cb)
             {
                 light_commanded_callbacks_.add(std::move(cb));
             }
+            // For the handlers of the two callbacks above: this is the delivery manager sending the light's last command
+            // again, not a new one.
+            bool command_is_resend() const { return notifying_resend_; }
             // True while a command for this light (or a group/whole-mesh command) is still queued, or one went on
             // air less than `hold_ms` ago: a status reply heard now may predate it.
             bool light_recently_commanded(uint8_t id, uint32_t hold_ms) const
@@ -660,6 +748,9 @@ namespace esphome
 #endif
                 return queue_.light_recently_commanded(id, millis(), hold_ms);
             }
+            // The same, but once the delivery manager sends a command again, only its first send counts: a lamp that has
+            // not taken the command by then answers with its state just the same.
+            bool light_command_settling(uint8_t id, uint32_t hold_ms) const;
             // This light's entity ignores state replies for `hold_ms` after a command: until then they answer no question.
             void set_reply_hold(uint8_t id, uint32_t hold_ms) { reply_hold_[id] = hold_ms + 1; }
 #ifdef USE_LIGHT_SHOWS
@@ -766,12 +857,21 @@ namespace esphome
             bool reports_on_{false}, entities_on_{false};
             std::unique_ptr<LampReports> reports_;
             std::unique_ptr<Readback> readback_;
+            std::unique_ptr<StartupAsk> startup_;  // fastcon_startup.cpp
+            bool startup_done_{false}, startup_told_{false};  // told: the latest question went to the other bridge
+            std::vector<std::function<bool()>> startup_wait_;
+            bool startup_waits_() const;
+            std::function<void(const uint8_t *, size_t)> ask_elsewhere_;
+            text_sensor::TextSensor *not_heard_sensor_{nullptr};
+            void startup_setup_();
+            void startup_loop_(uint32_t now);
             CallbackManager<void(const LampReport &)> lamp_report_callbacks_;
             CallbackManager<void(const LightEntityReport &)> light_entity_callbacks_;
             std::vector<std::function<bool(LightEntityReport &)>> lights_;
             size_t entity_turn_{SIZE_MAX};  // the next light entity to report; none if past the end
             uint32_t entity_at_{0};
             const std::vector<uint8_t> *queue_expect_{nullptr};  // see expect_next()
+            LampRouter *lamp_router_{nullptr};
             std::function<bool()> asked_elsewhere_;
             std::function<bool(uint8_t)> pending_elsewhere_;
             bool any_command_{false};  // in the last second
@@ -912,14 +1012,37 @@ namespace esphome
             bool numbers_started_{false}, numbers_unsaved_{false};
             uint32_t numbers_tried_at_{0};
             static const uint32_t NUMBERS_QUIET_MS = 5000;   // flash is written only after this long without a frame,
-            static const uint32_t NUMBERS_RETRY_MS = 60000;  // and again only this long after a write that failed
+            static const uint32_t NUMBERS_RETRY_MS = 60000;  // and again only this long after a write that failed.
+            static const uint32_t NUMBERS_OVERDUE_MS = 60000;  // A bridge that is never quiet doesn't wait longer than this
+            uint32_t numbers_due_at_{0};  // since when a write is due, 0 = none is
             void numbers_start_();
             void numbers_idle_(uint32_t now);
             bool numbers_save_(const MessageNumbers &numbers);
+            // The number in a "these lamps are the group" message. Not the time since the start: a lamp could then take the
+            // first selection after a restart for one it already has.
+            uint16_t next_nonce_()
+            {
+                if (!nonce_started_)
+                    nonce_ = static_cast<uint16_t>(random_uint32());
+                nonce_started_ = true;
+                return ++nonce_;
+            }
+            uint16_t nonce_{0};
+            uint32_t forgot_at_{0};  // CommandQueue::forget_old
+            bool nonce_started_{false};
             // Sequence number of the last frame built (for logs; sequence_ has already moved on).
             uint8_t last_seq_{0};
 
             // --- pairing state ---
+            friend class FastconPairingMode;  // starts and follows its own pairing sessions
+            PairingModeHooks *pairing_mode_{nullptr};
+            // Nothing else wants the radio: what the bridge does by itself in the background (looking for new lamps) waits
+            // for this. One place, so that new work that comes first is added here only.
+            bool background_idle_() const
+            {
+                return !pairing_ && !quiet_ && adv_failures_ == 0 && queue_.empty() && deliveries_.empty() &&
+                       !asking_held() && !external_scan_busy_now_();
+            }
             struct PairingLamp
             {
                 std::array<uint8_t, 6> did{};
@@ -1033,6 +1156,14 @@ namespace esphome
             bool reply_other_key_{false};  // see current_reply_other_key()
             void key_gone_(uint8_t kvno);  // forgotten, or the number now stands for another key
             uint8_t active_kvno_{1};
+            LampSlots *slots_{nullptr};
+            LampSlotHooks *slot_hooks_{nullptr};
+            struct RestartHold
+            {
+                std::function<bool()> holds;
+                bool lamp;
+            };
+            std::vector<RestartHold> restart_holds_;
             std::array<uint8_t, 256> light_kvno_{};   // 0 = on the base key (lowest stored); else that key number
             // Switches the active key (the key new pairings get); no lamp moves or is pinned.
             void switch_active_(uint8_t kvno);
@@ -1196,15 +1327,16 @@ namespace esphome
                 uint32_t next_at{0};       // next scheduled attempt
                 uint32_t last_attempt{0};  // when the last control frames were queued
                 uint32_t sent_at{0};       // same; the query waits until a frame for the light aired after it
-                uint32_t phase_at{0};      // start of its fast phase (backoff times count from here)
+                uint32_t phase_at{0};      // start of its fast phase, moved on by the time it spent waiting
+                uint32_t fast_used{0};     // how far its fast phase was when it last gave up its slot
                 uint16_t attempts{0}, direct_attempts{0}, relay_attempts{0};
                 uint16_t replies{0}, mismatches{0};
                 uint8_t early{0};          // mismatch-triggered early resends so far (at most DELIVERY_EARLY_MAX)
-                uint8_t quiet_queries{0};  // queries for it since the last reply
+                uint8_t slice_sends{0};    // sends since it got its fast slot (its first send counts)
                 uint8_t own_n{0};
                 bool power{false};         // the lamp needs the power command (0x80): the lamp_set sent it, or a reply says off
                 bool fast{false};          // holds one of the DELIVERY_FAST_MAX fast-phase slots
-                bool waiting{false};       // never had a slot yet: gets one when one frees up
+                bool waiting{false};       // its fast phase is not over but it has no slot: gets one when one frees up
                 bool pre_known{false};     // the lamp's reported state from before the command is known
                 FastconReportedState pre;  // that state
                 uint32_t pre_at{0};        // when it was heard
@@ -1216,8 +1348,17 @@ namespace esphome
                 bool query_due{false};        // a query should follow the last attempt
                 bool seen_on{false};          // a reply showed the lamp on (no power command on resends)
                 bool flagged{false};          // a reply that says off set the lamp's power_needed_ (nothing else had)
-                bool power_capped{false};     // at most DELIVERY_POWER_MAX power commands per flag until a reply says off again
-                uint8_t power_sent[2]{0, 0};  // power commands sent for this turn-on: direct, relayed
+                bool aired{false};            // the first send's frames have all been on air
+                uint32_t aired_at{0};         // since when
+                bool settling{false};         // a light entity's change that may be followed by a newer one at once
+                bool from_light{false};
+                bool own_full{false};         // more earlier commands aired than own[] holds
+                uint32_t settle_at{0};
+                bool prompted{false};         // a "not applied yet" reply asked for the next send: it never lends the slot
+                uint32_t paused_ms{0};        // how long its resends waited for a pairing session
+                // Power commands sent for this turn-on: direct, relayed. At most DELIVERY_POWER_MAX each until a reply says
+                // off again.
+                uint8_t power_sent[2]{0, 0};
             };
             struct DeliveryMemory
             {
@@ -1247,6 +1388,11 @@ namespace esphome
             };
             bool delivery_on_{false};
             bool delivery_sending_{false};  // our own frames are being queued: they supersede no delivery
+            bool delivery_resending_{false};  // the frame being queued repeats an earlier command
+            bool notifying_resend_{false};    // command_is_resend()
+            bool delivery_paused_{false};     // resends wait for a pairing session
+            uint32_t delivery_paused_at_{0};  // up to when their times have been moved on
+            bool delivery_pause_(uint32_t now);
             DeliveryTiming delivery_timing_;
             uint32_t delivery_direct_window_ms_{3000};
             uint32_t delivery_relay_memory_ms_{3600000};
@@ -1276,10 +1422,31 @@ namespace esphome
             DeliveryMemory &delivery_memory_of_(uint8_t id, uint32_t now);
             bool delivery_starts_relayed_(uint8_t id, uint32_t now);
             bool delivery_unsent_(uint8_t id) const;  // a queued frame for this light has not gone on air once
-            // `from_group`: a group light's change. Its power command goes out at most DELIVERY_POWER_MAX times each way to a
-            // lamp that never answers, however many changes follow.
+            // settle_ms: a light entity's change. Nothing is asked, resent or reported before that time is over.
             void delivery_start_(uint8_t id, uint8_t kind, const LampState &st, bool forward, bool power, uint32_t now,
-                                 bool from_group);
+                                 uint32_t settle_ms = 0);
+            void delivery_schedule_(Delivery &d, uint32_t now);
+            void delivery_settled_(Delivery &d, uint32_t now);
+            static bool delivery_ours_(const Delivery &d, const FastconReportedState &got);
+            static const uint32_t LIGHT_SETTLE_MS = 500;
+            bool light_command_waits_{false};  // a light entity's command may not have gone out yet
+            bool light_command_waits_now_();
+            std::bitset<256> confirm_lights_;     // light IDs whose entity has `confirm: true`
+            struct Replaced                       // what the command being queued for such a light just replaced
+            {
+                uint8_t light{0};
+                uint32_t at{0};
+                bool pending{false}, reported{false};
+                Delivery delivery;
+                DeliveryLast last;
+            };
+            Replaced replaced_;
+            void delivery_remember_(const std::vector<uint8_t> &lights, uint32_t now);
+            // Listening leaves gaps, also with many silent lights: a lamp that wants to be paired needs the radio too.
+            static const uint32_t DELIVERY_OPEN_MAX_MS = 12000, DELIVERY_REST_MS = 4000;
+            bool delivery_open_{false}, delivery_rests_{false};
+            uint32_t delivery_open_since_{0}, delivery_rest_from_{0};
+            bool delivery_rest_(uint32_t now);
             void delivery_flush_();
             const DeliveryLast *delivery_last_of_(uint8_t id) const;
             void delivery_note_last_(uint8_t id, const FastconReportedState &st, uint32_t now);

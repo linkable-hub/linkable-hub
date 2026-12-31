@@ -32,7 +32,7 @@ CHIPS = ("ESP32-C61", "ESP32-C2", "ESP32-C3", "ESP32-C5", "ESP32-C6", "ESP32-H2"
 MACHINES = ("x86_64", "aarch64", "armv7l", "amd64", "arm64")
 RESULTS = {"ok": "ok", "NotReady": "Home Assistant did not take it", "TimeoutError": "no answer from Home Assistant", "CancelledError": "ended before an answer"}
 STATUS = {"confirmed": "answered, as asked", "different": "answered, but differs from what was asked", "asking": "is being asked", "reported": "told its state",
-          "answered": "answered", "no_answer": "does not answer", "unheard": "asked, but no bridge says that it listened", "sent": "command sent, not checked", "unconfirmed": "not checked", "unknown": "nothing known"}
+          "answered": "answered", "no_answer": "does not answer", "unheard": "asked, but no bridge says that it listened", "sent": "command sent, not checked", "not_heard": "not heard yet since the bridge started", "unconfirmed": "not checked", "unknown": "nothing known"}
 VERDICTS = {"confirmed": "answered, as asked", "different": "answered, but differs from what was asked", "asking": "is being asked",
             "no_answer": "does not answer", "unknown": "nothing known"}
 
@@ -181,7 +181,8 @@ ACTS = {"fastcon_query_state": "asked for the state of", "fastcon_lamp_info": "r
         "fastcon_lamp_report": "asked for its reports", "fastcon_effect": "started an effect on",
         "fastcon_delivery_cancel": "told to stop resending to", "fastcon_set_key": "got another key", "fastcon_use_key": "told which key new lamps get",
         "fastcon_set_light_kvno": "told which key to use for", "fastcon_forget_key": "told to forget a key", "fastcon_verify_key": "asked with one key only",
-        "fastcon_pair_device": "pairing started for", "fastcon_stop_pairing": "pairing stopped", "fastcon_clear_pairing": "pairing list cleared"}
+        "fastcon_pair_device": "pairing started for", "fastcon_stop_pairing": "pairing stopped", "fastcon_clear_pairing": "pairing list cleared",
+        "fastcon_pairing_mode": "told what to do with new lamps", "fastcon_offer_accept": "told to add a new lamp", "fastcon_offer_ignore": "told to ignore a new lamp"}
 REASONS = {"no_reply": "no reply", "no_readback": "this lamp cannot be read back", "changed_elsewhere": "changed by something else", "replaced": "replaced by a newer command",
            "superseded": "replaced by a newer command", "action": "asked to stop", "queue_full": "too many at once"}
 # Why a lamp that several bridges reach goes through another one (twins.WHY), and why two lights are one lamp (twins.Twins.why)

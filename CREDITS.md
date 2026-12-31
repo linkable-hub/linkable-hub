@@ -79,7 +79,7 @@ earlier author's file and was changed. The full MIT notices are in
 | `fastcon_watch.cpp`, `fastcon_echo.cpp` | me; reading the adverts follows Zoft123's `fastcon_pairing.cpp` |
 | `fastcon_commands.h`, `fastcon_commands.cpp`, `fastcon_state.h` | me, extended by Zoft123 (state of RGBCW lamps, lamp timers) |
 | `fastcon_sdk.cpp` | me, extended by Zoft123 and MajorMaxdom |
-| `fastcon_keys.cpp`, `fastcon_heartbeat.h`, `fastcon_heartbeat.cpp`, `fastcon_delivery.h`, `fastcon_delivery.cpp`, `fastcon_echo.h`, `fastcon_linkstats.h`, `fastcon_linkstats.cpp`, `fastcon_radio.cpp` | me |
+| `fastcon_keys.cpp`, `fastcon_heartbeat.h`, `fastcon_heartbeat.cpp`, `fastcon_delivery.h`, `fastcon_delivery.cpp`, `fastcon_light_delivery.cpp`, `fastcon_echo.h`, `fastcon_linkstats.h`, `fastcon_linkstats.cpp`, `fastcon_radio.cpp` | me |
 | `fastcon_diag.cpp` | me and MajorMaxdom; selecting the temporary group follows christian881980-cpu's group light |
 | `fastcon_lamps.cpp` | me, extended by MajorMaxdom (groups of the BRMesh app); selecting the temporary group follows christian881980-cpu's group light |
 | `fastcon_retry.cpp` | me, extended by MajorMaxdom (end of a question once all have answered, reply hold) |
@@ -101,6 +101,11 @@ earlier author's file and was changed. The full MIT notices are in
 
 My original add-on, `tofuweasel/ha-esp-ble-bridge`, contributed no code to
 these files.
+
+## Software that comes with the add-on
+
+- [Leaflet](https://leafletjs.com) 1.9.4 by Volodymyr Agafonkin and CloudMade, unchanged, for the satellite map (`addon/web/leaflet.js`, `leaflet.css`): BSD-2-Clause,
+  the notice is in [addon/web/leaflet.LICENSE](addon/web/leaflet.LICENSE). A satellite map with pins to drag was first in Zoft123's add-on; none of its code is used here.
 
 ## Studying the vendor app
 

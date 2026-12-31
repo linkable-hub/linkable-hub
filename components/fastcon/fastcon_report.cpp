@@ -94,8 +94,12 @@ void FastconController::report_commanded_(const std::vector<uint8_t> &lights, co
   for (uint8_t id : lights) {
     if (reports != nullptr)
       reports->commanded(id, data, resend, now);
-    if (this->readback_)
+    if (this->readback_ && resend)
+      this->readback_->resent(id, now);
+    else if (this->readback_)
       this->readback_->commanded(id, now);
+    if (this->startup_)
+      this->startup_->commanded(id);
   }
 }
 
@@ -123,6 +127,8 @@ void FastconController::listen_over_() {
     this->reports_->stop_listening(LampReports::HEAR_MS, now);
   if (this->readback_ && this->ask_listen_ && this->readback_->asked_within(LampReports::HEAR_MS, now))
     this->readback_->not_asked(now);
+  if (this->startup_ && this->ask_listen_ && this->startup_->asked_within(LampReports::HEAR_MS, now))
+    this->startup_->not_asked(now);
 }
 
 void FastconController::report_answer_(uint8_t light, const std::vector<uint8_t> &data, uint8_t seq,
@@ -190,6 +196,7 @@ void FastconController::report_loop_(uint32_t now) {
     this->any_command_ = false;
   if (this->holding_ && static_cast<int32_t>(now - this->hold_until_) >= 0)
     this->holding_ = false;
+  this->startup_loop_(now);
   this->readback_loop_(now);
   if (this->entity_turn_ < this->lights_.size()) {
     if (now - this->entity_at_ < LampReports::EVENT_GAP_MS)
@@ -203,16 +210,21 @@ void FastconController::report_loop_(uint32_t now) {
   if (!this->reports_)
     return;
   const uint8_t id = this->reports_->next(now, [this](uint8_t light) { return this->report_pending_(light); });
-  if (id != 0)
-    this->lamp_report_callbacks_.call(this->reports_->take(id, this->report_pending_(id), now));
+  if (id != 0) {
+    LampReport r = this->reports_->take(id, this->report_pending_(id), now);
+    if (this->startup_ && this->startup_->has(id))
+      r.known = this->state_known(id) ? "true" : "false";
+    this->lamp_report_callbacks_.call(r);
+  }
 }
 
 // ---- asking ---------------------------------------------------------------------------------------------------------
 
 void FastconController::readback_loop_(uint32_t now) {
-  if (!this->readback_)
+  if (!this->readback_ && (!this->startup_ || (this->startup_done_ && !this->ask_listen_)))
     return;
-  this->readback_->loop(now);
+  if (this->readback_)
+    this->readback_->loop(now);
   if (this->ask_listen_ && !this->query_retry_listening_()) {
     this->ask_listen_ = false;
     this->ask_drop_(now);
@@ -221,18 +233,24 @@ void FastconController::readback_loop_(uint32_t now) {
       this->external_scan_busy_now_() || !this->queue_.empty() || this->adv_failures_ > 0)
     return;
   uint8_t ids[ASK_MAX];
-  const uint8_t n = this->readback_->next(now, ids, ASK_MAX, [this](uint8_t id) {
+  const auto skip = [this](uint8_t id) {
     return this->light_recently_commanded(id, STALE_MS) ||  // the answer would come too early
            std::any_of(this->deliveries_.begin(), this->deliveries_.end(),
                        [id](const Delivery &d) { return d.light == id; });  // the delivery manager is asking it
-  });
+  };
+  uint8_t n = this->startup_ && !this->startup_waits_() ? this->startup_->next(now, ids, ASK_MAX, skip) : 0;  // first the lamps nobody heard yet
+  if (n > 0)
+    this->startup_->asked(ids, n, now, ASK_LISTEN_S * 1000 + 500);
+  else if (this->readback_)
+    n = this->readback_->next(now, ids, ASK_MAX, skip);
   if (n == 0)
     return;
   const std::vector<int32_t> ask(ids, ids + n);
   std::copy(ids, ids + n, this->ask_ids_);
   this->ask_count_ = n;
   this->ask_open_ = true;
-  this->readback_->asked(this->ask_ids_, this->ask_count_, now);
+  if (this->readback_)
+    this->readback_->asked(this->ask_ids_, this->ask_count_, now);
   this->delivery_query_target_ = TARGET_ASK;
   this->query_state_queue_(ask, 0);
   this->delivery_query_target_ = 0;
@@ -244,8 +262,10 @@ void FastconController::readback_loop_(uint32_t now) {
 // A question that never went out counts for nothing; it is asked again later.
 void FastconController::ask_drop_(uint32_t now) {
   this->queue_.remove_targets([](uint32_t t) { return t == TARGET_ASK; });
-  if (this->ask_open_)
+  if (this->ask_open_ && this->readback_)
     this->readback_->not_asked(now);
+  if (this->ask_open_ && this->startup_)
+    this->startup_->not_asked(now);
   this->ask_open_ = false;
 }
 

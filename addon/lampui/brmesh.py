@@ -356,6 +356,10 @@ def _render_groups(mesh):
     return out
 
 
+# Lamps whose answers the component can read (components/fastcon/light.py). Off, as it is by default, but easy to find.
+STATE_REPLY_LIGHT_TYPES = ('rgbw', 'rgbcw')
+
+
 def render_yaml(meshes):
     out = []
     multi = len(meshes) > 1
@@ -385,6 +389,8 @@ def render_yaml(meshes):
             out.append(f'{p}  light_type: {l["light_type"] or DEFAULT_LIGHT_TYPE}')
             out.append(f'{p}  default_transition_length: 0s')
             out.append(f'{p}  gamma_correct: 1.0')
+            if l['light_type'] in STATE_REPLY_LIGHT_TYPES:
+                out.append(f'{p}  # state_from_replies: true')
             any_light = any_light or not clash
         out += _render_groups(m)
         for addr, name, reason in m['skipped']:

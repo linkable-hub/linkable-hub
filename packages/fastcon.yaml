@@ -116,6 +116,7 @@ fastcon:
         questions: !lambda return report.questions;
         answers: !lambda return report.answers;
         age_s: !lambda return report.age_s;
+        known: !lambda return report.known;
         key: !lambda return report.key;
   # Which lamps each light entity has: one event per light a few seconds after Home Assistant connects (below) and on
   # fastcon_lamp_report. So a program can tell which light_id belongs to which Home Assistant entity.
@@ -124,6 +125,7 @@ fastcon:
       event: esphome.fastcon_light_entity
       data:
         name: !lambda return light.name;
+        sub_device: !lambda return light.sub_device;
         object_id: !lambda return light.object_id;
         group: !lambda 'return std::string(light.group ? "true" : "false");'
         light_ids: !lambda return light.light_ids;

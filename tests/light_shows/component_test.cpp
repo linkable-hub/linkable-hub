@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Chris Valentino
 // License: LICENSE (GPL-3.0-or-later). Provenance: CREDITS.md.
 // The light show component on the real FastCon controller: the frames on air are decoded and heard by made-up lamps.
-// The user's commands during a show, no questions to lamps, Stop, the maximum time, a radio that refuses, a restart in
-// the middle of a show, and the acknowledgement for flashes.
+// The user's commands during a show, no questions to lamps, Stop, the maximum time, a radio that refuses and a restart in
+// the middle of a show.
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -102,15 +102,15 @@ struct Lamp {
 };
 static const Bytes DARK = {0}, WARM = {0xFF, 0, 0, 0, 0x7f, 0x7f}, RED6 = {0xFF, 0, 0xFF, 0, 0, 0}, BLUE6 = {0xFF, 0xFF, 0, 0, 0, 0};
 
-// Breathing for 20 s, and one with fast flashes.
-static Bytes pack(uint8_t flags, uint16_t period, uint32_t time) {
-  Bytes d = {'L', 'S', 1, flags, 1, 0, 1, 0, 2, 0, 100, 20, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0};
+// Breathing for 20 s, and a fast one.
+static Bytes pack(uint16_t period, uint32_t time) {
+  Bytes d = {'L', 'S', 1, 0, 1, 0, 1, 0, 2, 0, 100, 20, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0};
   for (int i = 0; i < 2; i++) d.push_back(period >> (8 * i));
   for (int i = 0; i < 4; i++) d.push_back(time >> (8 * i));
   d.push_back(0); d.push_back(0);
   return d;
 }
-static const Bytes CALM = pack(0, 4000, 20000), FAST = pack(1, 300, 6000), LONG = pack(0, 4000, 600000);
+static const Bytes CALM = pack(4000, 20000), FAST = pack(300, 6000), LONG = pack(4000, 600000);
 static Bytes BROKEN = CALM;
 
 static Values rgb(float r, float g, float b) {
@@ -581,10 +581,10 @@ static void test_stop_and_limits() {
   b.shows.start("long");
   CHECK(b.run_out(20000) && g_now - t < 14000 && b.as_before(), "max_run_time ends it after %u ms", g_now - t);
   t = g_now;
-  b.shows.start("long", false, 5);
+  b.shows.start("long", 5);
   CHECK(b.run_out(20000) && g_now - t < 7000, "seconds ends it earlier, after %u ms", g_now - t);
   t = g_now;
-  b.shows.start("long", false, 3600);
+  b.shows.start("long", 3600);
   CHECK(b.run_out(20000) && g_now - t < 14000, "seconds can't make it longer, %u ms", g_now - t);
   // The radio refuses everything for a while: still over in time, and given back once it works.
   t = g_now;
@@ -605,14 +605,12 @@ static void test_refused() {
   auto lamps = new_lamps();
   Bridge b(lamps);
   b.boot(); b.light_up();
-  CHECK(!b.shows.start("fast"), "flashes need an acknowledgement");
-  CHECK(b.status.state.find("refused: this show has flashes") == 0, "and the status says so");
   CHECK(!b.shows.start("nothing") && b.status.state == "refused: no such show", "no such show");
   CHECK(!b.shows.start("broken"), "bad bytes");
-  CHECK(!b.shows.start("calm", false, -1), "negative seconds");
+  CHECK(!b.shows.start("calm", -1), "negative seconds");
   b.run(1000);
   CHECK(b.air.empty() && !b.shows.running() && !b.c.show_running(), "nothing was sent");
-  CHECK(b.shows.start("fast", true), "with it, it starts");
+  CHECK(b.shows.start("fast"), "a fast show starts like any other");
   b.run(3000);
   CHECK(!b.shows.start("nothing") && b.status.state == "playing: fast", "a refused start leaves the running show alone");
   CHECK(b.shows.start("calm"), "another show takes over");
@@ -974,7 +972,7 @@ static void test_chosen_lamps() {
   auto lamps = new_lamps();
   Bridge b(lamps);
   b.boot(); b.light_up();
-  CHECK(b.shows.start("calm", false, 0, {15, 12, 13, 12}), "starts");
+  CHECK(b.shows.start("calm", 0, {15, 12, 13, 12}), "starts");
   CHECK(b.status.state == "playing: calm", "status: %s", b.status.state.c_str());
   b.run(8000);
   CHECK(lamps[12].last != RED6 && lamps[13].on && lamps[15].last != WARM, "the chosen lamps play");
@@ -996,14 +994,14 @@ static void test_chosen_lamps() {
   const std::pair<std::vector<int32_t>, const char *> bad[] = {{{12, 17}, "17"}, {{0}, "0"}, {{268}, "268"}, {{-244}, "-244"}, {{12, 13, 256}, "256"}};
   for (const auto &x : bad) {
     b.air.clear();
-    CHECK(!b.shows.start("calm", false, 0, x.first), "light %s is refused", x.second);
+    CHECK(!b.shows.start("calm", 0, x.first), "light %s is refused", x.second);
     CHECK(b.status.state == std::string("refused: light ") + x.second + " is not one of the lamps in light_shows", "status: %s", b.status.state.c_str());
     b.run(500);
     CHECK(b.air.empty() && !b.shows.running() && !b.c.show_running(), "nothing was sent");
   }
-  b.shows.start("long", false, 0, {12});
+  b.shows.start("long", 0, {12});
   b.run(4000);
-  CHECK(!b.shows.start("calm", false, 0, {13, 17}) && b.status.state == "playing: long", "the show that runs goes on");
+  CHECK(!b.shows.start("calm", 0, {13, 17}) && b.status.state == "playing: long", "the show that runs goes on");
   b.air.clear();
   b.run(3000);
   CHECK(b.shows.running() && !named(b.air, {11, 13, 14, 15, 16}) && b.air.size() > 20, "on its lamp");
@@ -1017,11 +1015,11 @@ static void test_other_lamps_take_over() {
   Bridge b(lamps);
   Reporting r(b);
   b.boot(); b.light_up(); r.clear();
-  b.shows.start("long", false, 0, {11, 12, 13, 14});
+  b.shows.start("long", 0, {11, 12, 13, 14});
   r.run(5000);
   CHECK(r.last[12].verdict == "unknown" && r.wanted(12) == "    ", "in the show");
   b.c.set_power_needed(13, false);
-  CHECK(b.shows.start("long", false, 0, {14, 15}), "other lamps");
+  CHECK(b.shows.start("long", 0, {14, 15}), "other lamps");
   CHECK(b.c.light_recently_commanded(11, 5000), "lamp 11 still shows the first show");
   r.run(4000);
   CHECK(b.shows.running() && b.status.state == "playing: long", "it plays (%s)", b.status.state.c_str());
@@ -1042,8 +1040,8 @@ static void test_other_lamps_take_over() {
   auto l2 = new_lamps();
   Bridge d(l2);
   d.boot(); d.light_up();
-  d.shows.start("long", false, 0, {11, 12, 13}); d.run(5000);
-  d.shows.start("long", false, 0, {14});
+  d.shows.start("long", 0, {11, 12, 13}); d.run(5000);
+  d.shows.start("long", 0, {14});
   d.run(20);
   d.e[12]->set(rgb(0, 0, 1));
   d.run(60);
@@ -1054,15 +1052,15 @@ static void test_other_lamps_take_over() {
   CHECK(l2[12].last == BLUE6 && (l2[14].last == Bytes{0xFF, 0, 0, 0xFF, 0, 0}) && d.as_before({12, 14}), "the user's stay, the first show's are given back");
 
   // A command to a lamp in the same moment in which it is given back: that is what it was told last.
-  d.shows.start("long", false, 0, {11}); d.run(4000);
-  d.shows.start("long", false, 0, {13});
+  d.shows.start("long", 0, {11}); d.run(4000);
+  d.shows.start("long", 0, {13});
   while (!d.shows.player_.released(0)) { d.c.loop(); g_now++; d.shows.player_.tick(g_now); }
   d.shows.lights_commanded({11});
   CHECK(d.shows.player_.take_given_back().empty(), "not reported as given back");
   // The same with a scene.
   d.run(3000);
-  d.shows.start("long", false, 0, {14}); d.run(4000);
-  d.shows.start("long", false, 0, {13});
+  d.shows.start("long", 0, {14}); d.run(4000);
+  d.shows.start("long", 0, {13});
   while (!d.shows.player_.released(3)) { d.c.loop(); g_now++; d.shows.player_.tick(g_now); }
   d.shows.lights_commanded({0});
   CHECK(d.shows.player_.take_given_back().empty(), "nor after a scene");
@@ -1070,13 +1068,13 @@ static void test_other_lamps_take_over() {
 
 static void test_restart_with_chosen_lamps() {
   auto lamps = new_lamps();
-  { Bridge b(lamps); b.boot(); b.light_up(); b.shows.start("long", false, 0, {12, 13}); b.run(5000); }
+  { Bridge b(lamps); b.boot(); b.light_up(); b.shows.start("long", 0, {12, 13}); b.run(5000); }
   { Bridge b(lamps); b.boot(); b.run_out(5000);
     CHECK(b.as_before() && !named(b.air, {11, 14, 15, 16}) && named(b.air, {12}) && named(b.air, {13}), "only the chosen lamps are given back"); }
   // Restarted while two shows overlap: the lamps of both. Later: only those of the second.
   for (uint32_t later : {5u, 5000u}) {
     lamps = new_lamps();
-    { Bridge b(lamps); b.boot(); b.light_up(); b.shows.start("long", false, 0, {11, 12}); b.run(5000); b.shows.start("long", false, 0, {14}); b.run(later); }
+    { Bridge b(lamps); b.boot(); b.light_up(); b.shows.start("long", 0, {11, 12}); b.run(5000); b.shows.start("long", 0, {14}); b.run(later); }
     Bridge b(lamps);
     b.boot(); b.run_out(5000);
     CHECK(b.as_before() && !named(b.air, {13, 15, 16}), "%u ms after the change: as before", later);
@@ -1097,7 +1095,7 @@ static void test_next_show_on_off() {
   b.boot(); b.light_up();
   b.shows.start("long"); r.run(4000);
   bool once = true;
-  b.status.on_state = [&](const std::string &s) { if (s == "off" && once) { once = false; b.shows.start("calm", false, 0, {12}); } };
+  b.status.on_state = [&](const std::string &s) { if (s == "off" && once) { once = false; b.shows.start("calm", 0, {12}); } };
   b.shows.stop();
   r.run(5000);
   CHECK(!once && b.shows.running() && r.wanted(12) == "    ", "nothing is expected of a lamp in the next show: %s", r.wanted(12).c_str());

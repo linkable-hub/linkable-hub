@@ -86,7 +86,9 @@ class AllowList(unittest.TestCase):
         text = "".join(p.read_text(encoding="utf-8") for p in (HERE.parent.parent / "packages").glob("*.yaml"))
         names = set(re.findall(r"-\s*action:\s*([a-z0-9_]+)\s*$", text, re.M))
         # The fixture has the real names, of bridges whose firmware is older: without these.
-        newer = {"fastcon_lamp_report", "fastcon_timers_read", "fastcon_timer_set", "fastcon_timer_clear", "light_show_start", "light_show_stop"}
+        newer = {"fastcon_lamp_report", "fastcon_timers_read", "fastcon_timer_set", "fastcon_timer_clear", "light_show_start", "light_show_stop",
+                 "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore", "fastcon_offer_forget_ignored"}
+        newer |= {f"fastcon_slot_{a}" for a in ("pair", "add", "rename", "set_type", "list", "remove")}
         self.assertEqual({s.partition("_north_")[2] or s.partition("_south_")[2] for s in FIXTURE["esphome_services"]} | newer,
                          names | {"lamp_show_pick", "lamp_show_stop"})
         self.assertIn("fastcon_query_state", names)
@@ -98,7 +100,9 @@ class AllowList(unittest.TestCase):
                 "lamp_show_pick": {"show": 1, "hold_s": 1}, "lamp_show_stop": {"hold_s": 1}, "light_show_stop": {}, "fastcon_lamp_report": {"light_ids": []},
                 "fastcon_effect": {"light_ids": [1], "preset": "rg_color", "steps_hex": "", "speed": 50, "jump": False},
                 "fastcon_pair_device": {"light_id": 1, "seconds": 60, "device_id": "0" * 12, "force": False}, "fastcon_stop_pairing": {},
-                "fastcon_clear_pairing": {}, "fastcon_delivery_cancel": {"light_ids": [1]}}
+                "fastcon_clear_pairing": {}, "fastcon_delivery_cancel": {"light_ids": [1]},
+                "fastcon_pairing_mode": {"mode": "ask", "minutes": 0}, "fastcon_offer_accept": {"lamp": "0" * 12, "light_id": 1, "name": ""},
+                "fastcon_offer_ignore": {"lamp": "0" * 12}}
         for name in names - set(good):
             for data in good.values():
                 with self.assertRaises(Refused, msg=name):
@@ -108,7 +112,8 @@ class AllowList(unittest.TestCase):
         """Whoever makes the list longer has to change this test too."""
         self.assertEqual(set(BRIDGE_ACTIONS), {"fastcon_query_state", "fastcon_lamp_info", "fastcon_lamp_identify", "fastcon_link_stats",
                                                "fastcon_lamp_report", "fastcon_effect", "lamp_show_pick", "lamp_show_stop", "light_show_stop",
-                                               "fastcon_pair_device", "fastcon_stop_pairing", "fastcon_clear_pairing", "fastcon_delivery_cancel"})
+                                               "fastcon_pair_device", "fastcon_stop_pairing", "fastcon_clear_pairing", "fastcon_delivery_cancel",
+                                               "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore"})
         self.assertEqual(set(LIGHT_FIELDS), {"brightness", "white", "color_temp_kelvin", "rgb_color"})
 
     def test_only_what_exists(self):
@@ -239,7 +244,6 @@ class View(unittest.TestCase):
     def test_shows(self):
         shows = {s["key"]: s for s in self.view["shows"]}
         self.assertEqual(set(shows), {"main", "breathing", "flashes", "sparkle", "roll_call"})
-        self.assertEqual((shows["main"]["flashes"], shows["flashes"]["flashes"], shows["breathing"]["flashes"]), (True, True, None))
         self.assertEqual(shows["sparkle"]["text"], "Single lamps light up for a moment.")
         self.assertEqual(shows["breathing"]["lastRun"], 30)
         self.assertEqual((shows["breathing"]["name"], shows["breathing"]["text"]), ("Garden show: Breathing", None))    # its own words only
@@ -251,23 +255,14 @@ class View(unittest.TestCase):
                 if state["entity_id"] == "script.garden_show_breathing":
                     state["attributes"]["friendly_name"] = "Empty the pool"
         show = next(s for s in preview(rename).view()["shows"] if s["key"] == "breathing")
-        self.assertEqual((show["name"], show["text"], show["flashes"]), ("Empty the pool", None, None))
+        self.assertEqual((show["name"], show["text"]), ("Empty the pool", None))
 
     def test_shows_of_the_bridge_without_scripts(self):
         hub = preview()
         hub.world.show_prefix = ""
         self.assertEqual(hub.view()["showsBy"], "bridge")
-        self.assertEqual({s["key"]: s["flashes"] for s in hub.view()["shows"]}, {
-            "main": True, "breathing": False, "chases": False, "laps": False, "gradients": False, "dice": False, "colors": False,
-            "flashes": True, "rainbows": False})
-
-    def test_a_description_can_tell_of_flashes(self):
-        for name, text, flashes in (("Party", "Ends with a STROBE light.", True), ("Strobe", None, True), ("Party", "Slow colors.", None)):
-            hub = preview()
-            hub.world.states["script.garden_show_breathing"]["attributes"]["friendly_name"] = name
-            hub.world.script_texts = {"garden_show_breathing": {"description": text}}
-            show = next(s for s in hub.view()["shows"] if s["key"] == "breathing")
-            self.assertEqual((show["name"], show["text"], show["flashes"]), (name, text, flashes))
+        self.assertEqual([s["key"] for s in hub.view()["shows"]],
+                         ["main", "breathing", "chases", "laps", "gradients", "dice", "colors", "flashes", "rainbows"])
 
     def test_groups_are_not_in_the_order(self):
         self.assertNotIn("light.all_oaks", self.view["order"])
@@ -307,6 +302,13 @@ class View(unittest.TestCase):
         self.assertEqual(status({**red, "at": 60_000}, None, red, question=50_000, silent=55_000), "sent")
         self.assertEqual(status(None, None, red, question=50_000, heard=51_000), "answered")
         self.assertEqual(status(None, None, None), "unknown")
+        # The bridge has started again (known: False) and has not heard the lamp since. Heard or commanded later: that counts.
+        new = {"verdict": "unknown", "at": 90_000, "known": False}
+        self.assertEqual(status(None, None, off, report=new), "not_heard")
+        self.assertEqual(status(None, None, off, report={**new, "at": 90_000, "verdict": "different"}), "different")
+        self.assertEqual(status(None, None, off, report={k: v for k, v in new.items() if k != "known"}), "unconfirmed")
+        self.assertNotEqual(status(None, None, off, heard=95_000, report=new), "not_heard")
+        self.assertNotEqual(status({**red, "at": 95_000}, None, red, report=new), "not_heard")
         self.assertIn(oak, self.hub.world.lamps)
 
     def test_no_answer_needs_a_bridge_that_listened(self):
@@ -326,10 +328,13 @@ class View(unittest.TestCase):
         self.assertEqual(status(2_020_000), "unheard")
         told(NORTH, 6, 4, 2_030_000)
         self.assertEqual(status(2_031_000), "no_answer")
+        self.assertEqual(by_name(hub.view(2_031_000), "Oak 1")["missed"], 1)
         told(NORTH, 6, 4, 2_040_000)                                         # that stays until something is heard
         self.assertEqual(status(2_041_000), "no_answer")
-        told(NORTH, 7, 5, 2_050_000, ago=1000)
-        self.assertEqual(status(2_051_000), "answered")
+        told(NORTH, 8, 4, 2_045_000)
+        self.assertEqual(by_name(hub.view(2_046_000), "Oak 1")["missed"], 3)
+        told(NORTH, 9, 5, 2_050_000, ago=1000)
+        self.assertEqual((status(2_051_000), by_name(hub.view(2_051_000), "Oak 1")["missed"]), ("answered", 0))
         told(SOUTH, 7, 4, 2_052_000)                                         # that one is too far away
         hub.asking.clear()
         self.assertEqual(status(2_053_000), "unconfirmed")
@@ -464,7 +469,7 @@ class Web(unittest.IsolatedAsyncioTestCase):
         for path in ("/", "/api/state", "/none"):
             headers = (await client.get(path)).headers
             self.assertEqual(set(headers["Content-Security-Policy"].split("; ")), {
-                "default-src 'none'", f"script-src 'self' 'sha256-{allowed}'", "style-src 'self'", "img-src 'self'", "connect-src 'self'", "base-uri 'none'",
+                "default-src 'none'", f"script-src 'self' 'sha256-{allowed}'", "style-src 'self'", "img-src 'self' blob:", "connect-src 'self'", "frame-src 'self'", "base-uri 'none'",
                 "form-action 'none'", "frame-ancestors 'self'"})
             self.assertEqual(headers["X-Frame-Options"], "SAMEORIGIN")
             self.assertNotIn("Access-Control-Allow-Origin", headers)
@@ -1235,11 +1240,12 @@ class Rest(unittest.TestCase):
                 "stats": {"d/1": {"rssi": [-9, -8, -7], "heardAt": None, "queries": 1, "answered": 0, "rate": None, "at": 5}},
                 "info": {"d/1": {"type": None, "version": "1", "caps": None, "group": 0, "at": 5}}, "replies": {"light.a": look},
                 "asked": {"light.a": {"on": False, "at": 5}, "light.b": {**look, "color": {"white": True, "kelvin": 3000}}},
-                "reports": {"d/1": {"verdict": "confirmed", "signal": -60, "best": None, "by": "this", "questions": 1, "answers": 0, "heardAt": None, "at": 5}},
+                "reports": {"d/1": {"verdict": "confirmed", "signal": -60, "best": None, "by": "this", "questions": 1, "answers": 0, "heardAt": None, "at": 5}}, "earlier": {"d/1": 4}, "places": {"light.a": {"x": .25, "y": 1}},
                 "entities": {"d/a": {"group": True, "lights": [1, 2]}, "d/b": {"group": False, "lights": [3]}},
                 "bluetooth": {"light.own": "linkable_hub_bluetooth_garden_5"},
                 "running": {"light.a": {"preset": "r_jump", "speed": 5, "at": 5, "look": {"on": True, "brightness": 5, "color": None}}},
-                "same": {"light.a|light.b": "same", "light.a|light.c": "not"}, "pins": {"light.a": 5}, "chosen": {"light.b": 5}}
+                "same": {"light.a|light.b": "same", "light.a|light.c": "not"}, "pins": {"light.a": 5}, "chosen": {"light.b": 5},
+                "ground": {"light.a": {"lat": -40.5, "lon": 180}}, "moved": {"d": 5}, "imagery": {"source": {"preset": "usgs"}}}
         store = Store()
         store.load(copy.deepcopy(good))
         self.assertEqual(store.data, good)                                       # nothing good is lost
@@ -1261,7 +1267,9 @@ class Rest(unittest.TestCase):
                "entities": [None, {}, {"group": False, "lights": [1, 2]}, {"group": True, "lights": []}, {"group": True, "lights": [0]},
                             {"group": True, "lights": [1, 1]}, {"group": 1, "lights": [1]}],
                "running": [None, {}, {**good["running"]["light.a"], "preset": "x"}, {**good["running"]["light.a"], "look": 5}],
-               "same": [None, True, "maybe", {}], "pins": [None, -1, "now", True], "chosen": [None, -1, "now", {}]}
+               "same": [None, True, "maybe", {}], "pins": [None, -1, "now", True], "earlier": [None, -1, "now", {}], "places": [None, 5, {}, {"x": .5}, {"x": 1.1, "y": 0}, {"x": True, "y": 0}, {"x": .5, "y": .5, "z": 0}], "chosen": [None, -1, "now", {}],
+               "ground": [None, {}, {"lat": 1}, {"lat": 86, "lon": 0}, {"lat": 0, "lon": 181}, {"lat": True, "lon": 0}, {"lat": "1", "lon": 0}, {"lat": float("nan"), "lon": 0}, {"lat": 0, "lon": 0, "z": 0}],
+               "moved": [None, -1, "now", {}], "imagery": [None, "usgs", {}, {"preset": "none"}, {"preset": []}, {"url": "https://a.example/", "credit": "x"}, {"url": 5, "credit": "x"}]}
         for key, values in odd.items():
             for value in values:
                 entry, kept = next(iter(good[key].items()))
@@ -1312,7 +1320,7 @@ class Rest(unittest.TestCase):
             start.main([])
 
     def test_page_has_no_html_from_text(self):
-        for file in (HERE.parent.parent / "addon/web").glob("*.js"):
+        for file in set((HERE.parent.parent / "addon/web").glob("*.js")) - {HERE.parent.parent / "addon/web/leaflet.js"}:       # test_satellite.py looks at that one
             for word in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "http://", "https://"):
                 text = file.read_text(encoding="utf-8").replace("http://www.w3.org/2000/svg", "")
                 self.assertNotIn(word, text, file.name)

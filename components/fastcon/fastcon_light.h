@@ -15,6 +15,7 @@
 #include "esphome/core/component.h"
 #include "esphome/components/light/light_color_values.h"
 #include "esphome/components/light/light_output.h"
+#include "fastcon_route.h"
 
 namespace esphome {
 namespace fastcon {
@@ -25,7 +26,7 @@ struct LightEntityReport;
 // Puts `values` into a light entity at once, as Home Assistant would, ending a transition or effect.
 void publish_light(light::LightState *state, const light::LightColorValues &values);
 
-class FastconLight : public Component, public light::LightOutput {
+class FastconLight : public Component, public light::LightOutput, public RouteClient {
  public:
   FastconLight() = default;
   explicit FastconLight(int light_id) { this->light_id_ = static_cast<uint8_t>(light_id); }
@@ -38,12 +39,22 @@ class FastconLight : public Component, public light::LightOutput {
   void set_color_interlock(bool v) { color_interlock_ = v; }
   // 0 = color lamp (RGB/RGBW/RGBCW), 1 = cold/warm white only, 2 = brightness only
   void set_kind(uint8_t kind) { kind_ = kind; }
+  // With `delivery:` on the fastcon block: ask the lamp whether it shows a change, and send it again if not.
+  void set_confirm(bool confirm);
 
   // state_from_replies: a lamp's checksummed status reply (kind 0) updates this entity's state in Home Assistant
   // (fastcon_state.h). Publishing never transmits anything. Replies are ignored for `hold_ms` after this bridge
   // sent the lamp a command, so a reply still on air from before the command cannot undo it.
   void set_state_from_replies(bool v) { state_from_replies_ = v; }
   void set_state_reply_hold(uint32_t hold_ms) { state_reply_hold_ms_ = hold_ms; }
+
+  // While `why` is set this entity sends nothing (lamp slots: the lamp was removed, its key is missing). nullptr = sends.
+  void set_blocked(const char *why) { blocked_ = why; }
+  // send_from: which of two linked bridges sends this light's commands (fastcon_route.h).
+  void set_send_from(SendFrom v) { send_from_ = v; }
+  void send_here(const std::vector<uint8_t> &data, bool power, const char *why) override;
+  void sent_elsewhere() override { this->note_command_(); }
+  bool lamp_on() const override { return this->was_on_; }
 
   void setup() override;
 
@@ -71,7 +82,13 @@ class FastconLight : public Component, public light::LightOutput {
   virtual std::vector<uint8_t> lamps_() const { return {this->light_id_}; }
   // The light data that sets a lamp to these values.
   std::vector<uint8_t> light_bytes_(const light::LightColorValues &values) const;
+  bool command_on_link_() const;
+  void queue_(const std::vector<uint8_t> &data, bool power);  // from this bridge
   FastconController *controller_{nullptr};
+  SendFrom send_from_{SendFrom::THIS};
+  // The other bridge gets a transition's end at once, not its steps: one is under way, and what was sent for it.
+  bool route_moving_{false};
+  std::vector<uint8_t> route_data_;
   uint8_t light_id_{0};
   // The running lamp effect (nullptr: none), whether its command was sent, and the light's values at that moment.
   void write_lamp_effect_(light::LightState *state);
@@ -86,9 +103,16 @@ class FastconLight : public Component, public light::LightOutput {
   // so that command is sent on the transition (see write_state).
   bool was_on_{false};
   uint8_t kind_{0};
+  const char *blocked_{nullptr};
+  uint32_t blocked_logged_at_{0};
 
   // --- state_from_replies ---
   void note_command_();
+  void queued_(const std::vector<uint8_t> &light_bytes, bool with_power);
+  // After a start (ask_after_start): the reply hold in force, an answer the light takes, and the first, restored state.
+  uint32_t reply_hold_() const;
+  void heard_after_start_();
+  void restored_shown_(light::LightState *state);
   // A group light (light_ids) sent `values` to this lamp: show them, send nothing.
   void show_(const light::LightColorValues &values);
   void set_was_on_(bool on);

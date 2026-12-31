@@ -1170,7 +1170,46 @@ static void test_delivery() {
   }
 }
 
+// One lamp's own light sends from the other bridge (send_from): it gets its command there, the rest theirs here.
+struct FakeLink : LampLink {
+  Taken answer{Taken::YES};
+  std::vector<std::pair<Bytes, bool>> got;
+  Taken send_lamp(uint8_t, const Bytes &data, bool power, uint32_t &id) override {
+    if (answer == Taken::YES) { got.emplace_back(data, power); id = got.size(); }
+    return answer;
+  }
+};
+static void test_other_bridge() {
+  FakeLink link;
+  LampRouter router;
+  Rig r;
+  router.set_link(&link);
+  r.c.set_lamp_router(&router);
+  r.c.set_delivery(true);
+  r.lamp(1);
+  auto &b = r.lamp(3);
+  b.out->set_send_from(SendFrom::OTHER);
+  auto &g = r.group({1, 3, 4});
+  SENDS(r.boot(), "", "nothing is sent at boot");
+  CHECK(link.got.empty(), "nor over the link");
+  g.set(RED);
+  SENDS(r.run(100), "sel(1,4) all:80 all:ff00ff000000 ", "the other lamps as a group");
+  CHECK(link.got.size() == 1 && link.got[0].first == Bytes({0xff, 0, 255, 0, 0, 0}) && link.got[0].second,
+        "its own command with power over the link");
+  CHECK(r.c.delivery_pending() == 2, "confirmed from here: only the lamps commanded from here");
+  CHECK(b.shows(RED) && g.shows(RED), "the entities agree");
+  router.result(3, 1, "accepted", g_now);
+  router.result(3, 1, "sent", g_now);
+  link.answer = LampLink::Taken::DOWN;
+  g.set(off());
+  SENDS(r.run(100), "sel(1,4) all:00 ", "link down: the group");
+  g_now += LampRouter::GAP_MS;
+  router.loop(g_now);
+  CHECK(count(r.run(1500), "3:00 ") == 1, "and the lamp of the other bridge from here");
+}
+
 int main() {
+  test_other_bridge();
   test_one_command();
   test_same_bytes();
   test_transition();

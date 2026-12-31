@@ -12,7 +12,10 @@ The button does steps 1 and 2 for you: it opens your own Home Assistant, which a
 2. Add `https://github.com/linkable-hub/linkable-hub`.
 3. Pick **LinkaBLE Hub**, install it and start it. Home Assistant builds it on your computer, which can take a few minutes.
 
-An [ESP32 bridge](../README.md#quick-start) is recommended. Without one, the add-on can try this computer's own Bluetooth (option `bluetooth`).
+An [ESP32 bridge](../README.md#quick-start) is recommended. Without one, the add-on can try this computer's own Bluetooth (option `bluetooth`,
+[not tried with a real lamp yet](#lamps-without-an-esp32)). That way can't pair a lamp: it needs lamps whose key the add-on has, from an [import](#import).
+
+Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
 
 ## What it does
 
@@ -29,6 +32,7 @@ An [ESP32 bridge](../README.md#quick-start) is recommended. Without one, the add
   Home Assistant shows as off since the start stays off when you press Stop. A group may hold a lamp without a light of its own in Home Assistant: nobody knows how that one looked before, so check it after Stop.
 - **Shows:** played by the bridge across the lamps. Play and stop. If you have scripts for the shows, the add-on uses those.
 - **Bridges:** online or not, the link between two bridges, versions.
+- **Network map (experimental):** which bridge hears which lamp, and how well. See [Network map](#network-map).
 - **Networks:** the lamps and keys the add-on keeps. Import them from the BRMesh app, pair one lamp, rename, remove, export them to a file, and
   give a network a new key.
 
@@ -93,6 +97,67 @@ If you select a group and a lamp of it together, the lamp goes through the group
 - Two linked bridges with different mesh keys would be a wrong setup, and the add-on can't see it. Use "Not the same lamp" there.
   While you [change a key](#change-the-key), this is different: the add-on knows which bridge has which lamp's key, and uses one that has it. The lamp stays one entry.
 - Tested with made-up lamps only, not yet with real ones.
+
+## Network map
+
+Experimental. Open Bridges, Network map. Tap a lamp, a line or a bridge for its numbers. The same numbers are in the table below the map.
+
+**A line** goes from a lamp to each bridge that has a light for it or has heard it. Its color and width say how many of the bridge's questions the lamp
+answered, over the last 16: good from 80%, fair from 50%, poor below that. With fewer than 5 questions the map gives no verdict. These limits are estimates.
+The table shows the same last 16; the panel also has all questions. The bridge counts since it was last started. With the last counts of each bridge the add-on keeps their time, the reply times, the bridge's board and its firmware version. Tap a
+bridge to see its board and version.
+
+- **Gaps in a line:** the lamp answered none of at least 5 questions that lamps don't pass on, but did answer others. So this bridge reaches it only through
+  other lamps. Bridges rarely ask this way by themselves, so for most lamps nobody knows, and the line has no gaps.
+- **Gray:** the bridge is offline, or its numbers are more than an hour old.
+- **Not heard since the bridge started:** a bridge forgets its counts when it restarts. The add-on remembers when that bridge last heard the lamp, and
+  shows the time. "Not in its current counts": it heard the lamp once, but its counts say nothing about it, and nobody knows why. "Never heard" means that the add-on has no record of it at all.
+- **One bridge:** pick it above the map. Then the map, the panel and the table show only what this bridge measured itself. Lamps that it never heard, as
+  far as the add-on knows, or not since it started, are below the line. Lamps that only bridges without a link to it have are left out: it can't know them.
+- **The place of a lamp:** next to the bridge that hears it best. The map shows no distances and no rooms. An answer may have been passed on by another
+  lamp, so its signal can be that of the other lamp.
+
+**A picture of your property:** choose your own picture from above, such as a drone photo or a screenshot of a satellite map (PNG, JPEG or WebP). Then the
+lamps, bridges and lines are drawn on it. "Diagram" goes back to the plain map.
+
+- **Place lamps:** drag each lamp and bridge to its place, or tap it and then its place. With the keyboard: Tab to it, then the arrow keys; Shift makes
+  the steps larger. What has no place yet stands below the picture, without lines. Names, and the words on a bridge link, are left out where they don't fit: tap the lamp or the link.
+- **Privacy:** the picture is kept only in the add-on's own folder (`/data/lampui/property.jpg`), so it is part of Home Assistant's backups of the add-on. It is not in
+  exports, support bundles or logs, and no map service is asked for it. Your browser makes a new JPEG of it before it is sent, at most 2400 pixels wide or
+  high, and the add-on keeps only the picture itself. So the place and the camera that a photo names are gone. What can be seen on the picture stays.
+- **Remove picture** deletes it, together with the places. "Replace picture" keeps the places.
+
+**What it can't show:** which lamp reaches which. Lamps pass everything on, without routes, and all of them send from the same address. So the map has no
+lines between lamps.
+
+**Measure now** asks the lamps for their state, one after the other, each once or 5 times. It changes nothing on the lamps. Stop ends it, and so does leaving the page.
+Every bridge that is online asks. If a question fails, the others still go out, and at the end the page says how many failed. After 3 failures in a row it stops.
+
+**Choose bridge** sets the bridge for a lamp's commands, as on the lamp's page; a pin marks it. While that bridge can't reach the lamp, another one is used, and
+the map says so. It needs a light for the lamp at two bridges or more. If the add-on changed a lamp's bridge three times or more in the last 24 hours, the lamp gets a mark with two arrows.
+
+### Satellite map
+
+A satellite map that you can move and zoom, below the same lamps, bridges and lines. Choose "Satellite" above the map. It is off until you turn on a map
+service there. **The map pictures come from that service. It learns your internet address and where your home is, because the map opens there.** Later it sees each area you look at. Nothing is asked before you turn it on.
+
+| Service | Area | Terms |
+|---|---|---|
+| U.S. Geological Survey | United States. Sharp enough for houses; the closest pictures can take 20 seconds | "Free and in the public domain", with the credit that the map shows: [USGS](https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map) |
+| New York State | New York State, very sharp | "Available at no cost", also as web services: [NYS GIS](https://gis.ny.gov/orthoimagery-faqs). That page names no license |
+| Another map service | What it offers | You need the right to use it. Its pages say so |
+
+- **Another map service:** type a tile address with `{z}`, `{x}` and `{y}`, or a WMS address with `layers=`, and whose pictures these are. It has to begin with
+  https. An address in your home network is only for a map server of your own. The service must also let other web pages read its pictures (CORS). Many WMS servers don't; then the map says that no pictures come.
+  If the address has a key of yours in it, that key is in the backups, too.
+- **Start:** the map opens at the home location of Home Assistant. If there is none, move the map to your home.
+- **Placing:** first the bridges, then the lamps: zoom in and tap the place of each one. Drag to correct it. Lamps that are close together come apart when you zoom in.
+  The add-on never guesses a place. These places are separate from the ones on your own picture.
+- **Moving a bridge:** the add-on asks whether you moved the bridge itself or only correct the map. With the arrow keys it asks when you go on to something else. After a real move its
+  earlier numbers are gray, until it hears the lamps again. Its totals still include the questions from before; restart the bridge to count anew.
+- **Closer than the sharpest pictures:** the last ones are enlarged.
+- **Privacy:** the pictures are fetched without cookies, and without telling the service the address of your Home Assistant. The page can reach the chosen
+  service only. The places are not in exports, support bundles or logs, but they are part of Home Assistant's backups of the add-on. "Turn off" can delete them.
 
 ## Areas
 
@@ -175,20 +240,39 @@ turn your lamp off and search again: if it is still in the list, it is not yours
 answer only shortly after it is switched on. The BRMesh app loses a lamp you pair here, and there is no tested way back.
 
 **Home Assistant records what a search finds.** The bridge puts the device IDs of all lamps that answer, a neighbor's too, into its sensor
-"FastCon pairing", and Home Assistant keeps that sensor's history. The add-on's page shows only the last four characters. To keep the IDs out of the
-history, add this to `configuration.yaml` and restart Home Assistant. Do it before your first search, and check the name of your sensor:
+"FastCon pairing", and Home Assistant keeps that sensor's history. The pairing mode has a sensor of its own, and it and the lamp slots also send IDs as
+events, which are recorded too. The add-on's page shows only the last four characters. To keep the IDs out of the history, add this to
+`configuration.yaml` and restart Home Assistant. Do it before your first search, and check the names of your sensors. If you already have `recorder:`,
+put the rest under it:
 
 ```yaml
 recorder:
   exclude:
     entity_globs:
       - sensor.*fastcon_pairing
+      - sensor.*fastcon_pairing_offers
+    event_types:
+      - esphome.fastcon_pairing_offer
+      - esphome.fastcon_lamp_slot
 ```
 
-This does not remove what is recorded already. The action `recorder.purge_entities` does.
+This does not remove what is recorded already. The action `recorder.purge` with `apply_filter: true` does: it deletes everything that your settings exclude. It
+also deletes what is older than `keep_days`, or than your usual retention period if you leave that out.
+
+Pairing a lamp, and accepting or ignoring an offer, send the whole ID in an action, which Home Assistant records too. Excluding `call_service` keeps that
+out, but the logbook then no longer shows who did something: see [Change the key](#change-the-key).
 
 A search and a pairing end after one minute, or when you press Stop. If nobody can tell how a pairing ended, for example after a restart, the add-on
 says so and keeps the number for that lamp.
+
+### When a new lamp offers itself
+
+Not tried with a real lamp yet. If a bridge has the package `fastcon_pairing_mode.yaml`, its card under Bridges shows what it does with new lamps:
+never look for them, ask first, or pair them automatically for a set time. **Change** sets it. Automatic until you change it is experimental: a
+neighbor's new lamp could be paired too. [All modes and limits](../docs/protocols/fastcon.md#pairing-modes).
+
+With "Ask first", a card at the top of Bridges says that a new lamp is offering itself. **Add** asks for a name and a number, then pairs it: switch the
+lamp off and on after you confirm. **Ignore** hides this lamp for good. The add-on does not add a lamp paired this way to its saved networks yet.
 
 ## Change the key
 
@@ -276,6 +360,9 @@ recorder:
     event_types:
       - call_service
 ```
+
+This keeps the keys out of the database and the backups only. Whatever listens to Home Assistant's events, such as Node-RED, other integrations or your own
+automations, still sees the key at that moment, and so does Home Assistant's own log if you have turned on its debug level.
 
 Leave it in until the key change is over: "Update it" sends the keys again. Then you can take it out. While it is there, the logbook does not show which automation or
 person did something.

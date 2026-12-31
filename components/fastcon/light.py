@@ -13,13 +13,16 @@ import esphome.config_validation as cv
 import esphome.final_validate as fv
 from esphome.components import light
 from esphome.components.light.effects import register_monochromatic_effect
-from esphome.const import CONF_COLOR_INTERLOCK, CONF_EFFECTS, CONF_LIGHT, CONF_LIGHT_ID, CONF_NAME, CONF_OUTPUT_ID, CONF_PLATFORM, CONF_SPEED
-from .fastcon_controller import CONF_TYPE_CODE, FastconController
+from esphome.const import CONF_COLOR_INTERLOCK, CONF_EFFECTS, CONF_ID, CONF_LIGHT, CONF_LIGHT_ID, CONF_NAME, CONF_OUTPUT_ID, CONF_PLATFORM, CONF_SPEED
+from .fastcon_controller import CONF_DELIVERY, CONF_ENABLED, CONF_TYPE_CODE, FastconController
 
 # New config key to toggle RGBCW capability per-entity
 CONF_SUPPORTS_CWWW = "supports_cwww"
 # Lamp type from the brMesh app: rgbcw, rgbw, rgb (color lamps), cct (cold/warm white) or dimmable.
 CONF_LIGHT_TYPE = "light_type"
+# Opt-in, needs `delivery:` on the fastcon block: the lamp is asked whether it shows a change of this light, and gets it
+# again if not. A group light always is.
+CONF_CONFIRM = "confirm"
 LIGHT_TYPES = {"rgbcw": 0, "rgbw": 0, "rgb": 0, "cct": 1, "dimmable": 2}
 
 # Opt-in: a lamp's checksummed status reply updates the entity's state in Home Assistant (nothing is sent back).
@@ -62,6 +65,18 @@ def _check_state_from_replies(config):
         )
     return config
 
+# Two linked bridges (docs/BRIDGE_LINK.md): who sends this light's commands. fastcon_route.h.
+CONF_SEND_FROM = "send_from"
+SEND_FROM_THIS = "this"
+SEND_FROM = {SEND_FROM_THIS: "THIS", "other": "OTHER"}
+
+
+def _check_send_from(config):
+    if config[CONF_SEND_FROM] != SEND_FROM_THIS and config[CONF_LIGHT_TYPE] == "dimmable":
+        raise cv.Invalid(f"{CONF_SEND_FROM} is not supported for light_type dimmable")
+    return config
+
+
 DEPENDENCIES = ["fastcon"]
 AUTO_LOAD = ["light"]
 
@@ -72,7 +87,7 @@ FastconLight = fastcon_ns.class_("FastconLight", light.LightOutput, cg.Component
 FastconGroupLight = fastcon_ns.class_("FastconGroupLight", FastconLight)
 FastconLampEffect = fastcon_ns.class_("FastconLampEffect", light.types.LightEffect)
 
-# Effects the lamp runs itself: an entry `fastcon:` in `effects:`, or all but the flashes with `lamp_effects: true`.
+# Effects the lamp runs itself: an entry `fastcon:` in `effects:`, or all of them with `lamp_effects: true`.
 CONF_LAMP_EFFECTS = "lamp_effects"
 CONF_PRESET = "preset"
 EFFECT_KEY = "fastcon"
@@ -101,8 +116,6 @@ LAMP_EFFECTS = {
     "b_jump": "Blue flash",
     "rgb_white_jump": "White flash",
 }
-# Flashing light can cause seizures: these are listed only if someone adds them under `effects:`.
-FLASH_EFFECTS = ("r_jump", "g_jump", "b_jump", "rgb_white_jump")
 
 
 DEFAULT_EFFECT_NAME = "Lamp effect"
@@ -129,7 +142,7 @@ async def lamp_effect_to_code(config, effect_id):
 
 
 def _add_lamp_effects(config):
-    """lamp_effects: true lists every lamp effect that `effects:` doesn't have yet, except the flashes."""
+    """lamp_effects: true lists every lamp effect that `effects:` doesn't have yet."""
     if not isinstance(config, dict) or not cv.boolean(config.get(CONF_LAMP_EFFECTS, False)):
         return config
     effects = list(config.get(CONF_EFFECTS) or [])
@@ -138,7 +151,7 @@ def _add_lamp_effects(config):
     effects += [
         {EFFECT_KEY: {CONF_PRESET: p, CONF_NAME: n}}
         for p, n in LAMP_EFFECTS.items()
-        if p not in listed and p not in FLASH_EFFECTS
+        if p not in listed
     ]
     return {**config, CONF_EFFECTS: effects}
 
@@ -183,7 +196,9 @@ LAMP_LIGHT_SCHEMA = cv.All(
                 f"{CONF_TYPE_CODE} is for a light with {CONF_LIGHT_IDS}; a single lamp does not need it"
             ),
             cv.Optional(CONF_STORED_GROUP): cv.invalid(f"{CONF_STORED_GROUP} is for a light with {CONF_LIGHT_IDS}"),
+            cv.Optional(CONF_CONFIRM, default=False): cv.boolean,
             cv.Optional(CONF_LAMP_EFFECTS, default=False): cv.boolean,
+            cv.Optional(CONF_SEND_FROM, default=SEND_FROM_THIS): cv.one_of(*SEND_FROM, lower=True),
             cv.Optional(CONF_STATE_FROM_REPLIES, default=False): cv.boolean,
             cv.Optional(CONF_STATE_REPLY_HOLD, default="3s"): cv.All(
                 cv.positive_time_period_milliseconds,
@@ -193,6 +208,7 @@ LAMP_LIGHT_SCHEMA = cv.All(
     ),
     _check_state_from_replies,
     _check_lamp_effects,
+    _check_send_from,
 )
 
 _ONLY_ONE_LAMP = cv.invalid(
@@ -206,6 +222,10 @@ GROUP_LIGHT_SCHEMA = BASE_SCHEMA.extend(
         cv.Optional(CONF_STORED_GROUP): cv.int_range(min=1, max=252),
         cv.Optional(CONF_STATE_FROM_REPLIES): _ONLY_ONE_LAMP,
         cv.Optional(CONF_STATE_REPLY_HOLD): _ONLY_ONE_LAMP,
+        cv.Optional(CONF_SEND_FROM): _ONLY_ONE_LAMP,
+        cv.Optional(CONF_CONFIRM): cv.invalid(
+            f"not on a light with {CONF_LIGHT_IDS}: with delivery: on the fastcon block its commands are always confirmed"
+        ),
         cv.Optional(CONF_LAMP_EFFECTS): cv.invalid(f"effects are not supported on a light with {CONF_LIGHT_IDS}"),
         cv.Optional(CONF_EFFECTS): cv.invalid(f"effects are not supported on a light with {CONF_LIGHT_IDS}"),
     }
@@ -245,8 +265,32 @@ def _check_stored_group(config):
             )
 
 
+def _check_link(config):
+    if config.get(CONF_SEND_FROM, SEND_FROM_THIS) == SEND_FROM_THIS:
+        return
+    link = fv.full_config.get().get("bridge_link")
+    links = link if isinstance(link, list) else [link] if link else []
+    if not any(one.get("role") == "primary" for one in links):
+        raise cv.Invalid(
+            f"{CONF_SEND_FROM}: {config[CONF_SEND_FROM]} needs a second bridge: bridge_link with role primary in this "
+            "configuration. See docs/BRIDGE_LINK.md",
+            path=[CONF_SEND_FROM],
+        )
+def _check_confirm(config):
+    if not config.get(CONF_CONFIRM):
+        return
+    hub = fv.full_config.get().get("fastcon") or {}
+    for conf in hub if isinstance(hub, list) else [hub]:
+        delivery = conf.get(CONF_DELIVERY)
+        if conf.get(CONF_ID) == config[CONF_CONTROLLER_ID] and delivery is not None and delivery[CONF_ENABLED]:
+            return
+    raise cv.Invalid(f"{CONF_CONFIRM} needs {CONF_DELIVERY}: on the fastcon block")
+
+
 def _final_validate(config):
+    _check_link(config)
     _check_stored_group(config)
+    _check_confirm(config)
     # A group light and every other light with one of its lamps take over each other's state, so they must have the same
     # color modes.
     for other in fv.full_config.get().get(CONF_LIGHT, []) if CONF_LIGHT_IDS in config else []:
@@ -298,6 +342,10 @@ async def to_code(config):
         if CONF_STORED_GROUP in config:
             cg.add(var.set_stored_group(config[CONF_STORED_GROUP]))
         return
+    if config[CONF_SEND_FROM] != SEND_FROM_THIS:
+        cg.add(var.set_send_from(cg.RawExpression(f"fastcon::SendFrom::{SEND_FROM[config[CONF_SEND_FROM]]}")))
+    if config[CONF_CONFIRM]:
+        cg.add(var.set_confirm(True))
     if config[CONF_STATE_FROM_REPLIES]:
         cg.add(var.set_state_from_replies(True))
         cg.add(var.set_state_reply_hold(config[CONF_STATE_REPLY_HOLD].total_milliseconds))

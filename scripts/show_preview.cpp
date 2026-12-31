@@ -28,7 +28,6 @@ int main(int argc, char **argv) {
   for (int i = 0; i < n; i++) lamps.push_back({static_cast<uint8_t>(i + 1), LampType::RGBW, 43169, 0});
   w.setup(lamps);
   for (int i = 0; i < n; i++) w.show(i, data({0xC0, 0, 0, 0, 127, 127}));  // before the show: white, half bright
-  w.look();
   const uint32_t t0 = w.now;
   std::vector<std::array<int, 3>> was(n, {-1, -1, -1});
   int phase = -1;
@@ -56,9 +55,11 @@ int main(int argc, char **argv) {
     play_to = w.now;
     for (int i = 0; i < n; i++) {
       // How long a lamp shows something clearly else than the file asks for.
-      const Light want = ShowPlayer::seen((w.player.*&Wanted::want_)(i, w.now), light_of(LIGHT_MAX, LIGHT_MAX, LIGHT_MAX, 0));
+      SimLamp want = w.lamps[i];
+      want.on = true;
+      want.hear((w.player.*&Wanted::want_)(i, w.now));
       int most = 0;
-      for (int c = 0; c < 3; c++) most = std::max(most, abs(static_cast<int>(100 * std::sqrt(want[c] / double(LIGHT_MAX)) + 0.5) - was[i][c]));
+      for (int c = 0; c < 3; c++) most = std::max(most, abs(static_cast<int>(want.eye(c)) - was[i][c]));
       if (most < 20) off_since[i] = 0;
       else if (off_since[i] == 0) off_since[i] = w.now;
       else behind = std::max(behind, w.now - off_since[i]);
@@ -71,7 +72,6 @@ int main(int argc, char **argv) {
   print();
   printf("s length_ms %u\ns commands %zu\ns busiest_second %zu\n", w.now - t0, w.air.size(), w.busiest());
   printf("s play_rate %.1f\n", play_to > play_from ? 1000.0 * play_frames / (play_to - play_from) : 0.0);
-  printf("s behind_ms %u\ns held_back %u\n", behind, w.player.held());
-  printf("s flashes_lamp %.1f\ns flashes_together %.1f\n", w.light_lamp(), w.light_together());
+  printf("s behind_ms %u\n", behind);
   return 0;
 }

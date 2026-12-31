@@ -163,10 +163,11 @@ misses every copy of the first selector in a round.
 
 `fastcon_lamp_set` is simpler: if one of its lamps needs the power command, all of them get it.
 
-**With `delivery:`** every lamp of the group is confirmed on its own and only the missing ones are sent to again. A lamp that
-never answers gets the power command at most 2 times direct and 2 times relayed for one turn-on. If one lamp of the group
-has to start relayed, the group's command goes out relayed for all. If a lamp that was thought to be on answers that it is
-off, it gets the power command too.
+**With `delivery:`** every lamp of the group is confirmed on its own and only the missing ones are sent to again. As for
+`fastcon_lamp_set`, a lamp that never answers gets only a few power commands: if it is off and misses them all, the later
+resends don't switch it on ([Delivery manager](#delivery-manager-opt-in), "Few power commands").
+If one lamp of the group has to start relayed, the group's command goes out relayed for all. If a lamp that was thought to
+be on answers that it is off, it gets the power command too.
 
 **Limits.**
 
@@ -225,6 +226,147 @@ closer. In October 2026 @teskanoo
 [showed in the Home Assistant forum](https://community.home-assistant.io/t/473486/149) that groups of only odd or
 only even lamps work too. App analysis then showed why: the field is a start ID plus a bitmap. Thanks to both.
 
+### Lamp slots
+
+**Not yet tried on real lamps or on a real ESP32.** This version was tested with the host tests. An earlier one also with ESPHome's
+host build and simulated Bluetooth, read through ESPHome's API: names, numbers and saved states over several restarts. What
+Home Assistant makes of it, as described below, is read from its source code (2026.2.3 and 2026.12.3), not tried with this
+version.
+
+With `lamp_slots:` the firmware has room for lamps that you add later. Pair a lamp, and its light appears in Home Assistant
+under the name you gave, without a change to the YAML and without a new firmware. A new firmware is only needed for more
+slots.
+
+```yaml
+packages:
+  fastcon: !include packages/fastcon.yaml
+  fastcon_lamp_slots: !include packages/fastcon_lamp_slots.yaml
+substitutions:
+  fastcon_lamp_slots: "20"      # 1 to 32 lamps
+```
+
+`lamp_slots: 0` or no `lamp_slots:` at all builds nothing of it. A full example is `examples/fastcon-lamp-slots.yaml`. Lights in the YAML keep working next to it, unchanged.
+
+**The actions** (in Home Assistant under `esphome.<bridge>_...`):
+
+| Action | What it does |
+|---|---|
+| `fastcon_slot_pair` (`light_id`, `name`, `device_id`, `seconds`, `force`) | pairs the one lamp with this `device_id` and gives it a light. `seconds` 0 = 120 |
+| `fastcon_slot_add` (`light_id`, `name`, `light_type`, `key_number`) | gives a light to a lamp that is on your key already. `light_type`: `rgbcw`, `rgbw`, `rgb`, `cct` or `dimmable`; `key_number`: 0 unless you use several keys |
+| `fastcon_slot_rename` (`light_id`, `name`) | gives it another name |
+| `fastcon_slot_set_type` (`light_id`, `light_type`) | changes its `light_type`, for lamps of a type the bridge doesn't know |
+| `fastcon_slot_list` | lists the lamps in the log and as one `esphome.fastcon_lamp_slot` event each (`light_id`, `key_number`, `light_type`, `name`, `device_id`, `light`, `used`, `slots`, all as text). `light` is `yes`, `after the restart`, or why it has none. An empty list is one event with `light_id` 0 |
+| `fastcon_slot_remove` (`light_id`) | the bridge forgets the lamp and its light goes away. **Nothing is sent to the lamp**: it keeps its light ID and key |
+
+A lamp paired with the other pairing actions gets a slot too, named "Lamp <light ID>" until you rename it.
+
+The text sensor "FastCon lamp slots" shows how many slots are in use and the result of the last action, for example `3/20;
+added light 7 "Porch"; restarting soon`, or why it was refused.
+
+**How it works.** ESPHome fixes its lights and devices when the firmware is built; since 2026.12 it allows no others at all while
+the bridge runs. So the firmware has one hidden light and one device for every slot. At start the bridge gives one of
+each to every lamp in its list, with the lamp's name and its own number, before ESPHome sends anything to Home Assistant.
+Lights without a lamp stay hidden, and never send. If ESPHome didn't take them over as planned, the
+status sensor shows an error with their number, and the log asks you to report it.
+
+**ESPHome version.** 2026.10 or newer; this version was built with 2026.12.2 only, an earlier one also with 2026.10.1 and 2026.11.3. The config check refuses older versions, and
+newer ones that changed something the slots need, and says what to do. The rest of the component works without `lamp_slots:`.
+
+**The restart.** ESPHome sends its lights to Home Assistant once per connection. So 5 s after the last
+change the bridge restarts once, and Home Assistant reads the lights again when it reconnects. Several changes in a row
+become one restart. It waits:
+
+- for the list to be saved, and for a running firmware update. An update that ESPHome doesn't report any more counts as
+  ended after 2 minutes.
+- while a light show runs. A show ends after its `max_run_time` at the latest.
+- while a lamp is being paired, at most 10 minutes after the last change.
+- then for commands that are still under way: in the bridge's queue, on the way to a linked bridge, or waiting for a lamp's
+  answer (`delivery:`). At most 60 s, so a lamp without power can't hold up the restart. A delivery that isn't finished by
+  then is given up.
+
+**After a restart** the bridge doesn't switch any lamp, and a slot light shows what it was sent last (`restore_mode:
+RESTORE_DEFAULT_OFF`, unless you set another). A running effect isn't resumed. ESPHome writes the state to flash about once a minute
+and before a planned restart, so after a power cut the last minute can be missing. A lamp just added shows "off" until its
+first command. **Lights in your YAML** follow their own `restore_mode`, and ESPHome's default is to show "off" after every
+restart, although the lamp may be on. With lamp slots the bridge restarts more often, so set it for them too:
+
+```yaml
+light:
+- platform: fastcon
+  light_id: 1
+  name: "Garden light"
+  light_type: rgbw
+  restore_mode: RESTORE_DEFAULT_OFF
+```
+
+**If a color or white light is restored as "on" but its lamp is off,** the lamp stays dark: a new color or brightness goes out without the power
+command. Switch the light off and on. A `dimmable` lamp doesn't have this problem: its brightness command also switches it on. `state_from_replies` (also for lamp slots) or `confirm` (only for lights in your YAML) can correct it, if the lamp answers.
+
+**Which light is which.** Each added lamp is a device of its own in Home Assistant, below the bridge, with one entity
+called "Light": the lamp "Porch" is shown as "Porch Light" (and "Porch light" too, not "Porch light Light"). The device has a
+random number that the lamp gets once. So:
+
+- The entity, its history and your changes to it stay the same after a restart, a new firmware, a new name, a new light ID, or
+  other lamps being added or removed.
+- A lamp that takes over a freed slot, light ID or name gets a new entity, never the old one's.
+- A lamp that is removed and added again is a new entity too. To change its light ID, pair it again under the new number
+  instead (the same `device_id` keeps its entity).
+- While no lamp is added, and your YAML has no `devices:` either, Home Assistant shows one empty device called "No added lamps". ESPHome sends
+  all its devices, used or not; the unused ones repeat one that is there anyway, which Home Assistant shows once.
+
+**A removed lamp** stops at once: its light sends nothing more, also in the seconds until the restart, and what was queued for it is
+dropped. The same goes for a lamp whose light ID another one took over. But the lamp itself still listens to its old light
+ID and key until you reset it. If you use that light ID again on the same key, both lamps react to every command. The
+bridge remembers the last 32 removed lamps and warns you in the status sensor and the log when that can happen. It also
+says so when `fastcon_slot_add` with `key_number` 0 uses another key than the base key, because it remembers one for that light ID.
+
+**A lamp whose key is missing** (you forgot the key, or the saved keys were lost): its light sends nothing, because under the base key
+the command could reach another lamp. The status sensor says which key is missing, and the light works again a few seconds after the
+key is stored. This guards the lamp's own light only: group lights and actions such as `fastcon_lamp_set` still go by light ID.
+
+**What is refused:** light IDs outside 1 to 255, a light ID that a light in the YAML or another slot has, a full list, an
+empty name, a name longer than 40 bytes, one with characters that can't be seen or that change the text direction (that includes some emoji made of several
+characters), or one that another added lamp has, and a lamp in a group
+light with another `light_type`. The bridge never chooses a light ID by itself.
+
+**Pairing onto a light ID in use** needs `force` in the plain pairing actions, and `fastcon_slot_pair` always refuses it. With
+`force`, the lamp that had the number is removed from the list, with a warning in the log, and the new one gets its own entity. One case
+can't be told apart: a lamp added with `fastcon_slot_add` has no device ID in the list yet, so a lamp that is then
+paired with `force` under its number is taken for the same one. The log says so.
+
+**Options** instead of the package, on `fastcon:`. `lamp_slots: 20` is the short form.
+
+```yaml
+fastcon:
+  lamp_slots:
+    id: fastcon_lamp_slots
+    count: 20
+    status:
+      name: "FastCon lamp slots"
+    state_from_replies: true        # rgbw lamps only, as for a light in the YAML
+    # and for all slot lights: state_reply_hold, default_transition_length (default 0s), flash_transition_length,
+    # gamma_correct (default 1.0), restore_mode, restore_state, initial_state, effects, lamp_effects
+```
+
+**The saved list** has each lamp's light ID, key number (not the key), name, type and device ID. It is in the bridge's flash twice, with a
+checksum, and is written only when it changes, one copy at a time. If a write is cut off, the other copy still has the
+list from before the change. An entry that makes no sense is left out at start. An update keeps the list; erasing
+the flash loses it.
+
+**Limits.**
+
+- Not together with `mqtt:`, because its topics can't tell the slot lights apart. The config check says so.
+- A slot light has no `id:` in the YAML, so automations on the bridge can't use it, and all slots share the
+  options above. Automations in Home Assistant work as for every light.
+- The bridge's self-test takes light IDs that you list in it. It doesn't find added lamps by itself.
+- With fewer slots than lamps in the list, the last lamps lose their light and Home Assistant deletes their entities. They
+  come back with the same identity when there are enough slots again.
+- If both copies in flash are lost, so are the entities: added again, the lamps are new to Home Assistant.
+- 16 slots use about 5 KB of RAM and 40 KB of flash (ESP32, compiled; memory taken while running is not measured).
+
+Everything else works as for a light with its own `light_id`: `state_from_replies`, group lights in the YAML that contain the lamp's
+number, `delivery:`, and the bridge link.
+
 ### Frame header
 
 The first 4 bytes of every frame are the header; the body after it is encrypted with the mesh key (except in
@@ -264,12 +406,12 @@ rule isn't known.
 - **Power cut:** flash holds the number to start with after the next power cut. Until then the counter jumps over that number
   and the 119 after it, once per round, so they are unused when the power comes back. A round is then 134 numbers. The first
   number after a power cut was not used in the 40 messages before it. That holds for three power cuts in a row, however
-  few messages the bridge sends in between, or two if it has not been quiet for 5 s since the last one.
+  few messages the bridge sends in between, or two if the last one was less than about a minute ago.
 - **First start,** also after an update from older firmware or an erased flash: a random number, because nobody knows what the lamps
   heard last.
 
 **Flash writes:** one with the first message after a power cut, before it is sent, and one more as soon as the bridge has
-sent 40 messages and then nothing for 5 s, never during a light show. After that none until the next power cut, however
+sent 40 messages and then nothing for 5 s, or after a minute if it never gets that quiet; never during a light show. After that none until the next power cut, however
 many commands or shows there are: 0 a day for a bridge that stays on. If a write fails, the bridge tries again after a
 minute at the earliest. If the write after a power cut fails and the power goes again before a retry
 succeeds, the bridge starts at the same number again.
@@ -447,6 +589,9 @@ the group of each lamp and the names of the groups; the Share QR code has no gro
 The script was tried on two real BRMesh exports so far, one of them with groups (2 groups, 18 of 20 lamps); the add-on's page
 only with made-up files.
 
+Both import scripts write `# state_from_replies: true` at each RGBW and RGBCW lamp. Take the `#` away if Home Assistant should
+follow what the lamp says ([state_from_replies](#state_from_replies-opt-in)).
+
 ### Importing from the ESP BLE Bridge add-on
 
 `scripts/addon_import.py` reads the saved data of [Zoft123's add-on](https://github.com/Zoft123/ha-esp-ble-bridge)
@@ -472,6 +617,7 @@ Not flashed yet, so keeping the entities and updating over Wi-Fi are untested.
    That is a search. No lamp has this ID, so none is paired; the lamps that answer are in the bridge log
    ("Found lamp <device id>, type <type> -> ignored") and in the pairing status sensor as `0,<device id>,<type>,seen`
    (a search listed six RGBW lamps and paired none; the sensor's list itself is only host-tested). At most about seven fit in the sensor, the latest answer first.
+   A made-up device ID that belongs to no lamp, 12 hex digits, can be used for the search as well: that worked for a contributor.
    **A lamp may answer only for a short time after it is switched on.** So start the search first, then switch the lamp on.
 3. Turn the lamp off at the wall and call `fastcon_pair_device(light_id, seconds, device_id, force)`, then switch the lamp on
    while the bridge is still pairing. Don't flick the switch several times: that resets some lamps. Only that lamp is offered the light ID and
@@ -539,6 +685,89 @@ listens (pairing, `listen`, a query with `query_listen` > 0, `fastcon_verify_key
 so compare the values before and after a query. No byte of such a frame, nothing
 derived from it and no key material is logged or published. Other new-protocol frame types that fail to decode are
 not counted: they have no checksum-and-shape test that says "a reply on another key" rather than "not for us".
+
+## Pairing modes
+
+**Not tried on a real lamp or a real ESP32 yet, only with simulated lamps in the host tests.**
+
+What the bridge does with a lamp that offers itself for pairing:
+
+| Mode | What happens |
+|---|---|
+| never (the default) | nothing: the bridge doesn't look for new lamps. You pair them yourself, as above |
+| ask first | the bridge reports each lamp once. You accept it or ignore it |
+| automatic for a set time | new lamps are paired by themselves, for example for 10 minutes while you add lamps. Then the mode from before applies again |
+| automatic, until you change it | **experimental.** A neighbor's new lamp could be paired too. Better use the set time |
+
+```yaml
+packages:
+  fastcon: !include packages/fastcon.yaml
+  fastcon_pairing_mode: !include packages/fastcon_pairing_mode.yaml
+fastcon:
+  pairing_mode:
+    mode: ask            # never, ask or auto
+    limit: 10            # automatic: at most this many lamps each time you turn it on, then it asks
+    min_signal: -80dB    # automatic: weaker lamps are asked about
+    first_number: 1      # the lamp numbers (light IDs) the bridge may give by itself
+    last_number: 255
+```
+
+Without the package, or without `pairing_mode:`, nothing of it is in the firmware. A full example is
+`examples/fastcon-pairing-mode.yaml`. With the [lamp slots](#lamp-slots) a paired lamp gets its light by itself; without
+them, add it to the YAML and flash the bridge.
+
+**If you paired lamps with the phone app,** the bridge doesn't know their numbers unless they are in its YAML or were paired by
+it. Set `first_number` above them, or two lamps get the same number.
+
+**Which lamps count.** Only a lamp that answers the bridge's question "who wants to be paired?". A lamp that is merely heard, or
+answers something else, is never touched. A lamp that belongs to a network should not answer that question; the bridge never
+uses `force` and never resets a lamp. A lamp that this bridge has paired before is not paired again without your answer.
+
+**Changing the mode.** The select "FastCon pairing mode" (its set time is 10 minutes), or the action
+`fastcon_pairing_mode` (`mode`: `never`, `ask` or `auto`; `minutes`: 0 = until you change it, with `auto` up to 1440). The mode
+is kept over a restart, until you change `mode:` in the YAML. A set time ends with a restart and the mode from before applies.
+There is one exception: when the bridge restarts itself to give a new lamp its slot, the rest of the time still counts.
+
+**Answering.** The event `esphome.fastcon_pairing_offer` comes once per lamp and change, all fields as text: `event` (`offered`,
+`accepted`, `paired`, `unsure`, `failed`, `ignored`, `gone`), `lamp` (its device ID), `light_id` (the suggested number), `type`,
+`light_type`, `signal`, `reason` and `name`.
+
+| Action | What it does |
+|---|---|
+| `fastcon_offer_accept` (`lamp`, `light_id`, `name`) | pairs it. `light_id` 0 = the next free number. Then **switch the lamp off and on**: it answers only for a short time after it was switched on. The bridge tries for 3 minutes |
+| `fastcon_offer_ignore` (`lamp`) | doesn't report it again, also after a restart |
+| `fastcon_offer_forget_ignored` | forgets which lamps you ignored |
+
+A number in use is refused: by a light in the YAML, a lamp slot, or a lamp this bridge has paired.
+
+**When automatic asks instead,** the `reason` says why:
+
+| `reason` | Meaning |
+|---|---|
+| `weak` | weaker than `min_signal`, maybe a neighbor's |
+| `many` | 5 or more lamps offered themselves within a minute, for example after a power cut |
+| `limit`, `full` | `limit` is reached, or no number is free |
+| `known` | the bridge has paired this lamp before. The suggested number is its old one |
+| `unknown_type` | the bridge doesn't know this kind of lamp |
+| `no_answer` | it was offered its number, but the bridge didn't hear from it afterwards. It may be paired or not; the number stays reserved for it |
+| `stopped`, `refused` | it stopped answering, or the pairing could not start |
+| `needs_light`, `no_slot`, `name` | paired, but it has no light yet, or its light could not get the name |
+
+The sensor "FastCon pairing offers" has the same as one line, `<mode>|<light id>,<device id>,<type>,<signal>,<state>,<reason>;...`,
+for the add-on. Home Assistant keeps the history of this sensor and records the events, a neighbor's device ID included. To leave them
+out, exclude the entity `sensor.*fastcon_pairing_offers` and the event types `esphome.fastcon_pairing_offer` and
+`esphome.fastcon_lamp_slot` in the `recorder:` settings ([example](../../addon/DOCS.md#pair-a-lamp)).
+
+**Limits**
+- The bridge asks for 2 seconds every 15 seconds (every 6 during a set time), and not at all in mode never. A lamp seems to answer for
+  20 to 30 seconds after it was switched on, so it can be missed: switch it off and on again. During those 2 seconds other
+  listening waits, and the bridge doesn't ask during a light show.
+- It handles one lamp at a time and remembers up to 12 offers for 30 minutes.
+- When it hears another controller pairing, such as the phone app, it waits a good minute. With two bridges near each other, turn this on
+  for one only: they don't agree on numbers.
+- Without lamp slots it remembers up to 48 lamps it has paired or you have ignored.
+- On an ESP32-C2 or C61, automatic pairing together with lamp slots is not supported: each new lamp restarts the bridge, and on these chips
+  every restart counts as a power cut for the command counter.
 
 ## Status queries
 
@@ -768,10 +997,48 @@ Rules:
 - **Replies are heard only while the bridge scans** for replies (pairing, `listen`, `fastcon_verify_key`, or
   `fastcon_query_state` / `fastcon_query_state_delay` with `query_listen` set). The
   light scan of `pairing_watch` does not decode them: it counts discovery and pairing frames and decodes lamp
-  heartbeats only. The option does
-  not ask the lamps by itself; [`readback:`](#readback-opt-in) does. To refresh one lamp, run
+  heartbeats only. The option
+  itself asks only [after a start](#after-a-start-ask_after_start); [`readback:`](#readback-opt-in) asks all the time. To refresh one lamp, run
   `fastcon_verify_key` for it (with the key it is on) and a listen time of a few seconds, or set `query_listen`
   and run `fastcon_query_state` with kind 0.
+
+### After a start (`ask_after_start`)
+
+The bridge restarts, the lamps don't. Until a lamp has answered or got a command, its light shows only what ESPHome
+restored, usually "off". So the bridge asks the lamps after it has started. Tried on one lamp
+with one bridge: its color was back 12 to 14 seconds after each start.
+
+```yaml
+fastcon:
+  ask_after_start: true    # default: see below
+  not_heard:               # optional: a text sensor
+    name: Lamps not heard yet
+```
+
+- **Which lamps:** those of lights with `state_from_replies: true`. A light without it can't show an answer.
+- **Default:** on if there is such a light, because without it those lights stay wrong until the next command. Off if
+  the bridge is also a Bluetooth proxy (`esp32_ble_tracker:`), because listening for answers disturbs its scan. `true` or
+  `false` decides it yourself. Without a light with `state_from_replies` nothing changes.
+- **When:** first after 10 seconds. A lamp that didn't answer is asked again after 20 seconds, then 1, 3, 5 and 10 minutes.
+  After the sixth question, about 20 minutes after the start, the bridge gives up on it. Lamps often miss a
+  question, so one round isn't enough. A lamp that has answered is not asked again.
+- **What it costs:** one question covers up to 8 lamps and listens for up to 6 seconds. Only status queries are sent,
+  nothing that changes a lamp.
+- **Commands, pairing and light shows go first.** A command goes out at once, also while the bridge listens. A lamp that
+  got one isn't asked here any more, and an older answer doesn't replace the command: answers are ignored for
+  `state_reply_hold` after it, here for at least 3 seconds. After an effect or scene for a group, the lamps are still asked,
+  because the bridge doesn't know which lamps are in it.
+- **Two linked bridges:** if the secondary does the [readback](#readback-opt-in), it also asks these questions, and the
+  primary doesn't. Without a link each bridge asks for its own lights.
+- **With `readback:`** these questions come first; readback goes on as usual.
+- **Message numbers:** every question has a new number. So a lamp that ignored the first one because it had heard that
+  number before ([message numbers](#message-numbers)) can take a later one.
+
+**Home Assistant has no "unknown" for a light of an ESPHome device.** So a light can still show "off" for a lamp that is on until the
+lamp answers. `not_heard` lists the light IDs of the lamps that the bridge has neither heard nor commanded since the
+start, for example `5, 7`, or `none`. The lamp report has the same as [`known`](#esphomefastcon_lamp_report), and the add-on shows
+"Not heard yet". When an answer arrives, the light changes in Home Assistant, and an automation that waits for "turned
+on" runs then.
 
 ### Echo watch (relay detection)
 
@@ -929,16 +1196,18 @@ the key was forgotten or replaced since. The log and the event show only 16-bit 
 ## Delivery manager (opt-in)
 
 A lamp sometimes misses a command (bench: a lamp missed 2 of 18 one-shot colour changes) and the bridge cannot tell.
-With a `delivery:` block, every `fastcon_lamp_set` (also from the screen) becomes one **tracked delivery per
-light**: the bridge asks the lamp for its state after the command and sends the command again until a reply shows
-it. Without the block nothing changes: no code of the manager runs and every frame on air is byte for byte what it
+With a `delivery:` block, every `fastcon_lamp_set` (also from the screen) and every command of a [group
+light](#group-lights) becomes one **tracked delivery per light**: the bridge asks the lamp for its state after the
+command and sends the command again until a reply shows it. The light of a single lamp gets the same with `confirm: true`
+([below](#confirmed-commands-for-the-light-of-one-lamp)). Without the block nothing changes: no code of the manager runs and every frame on air is byte for byte what it
 was before.
 
 On hardware (one bench lamp, 2026-12-21): red, green, blue and off were each confirmed by the lamp's reply
 (the first after 3 sends, the rest after 1, about 150 ms); an on quickly followed by off replaced the pending on and
 was confirmed; with the lamp unpowered the bridge resent at 1, 2, 4, 8, 16 and 32 s, asked other lamps to relay from
 the fourth send, then slowed to once a minute, and the command was confirmed on the eighth send once the lamp was
-powered again (93 s). Outdoors I have heard lamps repeat commands too; how much range that
+powered again (93 s). Taking turns, the limit on power commands, the pause for pairing and `confirm:` are newer: they ran in
+host tests only, not on lamps. Outdoors I have heard lamps repeat commands too; how much range that
 adds is not measured.
 
 ```yaml
@@ -952,7 +1221,8 @@ fastcon:
 |---|---|---|---|
 | `enabled` | true / false | true (when the block is present) | |
 | `fast_interval` | 0.5 to 10 s | 1s | first resend; the fast phase doubles it (1, 2, 4, ... s) |
-| `fast_phase` | 1 s to 10 min | 32s | the last doubled resend is at most this long after the fast phase starts |
+| `fast_max_gap` | 0.5 s to 10 min | 10min | the doubling stops at this gap: from then on one resend every `fast_max_gap`. With the default it only doubles |
+| `fast_phase` | 1 s to 10 min | 32s | the last resend of the fast phase is at most this long after it starts |
 | `slow_interval` | 1 s to 10 min | 60s | resend interval after the fast phase, and for lights in slow mode |
 | `give_up` | 1 s to 60 min | 3min | the delivery fails if not confirmed by then (trade-off below) |
 | `direct_window` | 0 to 10 min | 3s | sends go direct (forward = 0) this long, then relayed |
@@ -1013,17 +1283,36 @@ fastcon:
    - **Not applied yet** when it shows the state from before (or one of our replaced commands), or when the state
      before is unknown (no reply heard yet): logged as `DELIVERY mismatch`, and the next resend comes at once, but
      never sooner than `fast_interval` after the previous one, and **at most 2 times per delivery**; after that
-     mismatches change nothing and the normal schedule holds.
+     mismatches change nothing and the normal schedule holds. Such a resend is sent even when the light is due to give
+     up its fast slot (step 4); it gives the slot up at the next one.
 4. **Resends** (the state frame; the power command too only if the `lamp_set` sent one for that light, a delivery
    it replaced still owed one, or the lamp answered that it is off while it should be on, and never once a reply showed
    the lamp on: a repeated power command can make a lamp that is on flicker. An "off" answer first heard within 3 s of a
-   power command is not trusted for this, it can be from before it; replies carry no time) **back off**: at 1, 2,
-   4, 8, 16, 32 s (`fast_interval` doubled up to `fast_phase`), then every `slow_interval`, then `DELIVERY failed`
-   at `give_up`. At most **4 lights** are in that fast phase at once; others wait in **slow mode** (one resend per
-   `slow_interval`) and take a fast slot, oldest first, when one frees up (their backoff starts then). A light whose
-   last **6 queries** went unanswered goes to slow mode at once (`DELIVERY slow light=N after 6 unanswered
-   queries`), freeing its slot. With the defaults and a lamp that never answers: sends at 0, 1, 2, 4, 8, 16 s, slow
-   mode at 32 s, sends at 92 and 152 s, failed at 180 s (8 sends). Sends within `direct_window` (default: the first
+   power command is not trusted for this, it can be from before it; replies carry no time) come **often at first, then
+   rarely**: `fast_interval` doubled until the gap is `fast_max_gap`, up to `fast_phase`, then every `slow_interval`, then
+   `DELIVERY failed` at `give_up`. With the defaults: at 1, 2, 4, 8, 16, 32, 92 and 152 s, failed at 180 s. At most **4 lights** are in that fast phase at once; others wait in **slow mode** (one resend per
+   `slow_interval`) until one of the 4 slots is free. While a light waits, one with a slot gives it up after **6
+   sends** and waits itself (`DELIVERY wait light=N after 6 sends`), so a few silent lamps don't hold up the others.
+   The light that has used the least of its fast phase goes next, then the oldest; one that had a slot before goes
+   on where it stopped. So every light gets its whole fast phase, later when many are silent.
+
+   **More tries.** For lamps that miss a lot, set `fast_max_gap: 4s`, `fast_phase: 60s` and `give_up: 5min`: 18 sends in the
+   first minute (1, 2, 4, 8 s, then every 4 s), then at 120, 180 and 240 s, failed at 300 s: 21 sends instead of 9. The price
+   is radio time (below) and a longer window in which a lamp that gets its power back carries out the old command. 13 silent
+   lamps need about 200 s for their fast phases then, and with more than about 20 `give_up` cuts them short.
+
+   **Few power commands.** A lamp that never answers gets the power command at most **2 times direct and 2 times
+   relayed** for one turn-on, in this bridge's `fastcon_lamp_set`, a group light and a `bridge_link_lamp_set` alike.
+   It may well be on and only out of earshot: another power command can make it flicker, or switch it on again after someone
+   switched it off. (An answer that it is off starts the count again.) The last one is on air about 10 s after
+   the command; with many silent lamps, which take turns, later (host measurement with the "more tries" settings: up to 19 s with 6, 51 s with 13 and 114 s with
+   32). All later resends carry the state only, and brightness and color alone don't switch a lamp on. So **a lamp that is off
+   and misses those few power commands gets no further chance to turn on** from the many later resends; they help a lamp
+   that is already on. An **off** is different: the state itself says off, so every resend can switch the lamp off,
+   up to `give_up`. If the bridge can't hear a lamp and someone switches it on by hand after an off command, a later resend
+   can switch it off again. A shorter `give_up`, `no_readback` for that lamp or `fastcon_delivery_cancel` limits that.
+
+   Resends go to each lamp on its own, also after a command to several lamps. Sends within `direct_window` (default: the first
    3) are direct; later ones are **relayed** (forward = 1), their queries too. A light confirmed only after
    that escalation is remembered (RAM, 32 lights, least recently used dropped) and starts relayed for
    `relay_memory`; then direct is tried again. A light confirmed while still direct is marked as not needing relay.
@@ -1034,23 +1323,79 @@ fastcon:
    whole-mesh command) ends it (`superseded`), so the manager never fights another command. Status queries are not
    commands. `fastcon_lamp_set_direct` (a measurement) is never tracked.
 6. **Never reads back:** lights listed in `no_readback` get `no_readback_repeats` sends with forward = 1, one every
-   `fast_interval` (no backoff, no fast slot: the series is short and bounded), no queries and no listen, and end as `unconfirmed` ("sent, unconfirmed"; a matching reply heard
+   `fast_interval` (no doubling, no fast slot: the series is short and bounded; the power command goes with the first 2
+   only), no queries and no listen, and end as `unconfirmed` ("sent, unconfirmed"; a matching reply heard
    anyway still confirms). The bridge does not learn this by itself yet: after 3 deliveries of a light in a row
    failed without a single reply, it logs one `DELIVERY hint` (WARN) suggesting the list; any reply resets that count.
+   A delivery that a pairing session held up (step 9) doesn't count.
 7. **give_up trade-off:** a lamp without mains power (a wall switch off) misses every send and every query; when it
-   comes back and answers within `give_up`, the bridge still applies the old command. A short `give_up` (3 min)
-   keeps that stale-command window small; a longer one gives lamps in a weak spot more chances but can surprise
-   someone who switched the lamp back on minutes later. An answer showing someone else's state always ends the
-   delivery (`overridden`), whatever `give_up` is.
+   comes back within `give_up`, the bridge still applies the old command. **With the default that is up to 3 minutes
+   after the command:** switch a lamp to red while its wall switch is off, switch the wall on 2 minutes later, and it
+   can turn red then. A shorter `give_up` keeps that window small; a longer one gives lamps in a weak spot more
+   chances. A newer command from this bridge always replaces the old one. An answer showing someone else's state
+   always ends the delivery (`overridden`), whatever `give_up` is.
 8. **Callbacks:** `on_delivery` fires only after the delivery table has been changed and the call's lamp state was
    published, in the order the deliveries ended, so an automation may call `fastcon_lamp_set` from it (one pending
    delivery per light still holds, and the state Home Assistant shows is the callback's newer one).
-9. **MELK scan (melk_scan):** while it holds the scanner, delivery queries wait (no reply could be heard, so they do
-   not count as unanswered); resends go on. The other way round, `melk_scan` is refused while FastCon listens, and
+9. **Pairing goes first:** resends wait while a pairing session runs (`DELIVERY paused`), because they would take air time
+   from the pairing requests. Afterwards every light goes on where it stopped, with the time to its next send that it had
+   left (`DELIVERY goes on`): nothing is sent all at once, and no send is skipped or counted. `direct_window` waits too.
+   **`give_up` does not:** it still counts from the command, so a session of 60 s leaves a silent lamp with fewer resends, and one
+   as long as `give_up` with none. A new command is still sent at once, once, and the short series of `no_readback`
+   lights goes on. Listening alone (status queries) is no pairing session.
+10. **MELK scan (melk_scan):** while it holds the scanner, delivery queries wait (no reply could be heard, so they
+   are not wasted); resends go on. The other way round, `melk_scan` is refused while FastCon listens, and
    with deliveries pending those listens can run back to back: retry the scan once the deliveries have ended (or
    `fastcon_delivery_cancel` them).
-10. **Bounds:** at most 32 pending deliveries (one per light); a 33rd light cancels the oldest (`queue_full`), which has
+11. **Bounds:** at most 32 pending deliveries (one per light); a 33rd light cancels the oldest (`queue_full`), which has
    had the most sends. 16 finished deliveries are kept for `fastcon_delivery_status`. All of it is RAM only.
+
+**Listening leaves gaps.** Every question keeps the bridge listening for `listen`. With silent lamps those could join up for
+minutes, and a new lamp that is waiting to be paired would not get the radio. After 12 s without a gap the bridge asks nothing
+more until the listening has run out and 4 s have passed. Resends go on meanwhile.
+
+### Confirmed commands for the light of one lamp
+
+```yaml
+light:
+  - platform: fastcon
+    light_id: 7
+    name: "Garden light"
+    confirm: true      # needs `delivery:` on the fastcon block
+```
+
+Off by default. Tested with simulated lamps, and on one real lamp that the bridge heard badly: 7 of 12 color changes were
+confirmed within 7 seconds.
+
+- The command itself goes out exactly as without the option, at once and relayed. Resends are relayed too, from the first one.
+- **Only the last of a quick series is confirmed.** The bridge asks when the light has not changed for half a second. Dragging
+  a color wheel or a transition causes no questions and no events on the way.
+- **An effect is not confirmed,** neither one the lamp runs (`lamp_effects`) nor one of ESPHome: the lamp's color of the moment
+  can't be compared. Starting one ends a pending confirmation.
+- **The newest command wins,** also one from an action, a group light or the other bridge.
+- **If someone else changes the lamp** (app, remote), the bridge stops resending as soon as it hears that, and with
+  `state_from_replies` the light shows the new state. If the lamp hadn't reported its state for 10 s before the command, the
+  first different answer is taken for the old state, so a change made within that moment can be undone once.
+- **A new command doesn't wait for an answer.** The pause after a question ends when the light of a lamp has something to send,
+  unless `listen_priority` is set.
+- A command that `bridge_link` hands to the other bridge is not confirmed here.
+
+**See in Home Assistant when a lamp didn't confirm.** `packages/fastcon.yaml` already sends the event
+`esphome.fastcon_delivery`. `state` is `failed` when no matching answer came before `give_up`:
+
+```yaml
+automation:
+  - alias: "Garden light did not confirm"
+    triggers:
+      - trigger: event
+        event_type: esphome.fastcon_delivery
+        event_data:
+          event: failed
+    actions:
+      - action: persistent_notification.create
+        data:
+          message: "Lamp {{ trigger.event.data.light_id }} did not confirm the last command."
+```
 
 **What it sends.** Only the user's own `lamp_set` frames (the same single-lamp state and power frames, or the
 temporary group the call itself used) and kind-0 status queries. Never set-group, set-main, reset, OTA, config or
@@ -1059,13 +1404,38 @@ windows and round-robin fairness apply as to any frame.
 
 **Radio time.** One attempt is at most the light's two control frames plus one query, each `repeats` times
 (default 3 × (`adv_duration` 40 + `adv_gap` 5) ms), and each query copy holds the queue for a 500 ms reply window
-while listening. Resends that come due while the previous copies are still queued replace them (latest wins). The
-backoff, the 4-light fast cap and slow mode after 6 unanswered queries bound it. Host measurement (4 lamps turned on
-from off, `repeats: 3`, no replies, first 30 s): 139 adverts (26 query copies) against 273 (35) with the earlier
-fixed 1 s schedule; a light entity command issued meanwhile waited at most 347 ms to go on air (earlier 405 ms, at
-most one reply window). The scan runs `listen` seconds after each delivery query (a running listen is only
-extended): during a light's fast phase that is about 40 s in total, afterwards `listen` seconds per minute. A listen is the pairing scan (25 ms every 50 ms, 100% between frames with
-`radio_priority`), which competes with `pairing_watch` and a Bluetooth proxy as described above.
+while listening. Resends that come due while the previous copies are still queued replace them (latest wins). What bounds
+it: at most 4 lights in the fast phase, gaps that grow to `fast_max_gap`, and one delivery query at a time
+per key and flag, which asks about several lamps at once. Host measurement with the "more tries" settings (`repeats: 3`, lamps
+that need the power command and never answer, frames of 40 ms):
+
+| Silent lamps | Sends per lamp | On air, 1st minute | On air, 5 min | Fast phases end | Listening |
+|---|---|---|---|---|---|
+| 1 | 21 | 12% | 3% | 1 min | 76 s |
+| 6 | 21 | 22% | 9% | 1.6 min | 149 s |
+| 13 | 19 to 21 | 25% | 17% | 3.3 min | 255 s |
+| 32 | 10 to 16 | 32% | 26% | not all within `give_up` | 296 s |
+| 13, the default timing | 8 to 9 | 16% | 7% | 2.1 min | 90 s |
+
+A new command for another lamp takes turns with those resends. Measured the same way, during the 5 minutes, with a
+`fastcon_lamp_set` to one lamp that answers; seconds from the command until a copy of its state frame was on air:
+
+| Silent lamps | First copy: average / longest | Third copy, lamp already on | Third copy, lamp to be turned on |
+|---|---|---|---|
+| 1 | 0.1 / 0.5 | 1.4 / 3.0 | 2.1 / 4.6 |
+| 6 | 0.1 / 0.8 | 2.0 / 5.5 | 3.2 / 8.6 |
+| 13 | 0.2 / 1.3 | 2.9 / 7.1 | 4.9 / 9.2 |
+| 32 | 0.3 / 1.7 | 3.8 / 10.9 | 7.5 / 13.5 |
+| 13, the default timing | 0.1 / 1.3 | 1.7 / 6.4 | 2.6 / 8.3 |
+
+So a lamp that catches the first copy follows at once; one that needs the repeats can take several seconds longer while others
+are silent. With [`listen_priority`](#radio-and-listen-priority-opt-in) a command can be held a
+little longer.
+
+The scan runs `listen` seconds after each delivery query (a running listen is only extended), with the gaps
+described below. The listening times in the table were measured before those gaps were added; now they are shorter. For a lamp that is known to be like that, `no_readback` avoids it, but then
+the command goes out only 3 times (`no_readback_repeats`).
+A listen is the pairing scan (25 ms every 50 ms, 100% between frames with `radio_priority`), which competes with `pairing_watch` and a Bluetooth proxy as described above.
 
 **Visibility.** Log lines (INFO), never with frame bytes, header byte 2 or key material:
 
@@ -1074,8 +1444,10 @@ DELIVERY queued light=7 state=pending attempts=1 direct=1 relay=0 forward=0 elap
 DELIVERY attempt light=7 n=4 forward=1 elapsed_ms=3000
 DELIVERY mismatch light=7 n=4 elapsed_ms=3420 (not applied yet: resending)
 DELIVERY confirmed light=7 state=confirmed attempts=5 direct=3 relay=2 forward=1 elapsed_ms=4310 replies=2 mismatches=1
-DELIVERY slow light=9 after 6 unanswered queries
-DELIVERY failed light=9 state=failed attempts=8 direct=3 relay=5 forward=1 elapsed_ms=180000 replies=0 mismatches=0 reason=no_reply
+DELIVERY wait light=9 after 6 sends: others go first
+DELIVERY paused: resends wait for the pairing to end, 2 pending
+DELIVERY goes on, 2 pending
+DELIVERY failed light=9 state=failed attempts=21 direct=3 relay=18 forward=1 elapsed_ms=300000 replies=0 mismatches=0 reason=no_reply
 DELIVERY overridden light=10 state=overridden attempts=2 ... replies=1 mismatches=1 reason=changed_elsewhere
 DELIVERY cancelled light=8 state=cancelled ... reason=replaced|superseded|action|queue_full
 DELIVERY unconfirmed light=12 state=unconfirmed attempts=3 ... reason=no_readback no_readback=1
@@ -1123,6 +1495,7 @@ which says which bridge it was. All fields are text; empty means not known.
 | `heard_by` | `this` bridge, or the `other` one over the bridge link |
 | `questions`, `answers` | since the restart. A question and its repeats count once, and only if the bridge listened |
 | `age_s` | seconds since the answer the fields above show |
+| `known` | `false`: the bridge has neither heard nor commanded this lamp since its start, so its light shows an older state. Empty if the bridge doesn't [ask after a start](#after-a-start-ask_after_start), or the lamp isn't one of those it asks |
 | `key` | the number of the [mesh key](#mesh-key-and-key-ring) that answer came under. Empty if the `other` bridge heard it, or the key was forgotten or replaced since |
 
 | `verdict` | Meaning |
@@ -1189,21 +1562,25 @@ event_type: esphome.fastcon_light_entity
 data:
   device_id: 0123456789abcdef0123456789abcdef  # added by Home Assistant: its ID of the bridge
   name: Kitchen
+  sub_device: "0"
   object_id: kitchen
   group: "true"
   light_ids: "7,11,12"
+  sub_device: "0"
 ```
 
 | Field | Meaning |
 |---|---|
 | `name` | the light's name in the bridge's YAML; renaming it in Home Assistant doesn't change this |
 | `object_id` | ESPHome's ID of the light, made from the name |
+| `sub_device` | `"0"`: the light belongs to the bridge itself. Else ESPHome's number of the sub-device (`devices:`) it is on, as for a lamp in a [lamp slot](#lamp-slots), whose light is always named `Light`. New after 0.1.0 |
 | `group` | `"true"`: one light for several lamps (`light_ids:`). `"false"`: one lamp (`light_id:`) |
 | `light_ids` | always text: one number, or several with commas and no spaces, lowest first |
 
 - **To find the entity:** among the light entities of the device `device_id`, look at the unique ID. Current Home Assistant
-  versions write `MAC/0/light/` and the `name`, older ones `MAC-light-` and the `object_id`. The entity ID can't be used for that,
-  as people change it.
+  versions write `MAC/`, the `sub_device`, `/light/` and the `name`, older ones `MAC-light-` and the `object_id`. The entity ID can't be
+  used for that, as people change it. A light with `name: None` has nothing after `/light/`; its `name` here is that of its device.
+  A light on a sub-device belongs to that sub-device in Home Assistant, but `device_id` here is always the bridge.
 - **When:** 5 seconds after Home Assistant (or another program using ESPHome's API) connects, 20 events a second, then
   all lamp reports. Also on the action below.
 - Lights marked `internal` are left out, and so are lamps without a light entity and MELK lights.
@@ -1282,10 +1659,6 @@ queries of actions too. Its lamps are `unknown` meanwhile, and afterwards what t
 
 ## Lamp effects in the light
 
-**Flashing light can cause seizures in people with photosensitive epilepsy.** The effects run in the lamp, so the bridge
-can't limit how fast they change, and a higher `speed` may make a jump flash too. If anyone who can see the lamps is sensitive
-to it, don't use the flashes and jumps.
-
 Lamps have effects that they run by themselves; the bridge only sends the start command. With `lamp_effects: true` they are in
 the light's effect list in Home Assistant:
 
@@ -1294,11 +1667,11 @@ light:
 - platform: fastcon
   light_id: 1
   name: "Garden light"
-  lamp_effects: true        # 17 effects: all but the four flashes
+  lamp_effects: true        # all 21 effects
 ```
 
 To choose only some, or to set a name or speed, list them instead. Both together also work: `lamp_effects` then adds the
-presets that aren't listed. The flashes (`r_jump`, `g_jump`, `b_jump`, `rgb_white_jump`) are only there if you list them.
+presets that aren't listed.
 
 ```yaml
   effects:

@@ -46,9 +46,21 @@ class Readback {
         if (l.waiting && now - l.asked_at < this->wait_ms_ && l.misses > 0)
           l.misses--;
         l.due = true;
-        l.asked = l.waiting = false;
+        l.asked = l.waiting = l.heard = false;
         l.tries = 0;
         l.at = now + this->settle_ms_;
+      }
+  }
+  // The bridge sent this light's last command again. That is no new command: the times keep running, also those of the
+  // routine questions, and an answer to a question that is out still counts. But a lamp that has already answered may
+  // change now, so it is asked once more, a while later: resends can come every few seconds.
+  void resent(uint8_t id, uint32_t now) {
+    for (auto &l : this->lights_)
+      if (l.id == id && l.heard && !l.due) {
+        l.heard = false;
+        l.due = true;
+        l.tries = 0;
+        l.at = now + RETRY_MS;
       }
   }
   // Ask about every light as soon as possible (a sync button). A light with a command still settling keeps its time.
@@ -57,6 +69,15 @@ class Readback {
       if (!l.due || l.asked) {  // asked: it only waits for its retry
         l.due = true;
         l.tries = TRIES - 1;  // once
+        l.at = now;
+      }
+  }
+  // Ask about this light once, as soon as possible, unless that is planned anyway.
+  void ask(uint8_t id, uint32_t now) {
+    for (auto &l : this->lights_)
+      if (l.id == id && !l.due) {
+        l.due = true;
+        l.tries = TRIES - 1;
         l.at = now;
       }
   }
@@ -70,15 +91,19 @@ class Readback {
       if (l.id == id) {
         l.misses = 0;
         l.waiting = l.resting = false;
-        if (l.asked)
+        if (l.asked) {
           l.due = false;
+          l.heard = true;
+        }
       }
   }
   // Its state is known from elsewhere, and from after the last command: no need to ask.
   void done(uint8_t id) {
     this->answered(id);
-    if (Light *l = const_cast<Light *>(this->find_(id)))
+    if (Light *l = const_cast<Light *>(this->find_(id))) {
       l->due = false;
+      l->heard = true;
+    }
   }
   // It will be asked, or asked again.
   bool due(uint8_t id) const {
@@ -188,6 +213,7 @@ class Readback {
   struct Light {
     uint8_t id{0}, tries{0}, misses{0};
     bool due{false}, asked{false}, waiting{false}, resting{false};
+    bool heard{false};  // answered since the last command, or its last resend
     uint32_t at{0}, asked_at{0}, rest_until{0};
   };
   uint32_t rest_ms_(uint8_t doublings) const {

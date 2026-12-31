@@ -775,9 +775,10 @@ static void test_lamp_set() {
   CHECK(p.na.lamps.size() == 1 && p.na.lamps[0].light == 7 && p.na.lamps[0].brightness == 200 && p.na.lamps[0].id == id);
   CHECK(p.ha.results == std::vector<std::string>{"7:accepted"});
   p.run(500);
-  CHECK(p.ha.results.size() == 1);
+  CHECK(p.ha.results.size() == 1 && p.primary.commands_open());
   p.na.aired = true;
   p.run(100);
+  CHECK(!p.primary.commands_open());
   CHECK((p.ha.results == std::vector<std::string>{"7:accepted", "7:sent"}));
   p.run(20000);
   CHECK(p.ha.results.size() == 2 && p.na.lamps.size() == 1);

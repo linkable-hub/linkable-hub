@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
+#include "esphome/core/device.h"
 #include "light_color_values.h"
 #include "esphome/core/entity_base.h"
 namespace esphome { namespace light {
@@ -49,6 +51,21 @@ class LightCall {
 };
 class LightState : public EntityBase {
  public:
+  virtual ~LightState() = default;
+  // What ESPHome does at start: a state restored from flash, with an effect or as a transition from "off" if it had to.
+  virtual void setup() {
+    if (restored.has_value()) {
+      remote_values.target = *restored;
+      effect = restored_effect;
+      transforming = restored_transition;
+      if (!transforming) current_values = *restored;
+    }
+  }
+  virtual void dump_config() {}
+  std::optional<LightColorValues> restored;  // tests: what setup() finds
+  uint32_t restored_effect{0};
+  bool restored_transition{false};
+  bool is_transitioning() const { return transforming; }
   LightColorValues current_values;
   RemoteValues remote_values;
   LightState() { remote_values.current = &current_values; }
@@ -68,6 +85,23 @@ class LightState : public EntityBase {
   std::function<void()> values_changed;  // tests: the output's update_state(), which ESPHome calls on every change
   bool reject_calls{false};  // test hook: perform() changes nothing (as a call ESPHome rejects)
   std::optional<uint32_t> last_transition;
+  bool save_enabled{true};
+  void set_save_enabled(bool v) { save_enabled = v; }
+  // What ESPHome's EntityBase holds, from the generated code.
+  uint32_t key{0};
+  Device *device{nullptr};
+  uint32_t get_entity_key() const { return key; }
+  uint32_t get_object_id_hash() const { return 0; }  // since 2026.12 no longer the key
+  uint32_t get_device_id() const { return device == nullptr ? 0 : device->get_device_id(); }
+
+ protected:
+  void configure_entity_(const char *n, uint32_t k, uint32_t fields) { name = n; key = k; internal = fields != 0; }
+  void stop_effect_() { effect = 0; }
+  void set_immediately_(const LightColorValues &v, bool) {
+    current_values = v;
+    remote_values.target.reset();
+    transforming = false;
+  }
 };
 inline void LightCall::perform() {
   parent_->performs++;

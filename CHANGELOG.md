@@ -10,12 +10,60 @@ Experimental features that live on unreleased branches are listed once they reac
 
 ## Unreleased
 
+### Breaking changes
+- **Light shows: remove `acknowledge_flashes` from your automations and scripts.** The action `light_show_start` no longer has that
+  field, and Home Assistant refuses fields it doesn't know. In a YAML button, `start("chase", false, 0, {1, 2})` is now
+  `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
+
 ### Added
-- **Lamp effects in the light's own effect list.** With `lamp_effects: true` a color lamp's light lists 17 effects the
-  lamp runs by itself, such as Rainbow. Single ones, with their own name and speed, go under `effects:` as `fastcon:`. The
-  four flashes are only there if you add them that way, because flashing light can cause seizures.
+- **New lamps without reflashing (`lamp_slots:`, off by default). Not tried on a real lamp or ESP32 yet.** The firmware
+  keeps room for up to 32 lamps, 20 in the package `packages/fastcon_lamp_slots.yaml`. Pair a lamp, and its light shows up in
+  Home Assistant after one automatic restart of the bridge. Actions add, rename, list and remove lamps. Needs ESPHome 2026.10 or
+  newer, and doesn't work together with `mqtt:`. See [Lamp slots](docs/protocols/fastcon.md#lamp-slots).
+- **Pairing modes (`pairing_mode:`, off by default). Not tried on a real lamp or ESP32 yet.** The bridge can notice a new lamp that
+  offers itself: it asks you first, or pairs it automatically for a set time. Automatic without an end is experimental. The
+  package is `packages/fastcon_pairing_mode.yaml`; the add-on shows the mode and the new lamps under Bridges. See
+  [Pairing modes](docs/protocols/fastcon.md#pairing-modes).
+- **Lamp effects in the light's own effect list.** With `lamp_effects: true` a color lamp's light lists 21 effects the
+  lamp runs by itself, such as Rainbow. Single ones, with their own name and speed, go under `effects:` as `fastcon:`.
+- **Add-on: network map (experimental).** Under Bridges, Network map: which bridge hears which lamp and how well, with the numbers behind each line,
+  for all bridges or for one alone. You can measure from there, and choose the bridge for a lamp. Lamps don't tell which other lamps they reach, so there are no lines between lamps. It can be
+  drawn on your own picture of the property, which stays in the add-on, or on a satellite map to move and zoom. That one is off until you choose a map service, which then learns
+  your internet address and where your home is. Tested with made-up lamps only. See [its documentation](addon/DOCS.md#network-map).
 - **A beta to try the next version early.** `@beta` for the firmware, `#beta` at the end of the repository address for the add-on, and
   the way back: [docs/BETA.md](docs/BETA.md). For contributors: work now goes to the branch `beta`; from 0.2.0 on `main` has releases only.
+- **Normal light controls through the second bridge.** With two linked bridges, `send_from: other` on a light lets the
+  second bridge send its commands; if the link is down, the first one does. The default is as before. When both bridges
+  send to one lamp, it can ignore a command now and then. Not tried on real lamps yet. See
+  [the documentation](docs/BRIDGE_LINK.md#lights-that-send-from-the-second-bridge).
+- **FastCon: confirmed commands for the light of a single lamp (`confirm: true`, needs `delivery:`).** The bridge asks the
+  lamp whether it shows the last change and sends it again if not, as it already does for groups and `fastcon_lamp_set`. For
+  lamps that miss a lot there is a new setting, `fast_max_gap`, for more tries. Also with `delivery:`: silent lamps take
+  turns, resends wait while you pair a lamp, listening leaves gaps, and a lamp that never answers gets at most 4 power
+  commands per turn-on, because more can make it flicker. The timing defaults are unchanged. Tried on one lamp. See
+  [Delivery manager](docs/protocols/fastcon.md#delivery-manager-opt-in).
+- **The lamps' real state after a restart, also with one bridge.** The bridge asks the lamps of lights with
+  `state_from_replies: true` what they show, for up to about 20 minutes, and changes nothing on them. `ask_after_start: false`
+  turns it off; with a Bluetooth proxy it is off unless you set it to `true`. `not_heard:` is a text sensor with the lamps that
+  haven't answered yet. Tried on one lamp. See [After a start](docs/protocols/fastcon.md#after-a-start-ask_after_start).
+- **Docs: a [Something doesn't work](docs/TROUBLESHOOTING.md) page,** and first-time steps in the README: first bridge, switching
+  from another FastCon component, no app or no ESP32.
+
+### Changed
+- **Light shows can be faster, and nothing asks or warns before one starts.** The bridge no longer limits flashes: a step or a move of a
+  chase can take 50 ms, which is as fast as the radio sends. `flashes:` in a show file is ignored. The add-on starts shows and
+  effects on the first press. See [Flashing lights](README.md#flashing-lights).
+
+### Fixed
+- **Add-on: a slow answer no longer holds up your next command.** Each command waited until the page had the new state, up to
+  10 seconds if that answer got stuck. Also: a long bridge name without spaces no longer makes pages scroll sideways.
+- **Small fixes.** The add-on reads the light numbers that newer Home Assistant versions store differently: also for lights
+  without a name, on sub-devices, renamed, or named like another light's ID. "Lamps not answering" shows a lamp's name where it
+  said "light 9". On the network map, the name of a bridge or of the lamp you tapped is always there. The examples use the API key
+  for updates over Wi-Fi, as ESPHome recommends; a config with an OTA password still works.
+- **FastCon: small gaps after restarts and long run times.** A bridge that never gets a quiet moment now still prepares its message
+  numbers for the next power cut, within about a minute. After 49 days without a restart, a command from weeks ago can no
+  longer pass for a recent one. A group command right after a restart gets a number of its own, so that a lamp doesn't take it for one it already had.
 
 ## 0.1.0 - 2026-12-30
 

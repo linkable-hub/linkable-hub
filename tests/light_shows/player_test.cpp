@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 // License: LICENSE (GPL-3.0-or-later). Provenance: CREDITS.md.
-// The light show player on made-up lamps: timing, how many commands a second, the flash limit whatever the show says,
+// The light show player on made-up lamps: timing, how many commands a second, fast shows,
 // Stop at every moment, giving the lamps back, bad shows, and more lamps than one shared command can carry.
 #include <cstdio>
 #include <functional>
@@ -19,9 +19,9 @@ static Step step(Op op, uint32_t time, uint16_t ms = 0, uint8_t level = 100, uin
   s.op = op; s.time = time; s.ms = ms; s.level = level; s.low = low; s.color = color; s.back = back; s.part = part;
   return s;
 }
-static Show show(std::vector<Step> steps, uint16_t repeat = 1, bool flashes = false) {
+static Show show(std::vector<Step> steps, uint16_t repeat = 1) {
   Show s;
-  s.steps = std::move(steps); s.repeat = repeat; s.flashes = flashes;
+  s.steps = std::move(steps); s.repeat = repeat;
   return s;
 }
 static std::vector<ShowPlayer::Lamp> rgbw(int n, int first = 1, int apart = 1) {
@@ -45,7 +45,6 @@ static void test_start_and_end() {
   World w;
   w.setup(rgbw(8));
   for (int i = 0; i < 8; i++) w.show(i, data({0xFF, 0, 255, 0, 0, 0}));
-  w.look();
   w.player.start(show({step(Op::BREATHE, 6000, 3000, 100, 20, WHITE)}), w.now, FOREVER, 1);
   const uint32_t t0 = w.now;
   // Down: never brighter than before, then white, then up. No lamp ever goes off.
@@ -338,9 +337,7 @@ static void test_unknown_and_restart() {
 static const std::vector<std::pair<std::string, std::vector<uint8_t>>> SAMPLES = {
 #include "samples.h"
 };
-struct InsideGuard : FlashGuard { static size_t count(const FlashGuard &g) { return g.*&InsideGuard::count_; } };
 struct Inside : ShowPlayer {
-  static size_t watched(const ShowPlayer &p) { return InsideGuard::count(p.*&Inside::guard_); }
   static const std::vector<uint8_t> &part(const ShowPlayer &p, Part part) { return (p.*&Inside::playing_)[static_cast<size_t>(part)]; }
 };
 static std::vector<uint8_t> ids_of(const World &w, const std::vector<uint8_t> &indexes) {
@@ -366,15 +363,11 @@ static void test_chosen_lamps() {
       std::vector<uint8_t> in = chosen, out;
       std::sort(in.begin(), in.end());
       in.erase(std::unique(in.begin(), in.end()), in.end());
-      w.watched.assign(8, false);
-      for (uint8_t i : in) w.watched[i] = true;
-      for (uint8_t i = 0; i < 8; i++) if (!w.watched[i]) out.push_back(i);
+      for (uint8_t i = 0; i < 8; i++) if (!std::binary_search(in.begin(), in.end(), i)) out.push_back(i);
       std::vector<int> commands;
       for (const auto &l : w.lamps) commands.push_back(l.commands);
-      w.look();
       w.player.start(s, w.now, 90000, 3, chosen);
       while (w.player.phase() != ShowPlayer::Phase::PLAY) w.pass();
-      const uint32_t from = w.now;
       // What each lamp does while the steps play: colors, brightest and darkest, and the longest time without a change.
       std::vector<std::vector<int>> colors(8);
       std::vector<double> low(8, 100), high(8, 0);
@@ -396,7 +389,6 @@ static void test_chosen_lamps() {
           still[i] = std::max(still[i], w.now - changed[i]);
         }
       }
-      const uint32_t to = w.now;
       CHECK(w.run_out(6000), "%s on %zu: ends", name, in.size());
       CHECK(lit, "%s on %zu: no lamp goes off", name, in.size());
       for (uint8_t i : in) {
@@ -405,8 +397,6 @@ static void test_chosen_lamps() {
         CHECK(sample.first == "roll_the_dice" || (low[i] < 35 && still[i] <= 4200), "%s on %zu: lamp %d stands still for %u ms", name, in.size(), i, still[i]);
         CHECK(still[i] <= 8000 + 2100 * in.size(), "%s on %zu: lamp %d stands still for %u ms", name, in.size(), i, still[i]);
       }
-      CHECK(w.worst_lamp() <= 2.5 && w.light_lamp() <= 2.5 && w.light_lamp(from, to) <= 1.5, "%s on %zu: %.1f, %.1f flashes a second in a lamp, %.1f in the steps", name, in.size(), w.worst_lamp(), w.light_lamp(), w.light_lamp(from, to));
-      CHECK(w.worst_together() <= 3.0 && w.light_together() <= 3.0, "%s on %zu: %.1f, %.1f together", name, in.size(), w.worst_together(), w.light_together());
       CHECK(given_back(w), "%s on %zu: given back", name, in.size());
       for (uint8_t i : out) CHECK(w.lamps[i].commands == commands[i] && !w.lamps[i].selected, "%s on %zu: lamp %d got something", name, in.size(), i);
       for (const auto &a : w.air) CHECK(!names(a.frame, ids_of(w, out)), "%s on %zu: another lamp is named", name, in.size());
@@ -455,7 +445,6 @@ static void test_other_lamps_take_over() {
     World w;
     w.setup(rgbw(8));
     light_up(w);
-    w.look();
     const int untouched = w.lamps[7].commands;
     w.player.start(show({step(Op::SPIN, 6000, 1500), step(Op::BREATHE, 4000, 2000, 100, 20, WHITE)}), w.now, FOREVER, 9, {0, 1, 2, 3, 4});
     for (int i = 0; i < when && w.player.running(); i++) w.pass();
@@ -488,7 +477,6 @@ static void test_other_lamps_take_over() {
       CHECK(!old || f.kind == Frame::SELECT || f.data == OFF || f.data == WARM || f.data == TEAL, "after %d: the second show reaches the first one's lamps", when);
       CHECK(!old || w.air[i].at <= done, "after %d: named again later", when);
     }
-    CHECK(w.worst_lamp() <= 2.5 && w.light_lamp() <= 2.5 && w.light_together() <= 3.0, "after %d: %.1f, %.1f, %.1f flashes a second", when, w.worst_lamp(), w.light_lamp(), w.light_together());
   }
   CHECK(slowest < 4000, "the first show's lamps get their look back within %u ms", slowest);
   printf("   other lamps: the first show's have their look back within %u ms\n", slowest);
@@ -538,12 +526,6 @@ static void test_leaving_details() {
     w.player.start(hold, w.now, FOREVER, 1, {0, 1});
     CHECK(w.player.take_given_back().empty(), "it is in the show again");
   }
-  {  // The average that the flash limit looks at.
-    World w;
-    w.setup(rgbw(8));
-    w.player.start(hold, w.now, FOREVER, 1, {2, 5});
-    CHECK(Inside::watched(w.player) == 2, "of the chosen lamps (%zu)", Inside::watched(w.player));
-  }
   {  // Lamps that share a command: whom they share it with depends on the chosen ones only.
     World w;
     std::vector<ShowPlayer::Lamp> list = rgbw(1, 1);
@@ -573,14 +555,12 @@ static void test_leaving_details() {
     w.player.start(hold, w.now, FOREVER, 1);
     w.run(8000);
     w.player.start(hold, w.now, FOREVER, 1, {0, 1, 2});
-    CHECK(Inside::watched(w.player) == static_cast<size_t>(n), "and of those that leave it (%zu)", Inside::watched(w.player));
     const uint32_t at = w.now;
     while (w.player.phase() != ShowPlayer::Phase::PLAY) w.pass();
     const uint32_t took = w.now - at;
     while (w.player.leaving(n - 1)) w.pass();
     CHECK(took < (n == 15 ? 4500 : 9000) && w.now - at < 9000, "it plays after %u ms, the last lamp is given back after %u", took, w.now - at);
     printf("   %d lamps leave: the next show plays after %u ms, all are given back after %u\n", n - 3, took, w.now - at);
-    CHECK(Inside::watched(w.player) == 3, "the average is of the lamps in the show (%zu)", Inside::watched(w.player));
     w.run(8000);
     for (int i = 3; i < n; i++) CHECK(w.lamps[i].last == data({static_cast<uint8_t>(0x90 + i), 0, 0, 0, 127, 127}), "lamp %d", i);
   }
@@ -590,7 +570,7 @@ static void test_random_choices() {
   // Three random shows one after another, each on other lamps.
   std::mt19937 rng(7);
   auto pick = [&](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };
-  double lamp = 0, together = 0;
+  size_t busiest = 0;
   for (int run = 0; run < 300; run++) {
     World w;
     const int n = pick(2, 14);
@@ -602,7 +582,6 @@ static void test_random_choices() {
       had.push_back(pick(0, 2) == 0 ? OFF : list[i].type == LampType::DIMMABLE ? data({0xB0}) : before_of(pick(1, 2)));
       w.show(i, had.back());
     }
-    w.look();
     std::vector<int> commands;
     for (const auto &l : w.lamps) commands.push_back(l.commands);
     std::vector<bool> ever(n, false);
@@ -611,10 +590,9 @@ static void test_random_choices() {
       for (int k = pick(1, n); k > 0; k--) chosen.push_back(pick(0, n - 1));
       for (uint8_t i : chosen) ever[i] = true;
       Show s;
-      s.flashes = pick(0, 1);
       s.repeat = 0;
       for (int k = pick(1, 4); k > 0; k--) {
-        Step st = step(static_cast<Op>(pick(0, 5)), pick(0, 1) ? pick(100, 900) : pick(1000, 4000), pick(200, 2500), pick(2, 100), 1, pick(0, 1) ? RED : WHITE, BLUE, static_cast<Part>(pick(0, 3)));
+        Step st = step(static_cast<Op>(pick(0, 5)), pick(0, 1) ? pick(50, 900) : pick(1000, 4000), pick(100, 2500), pick(2, 100), 1, pick(0, 1) ? RED : WHITE, BLUE, static_cast<Part>(pick(0, 3)));
         st.low = pick(1, st.level);
         st.width = pick(1, 4);
         s.steps.push_back(st);
@@ -627,12 +605,10 @@ static void test_random_choices() {
     CHECK(w.run_out(20000), "random choice %d ends", run);
     CHECK(given_back(w, [&](int i) { return had[i]; }), "random choice %d: given back", run);
     for (int i = 0; i < n; i++) CHECK(ever[i] || w.lamps[i].commands == commands[i], "random choice %d: lamp %d was never chosen", run, i);
-    lamp = std::max({lamp, w.worst_lamp(), w.light_lamp()});
-    together = std::max({together, w.worst_together(), w.light_together()});
-    CHECK(w.busiest() <= 20, "%zu commands in the busiest second", w.busiest());
+    busiest = std::max(busiest, w.busiest());
   }
-  CHECK(lamp <= 2.5 && together <= 3.0, "random choices: %.1f flashes a second in a lamp, %.1f together", lamp, together);
-  printf("   300 random choices: at most %.1f flashes a second in a lamp, %.1f together\n", lamp, together);
+  CHECK(busiest <= 20, "%zu commands in the busiest second", busiest);
+  printf("   300 random choices, %zu commands a second at most\n", busiest);
 }
 
 static void test_missed_frames() {
@@ -650,31 +626,10 @@ static void test_missed_frames() {
     w.loss = loss;
     w.player.start(show({step(Op::SPIN, 4000, 1500), step(Op::LAND, 1000, 400)}), w.now, FOREVER, seed);
     CHECK(w.run_out(30000), "ends");
-    CHECK(w.light_lamp() <= 3.0, "missed frames: %.1f flashes a second in a lamp", w.light_lamp());
-    if (loss < 0.2) CHECK(w.light_together() <= 4.0, "missed frames: %.1f flashes a second together", w.light_together());
     for (int i = 0; i < 8; i++) { all++; wrong += w.lamps[i].on != (before_of(i).d[0] != 0) || (w.lamps[i].on && w.lamps[i].last != before_of(i)); }
   }
   CHECK(wrong < all * (loss < 0.2 ? 0.006 : 0.085), "%.2f lost: %d of %d lamps ended wrong", loss, wrong, all);
   printf("   %.0f %% missed: %d of %d lamps ended wrong\n", loss * 100, wrong, all);
-  }
-  // What docs/SHOWS.md says about flashes when lamps miss commands: the fastest show there is, 8 lamps.
-  for (double loss : {0.0, 0.1, 0.2, 0.33}) {
-    double lamp = 0, together = 0;
-    for (int seed = 1; seed <= 30; seed++) {
-      World w;
-      w.loop_ms = 5;
-      w.rng.seed(seed);
-      w.setup(rgbw(8));
-      for (int i = 0; i < 8; i++) w.show(i, WARM);
-      w.look();
-      w.loss = loss;
-      w.player.start(show({step(Op::BREATHE, 20000, 250, 100, 20, WHITE)}, 0, true), w.now, 25000, seed);
-      w.run_out(40000);
-      lamp = std::max(lamp, w.light_lamp());
-      together = std::max(together, w.light_together());
-    }
-    printf("   %.0f %% missed: up to %.1f flashes a second in a lamp, %.1f in all as one\n", loss * 100, lamp, together);
-    CHECK(lamp <= 3.0 && together <= (loss == 0 ? 2.5 : 6.5), "%.2f lost: %.1f and %.1f", loss, lamp, together);
   }
 }
 
@@ -841,85 +796,38 @@ static void test_selector_repeats() {
   }
 }
 
-static void test_real_flashes() {
-  // Small changes near full brightness are real flashes, though they look small on the eye's scale. Counted by the light
-  // itself, not by the player's rule. ESPHome's usual loop and the fast one.
-  const struct { uint8_t low, high; uint16_t period; } cases[] = {{88, 97, 200}, {85, 94, 200}, {80, 90, 250}, {20, 100, 250}};
-  for (const auto &x : cases)
-    for (uint32_t loop : {16u, 2u}) {
-      World w;
-      w.loop_ms = loop;
-      w.setup(rgbw(5));
-      for (int i = 0; i < 5; i++) w.show(i, WARM);
-      w.look();
-      w.player.start(show({step(Op::BREATHE, 20000, x.period, x.high, x.low, WHITE)}, 0, true), w.now, 25000, 1);
-      CHECK(w.run_out(40000), "ends");
-      CHECK(w.light_lamp() <= 2.5 && w.light_together() <= 2.5, "%d..%d in %d ms, loop %u: %.1f flashes a second in a lamp, %.1f together",
-            x.low, x.high, x.period, loop, w.light_lamp(), w.light_together());
-    }
-  // The counter itself: 5 changes to 0.80 and back up to 0.91 in a second are 5 flashes, smaller ones none.
-  LightLog big, small, slope;
-  for (int i = 0; i < 40; i++) { big.add(i * 100, i % 2 ? 0.80 : 0.91); small.add(i * 100, i % 2 ? 0.80 : 0.89); }
-  for (int i = 0; i < 100; i++) slope.add(i * 10, i < 50 ? i / 50.0 : (100 - i) / 50.0);
-  CHECK(flashes(big.moves()) == 5.0 && flashes(small.moves()) == 0 && flashes(slope.moves()) == 1.0, "the counter: %.1f %.1f %.1f",
-        flashes(big.moves()), flashes(small.moves()), flashes(slope.moves()));
-}
-
-static void test_brightness_flashes() {
-  // Flashes in different colors one after another: each color stays within the limit, the brightness has to as well.
-  const Color rgb_white{Color::RGB, 255, 255, 255}, app_white{Color::RGB, 85, 85, 85};
-  const Color two[] = {RED, GREEN}, all[] = {RED, GREEN, BLUE}, whites[] = {WHITE, GREEN};
-  auto in_turn = [&](const Color *c, int n, uint32_t ms) {
-    std::vector<Step> s;
-    for (int i = 0; i < n; i++) { s.push_back(step(Op::FADE, ms, 0, 100, 0, c[i])); s.push_back(step(Op::FADE, ms, 0, 0, 0, c[i])); }
-    return s;
+static void test_fast_shows() {
+  // A show changes the lamps as often as its file says, up to what the radio can send.
+  struct Fast { const char *name; int lamps; std::vector<Step> steps; double changes; };  // changes a second in each lamp
+  const std::vector<Fast> fast = {
+      {"one lamp, 50 ms", 1, {step(Op::CHASE, 60000, 50, 100, 1, WHITE, WHITE)}, 20},
+      {"one of eight lamps, 50 ms", 8, {step(Op::CHASE, 60000, 50, 100, 1, WHITE, WHITE, Part::ACCENT)}, 20},
+      {"all lamps, red and blue, 50 ms", 8, {step(Op::FADE, 50, 0, 100, 0, RED), step(Op::FADE, 50, 0, 100, 0, BLUE)}, 20},
+      {"all lamps, red and blue, 100 ms", 8, {step(Op::FADE, 100, 0, 100, 0, RED), step(Op::FADE, 100, 0, 100, 0, BLUE)}, 10},
+      {"a light that runs, 100 ms", 5, {step(Op::CHASE, 60000, 100, 100, 1, WHITE, WHITE)}, 4},  // on and off in each round of 5
+      {"a light that runs, 150 ms", 12, {step(Op::CHASE, 60000, 150, 100, 1, WHITE, WHITE)}, 1.11},
+      {"red, and one lamp in turn white, 50 ms", 8, {step(Op::FADE, 50, 0, 100, 0, WHITE, {}, Part::ACCENT), step(Op::FADE, 50, 0, 100, 0, RED)}, 20},
   };
-  for (uint32_t ms : {100u, 125u, 150u, 200u})
-    for (int n : {1, 5})
-      for (uint32_t loop : {16u, 2u})
-        for (int kind = 0; kind < 3; kind++)
-          for (bool flag : {true, false}) {
-            World w;
-            w.loop_ms = loop;
-            w.setup(rgbw(n));
-            for (int i = 0; i < n; i++) w.show(i, WARM);
-            w.look();
-            w.player.start(show(in_turn(kind == 0 ? two : kind == 1 ? all : whites, kind == 1 ? 3 : 2, ms), 0, flag), w.now, 25000, 1);
-            CHECK(w.run_out(40000), "ends");
-            if (kind == 0 && flag) printf("   red and green in turn, %u ms, %d lamps, loop %u: %.1f\n", ms, n, loop, w.light_lamp());
-            CHECK(w.light_lamp() <= 2.5 && w.light_together() <= 2.5, "%u ms, %d lamps, loop %u, kind %d, flag %d: %.1f in a lamp, %.1f together",
-                  ms, n, loop, kind, flag, w.light_lamp(), w.light_together());
-          }
-  // One half in red, then the other in green: each lamp and each color is within the limit, the room's brightness has to be.
-  for (uint32_t ms : {100u, 125u, 150u}) {
+  for (const auto &x : fast) {
     World w;
-    w.setup(rgbw(4));
-    for (int i = 0; i < 4; i++) w.show(i, WARM);
-    w.look();
-    std::vector<Step> s;
-    for (int half = 0; half < 2; half++)
-      for (int level : {100, 0}) s.push_back(step(Op::FADE, ms, 0, level, 0, half ? GREEN : RED, {}, half ? Part::B : Part::A));
-    w.player.start(show(s, 0, true), w.now, 25000, 1);
-    CHECK(w.run_out(40000), "ends");
-    CHECK(flashes(w.light_mean[3].moves()) <= 2.5, "halves in turn, %u ms: the average flashes %.1f times", ms, flashes(w.light_mean[3].moves()));
+    w.setup(rgbw(x.lamps));
+    for (int i = 0; i < x.lamps; i++) w.show(i, WARM);
+    w.player.start(show(x.steps, 0), w.now, 70000, 1);
+    while (w.player.phase() != ShowPlayer::Phase::PLAY) w.pass();
+    w.run(500);
+    std::vector<int> changes(x.lamps, 0);
+    std::vector<Data> was;
+    for (const auto &l : w.lamps) was.push_back(l.last);
+    w.on_step = [&]() { for (int i = 0; i < x.lamps; i++) if (w.lamps[i].last != was[i]) { was[i] = w.lamps[i].last; changes[i]++; } };
+    w.run(30000);
+    const bool accent = x.steps[0].part == Part::ACCENT;
+    for (int i = 0; i < (accent ? 1 : x.lamps); i++)
+      CHECK(changes[i] >= 27 * x.changes && changes[i] <= 30 * x.changes + 2, "%s: lamp %d changed %.1f times a second", x.name, i, changes[i] / 30.0);
+    CHECK(w.busiest() <= 20, "%s: %zu commands in the busiest second", x.name, w.busiest());
+    printf("   %s: %.1f changes a second\n", x.name, changes[0] / 30.0);
+    w.player.stop(w.now);
+    CHECK(w.run_out(5000) && given_back(w, [](int) { return WARM; }), "%s: given back", x.name);
   }
-  // White LEDs are not exactly as bright as all colors at full, nor is the app's white from colors: from one kind of
-  // white to another is a flash on such a lamp, though they count as equally bright.
-  for (const Color &other : {WHITE, app_white})
-    for (double real : {0.4, 1.0}) {
-      World w;
-      w.setup(rgbw(3));
-      for (int i = 0; i < 3; i++) { w.show(i, WARM); w.lamps[i].white_led = w.lamps[i].white_rgb = real; }
-      w.look();
-      w.player.start(show({step(Op::FADE, 100, 0, 100, 0, rgb_white), step(Op::FADE, 100, 0, 100, 0, other)}, 0, true), w.now, 25000, 1);
-      CHECK(w.run_out(40000), "ends");
-      CHECK(w.light_lamp() <= 2.5 && w.light_together() <= 2.5, "two kinds of white, %.1f: %.1f, %.1f", real, w.light_lamp(), w.light_together());
-    }
-  // White counts with all of its light.
-  const Light warm = ShowPlayer::seen(data({0xFF, 0, 0, 0, 127, 0}), {}), cold = ShowPlayer::seen(data({0xFF, 0, 0, 0, 0, 127}), {});
-  CHECK(warm[CH_BRIGHTNESS] == LIGHT_MAX && cold == warm && warm[CH_COLOR_LEDS] == 0, "warm or cold white alone is as bright as all colors");
-  CHECK(ShowPlayer::seen(data({0xFF, 0, 0, 255, 0, 0}), {})[CH_BRIGHTNESS] == 715, "green alone is less");
-  CHECK(ShowPlayer::seen(data({0xFF, 0, 0, 255, 0, 127}), {})[CH_BRIGHTNESS] == LIGHT_MAX, "white with a color");
 }
 
 static void test_lamp_effect() {
@@ -966,7 +874,6 @@ static void test_usual_loop() {
     w.loop_ms = loop;
     w.setup(rgbw(6));
     light_up(w);
-    w.look();
     w.player.start(show({step(Op::BREATHE, 12000, 3000, 100, 20, WHITE)}), w.now, FOREVER, 1);
     while (w.player.phase() != ShowPlayer::Phase::PLAY) w.pass();
     const uint32_t play = w.now;
@@ -999,133 +906,9 @@ static void test_right_already() {
   }
 }
 
-static void test_flash_guard() {
-  const Light dark{}, half = light_of(500, 500, 500, 0), full = light_of(1000, 1000, 1000, 0), red = light_of(1000, 0, 0, 1000),
-              green = light_of(0, 1000, 0, 1000);
-  // One command makes a dark lamp brighter and a bright one darker: for whoever sees both, that is there and back.
-  FlashGuard g;
-  g.set_lamps(2);
-  uint32_t t = 1000;
-  int ok = 0;
-  g.apply({{0, half}}, t);  // half a flash already: one more is allowed, a second would make two and a half
-  for (int i = 0; i < 10; i++) {
-    g.shows(0, dark);
-    g.shows(1, full);
-    if (g.allowed({{0, half}, {1, half}}, t, 2)) { g.apply({{0, half}, {1, half}}, t); ok++; }
-    t += 50;
-  }
-  CHECK(ok == 1, "up and down in one command counts as a flash (%d in half a second)", ok);
-  // What a lamp showed is new at every start, its last flashes are not.
-  FlashGuard h;
-  h.set_lamps(1);
-  t = 1000;
-  ok = 0;
-  for (int i = 0; i < 10; i++) {
-    h.shows(0, dark);
-    if (h.allowed({{0, full}}, t, 2)) { h.apply({{0, full}}, t); ok++; }
-    t += 50;
-  }
-  CHECK(ok == 4, "a new start forgets no flash (%d changes in half a second)", ok);
-  // Red to green and back, equally bright: a flash too.
-  FlashGuard k;
-  k.set_lamps(1);
-  k.shows(0, red);
-  t = 1000;
-  ok = 0;
-  for (int i = 0; i < 20; i++) {
-    const Light &to = ok % 2 ? red : green;
-    if (k.allowed({{0, to}}, t, 1)) { k.apply({{0, to}}, t); ok++; }
-    t += 50;
-  }
-  CHECK(ok == 2, "a change of color counts (%d in a second)", ok);
-  // Blue stays on; green joins it in one lamp, red in the other, in turn. Each lamp and each color is within the limit, the
-  // brightness of the two together would not be.
-  // The same with 38 lamps beside them that aren't in the show, or have left it.
-  const Light blue = light_of(0, 0, 1000, 1000), cyan = light_of(0, 1000, 1000, 1000), violet = light_of(1000, 0, 1000, 1000);
-  for (int others = 0; others < 3; others++) {
-  FlashGuard m;
-  m.set_lamps(others ? 40 : 2);
-  std::vector<bool> in(40, others == 2);
-  in[0] = in[1] = true;
-  if (others) m.only(in);
-  if (others == 2) for (int i = 2; i < 40; i++) m.leaves(i);
-  m.shows(0, blue);
-  m.shows(1, blue);
-  t = 1000;
-  ok = 0;
-  for (int i = 0; i < 20; i++) {
-    const uint8_t lamp = ok / 2 % 2;
-    const Light &to = ok % 2 ? blue : lamp ? violet : cyan;
-    if (m.allowed({{lamp, to}}, t, 2)) { m.apply({{lamp, to}}, t); ok++; }
-    t += 50;
-  }
-  CHECK(ok == 4, "the average brightness counts (%d changes in a second, %d)", ok, others);
-  }
-  // What counts as a change, on both scales and in both directions.
-  const struct { uint16_t from, to; bool counts; } steps[] = {{900, 949, false}, {900, 950, true}, {500, 550, true},
-      {0, 7, false}, {0, 8, true}, {10, 35, false}, {10, 36, true}, {1000, 1000, false}, {950, 900, false}};
-  for (const auto &s : steps)
-    CHECK(FlashGuard::brighter(s.from, s.to) == s.counts, "%d to %d", s.from, s.to);
-  // The power command may light a lamp up as bright as it can.
-  CHECK((ShowPlayer::seen(data({0x80}), full) == full && ShowPlayer::seen(OFF, full) == dark), "the power command counts as light");
-}
-
-static void test_flash_limit() {
-  // Shows that ask for far too much, handed straight to the player as if no check had seen them.
-  std::vector<std::pair<const char *, std::vector<Step>>> wild = {
-      {"strobe", {step(Op::BREATHE, 20000, 200, 100, 1, WHITE)}},
-      {"blue strobe", {step(Op::BREATHE, 20000, 250, 100, 1, BLUE)}},
-      {"dim strobe", {step(Op::BREATHE, 20000, 250, 30, 5, WHITE)}},
-      {"red and green", {step(Op::FADE, 100, 0, 100, 0, RED), step(Op::FADE, 100, 0, 100, 0, GREEN)}},
-      {"two halves in turn", {step(Op::FADE, 100, 0, 100, 0, WHITE, {}, Part::A), step(Op::FADE, 100, 0, 1, 0, WHITE, {}, Part::B),
-                              step(Op::FADE, 100, 0, 1, 0, WHITE, {}, Part::A), step(Op::FADE, 100, 0, 100, 0, WHITE, {}, Part::B)}},
-      {"fast chase", {step(Op::CHASE, 20000, 200, 100, 1, WHITE, WHITE)}},
-      {"fast spin", {step(Op::SPIN, 20000, 200)}},
-  };
-  for (const auto &x : wild)
-    for (bool flag : {false, true})
-      for (int n : {1, 2, 5, 12}) {
-        World w;
-        w.setup(rgbw(n));
-        light_up(w);
-        w.look();
-        w.player.start(show(x.second, 0, flag), w.now, 25000, 4);
-        CHECK(w.run_out(40000), "ends");
-        CHECK(w.worst_lamp() <= 2.5 && w.light_lamp() <= 2.5, "%s, %d lamps, flag %d: %.1f and %.1f flashes a second in a lamp", x.first, n, flag, w.worst_lamp(), w.light_lamp());
-        CHECK(w.worst_together() <= 3.0 && w.light_together() <= 3.0, "%s, %d lamps, flag %d: %.1f and %.1f together", x.first, n, flag, w.worst_together(), w.light_together());
-        CHECK(w.player.held() > 0 || &x > &wild[2], "%s, %d lamps: something was held back", x.first, n);
-        CHECK(given_back(w), "%s, %d lamps: given back", x.first, n);
-        if (!flag) {
-          // Without the flag at most one: only the steps of the show, not the start and the end.
-          double worst = 0;
-          for (const auto &l : w.flash) for (const auto &c : l) {
-            FlashCount part = c;
-            part.turns.clear();
-            for (const auto &t : c.turns) if (t.first > 107000 && t.first < 123500) part.turns.push_back(t);
-            worst = std::max(worst, part.worst());
-          }
-          worst = std::max(worst, w.light_lamp(107000, 123500));
-          CHECK(worst <= 1.5, "%s, %d lamps, no flag: %.1f flashes a second", x.first, n, worst);
-        }
-      }
-  // Starting and stopping again and again is no way around it either.
-  World w;
-  w.setup(rgbw(4));
-  for (int i = 0; i < 4; i++) w.show(i, data({0xFF, 0, 0, 0, 127, 127}));
-  w.look();
-  for (int i = 0; i < 40; i++) {
-    w.player.start(show({step(Op::HOLD, 1000)}), w.now, FOREVER, 1);
-    w.run(150 + i * 40);
-    w.player.stop(w.now);
-    w.run(150);
-  }
-  CHECK(w.light_lamp() <= 2.5 && w.light_together() <= 2.5, "start and stop: %.1f, together %.1f", w.light_lamp(), w.light_together());
-}
-
 static void test_random_shows() {
   std::mt19937 rng(42);
   auto pick = [&](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };
-  double lamp = 0, together = 0;
   size_t busiest = 0;
   for (int run = 0; run < 400; run++) {
     World w;
@@ -1141,13 +924,11 @@ static void test_random_shows() {
       had.push_back(pick(0, 2) == 0 ? OFF : list[i].type == LampType::DIMMABLE ? data({static_cast<uint8_t>(pick(129, 255))}) : before_of(pick(1, 2)));
       w.show(i, had.back());
     }
-    w.look();
     Show s;
-    s.flashes = pick(0, 1);
     s.repeat = pick(0, 3);
     auto color = [&]() { const Color all[] = {{}, WHITE, RED, GREEN, BLUE, {Color::RGB, 255, 90, 0}}; return all[pick(0, 5)]; };
     for (int k = pick(1, 6); k > 0; k--) {
-      Step st = step(static_cast<Op>(pick(0, 5)), pick(0, 1) ? pick(100, 900) : pick(1000, 6000), pick(200, 2500), pick(2, 100), 1, color(), color(), static_cast<Part>(pick(0, 3)));
+      Step st = step(static_cast<Op>(pick(0, 5)), pick(0, 1) ? pick(50, 900) : pick(1000, 6000), pick(100, 2500), pick(2, 100), 1, color(), color(), static_cast<Part>(pick(0, 3)));
       st.low = pick(1, st.level);
       st.width = pick(1, 4);
       s.steps.push_back(st);
@@ -1161,13 +942,10 @@ static void test_random_shows() {
     }
     CHECK(!w.player.running(), "random show %d ends", run);
     CHECK(given_back(w, [&](int i) { return had[i]; }), "random show %d: given back", run);
-    lamp = std::max({lamp, w.worst_lamp(), w.light_lamp()});
-    together = std::max({together, w.worst_together(), w.light_together()});
     busiest = std::max(busiest, w.busiest());
   }
-  CHECK(lamp <= 2.5 && together <= 3.0, "random shows: %.1f flashes a second in a lamp, %.1f together", lamp, together);
   CHECK(busiest <= 20, "random shows: %zu commands in the busiest second", busiest);
-  printf("   400 random shows: at most %.1f flashes a second in a lamp, %.1f together, %zu commands a second\n", lamp, together, busiest);
+  printf("   400 random shows, %zu commands a second at most\n", busiest);
 }
 
 static void test_bad_shows() {
@@ -1187,6 +965,28 @@ static void test_bad_shows() {
   auto longer = good;
   longer.push_back(0);
   CHECK(parse_show(longer.data(), longer.size(), s) != nullptr, "a byte too many");
+  for (int v = 1; v < 256; v++) {
+    auto flagged = good;
+    flagged[3] = v;
+    CHECK(parse_show(flagged.data(), flagged.size(), s) != nullptr, "flags %d", v);
+  }
+  // The least times, as the numbers in docs/SHOWS.md.
+  auto timed = [&](Op op, int ms) {
+    auto b = good;
+    b[11] = static_cast<uint8_t>(op);
+    b[11 + 14] = ms;
+    b[11 + 15] = 0;
+    return parse_show(b.data(), b.size(), s) == nullptr;
+  };
+  auto lasting = [&](int ms) {
+    auto b = good;
+    b[11 + 16] = ms;
+    b[11 + 17] = 0;
+    return parse_show(b.data(), b.size(), s) == nullptr;
+  };
+  CHECK(lasting(50) && !lasting(49), "a step takes 50 ms or more");
+  CHECK(timed(Op::BREATHE, 100) && !timed(Op::BREATHE, 99), "a period takes 100 ms or more");
+  CHECK(timed(Op::CHASE, 50) && !timed(Op::CHASE, 49), "a move of a chase takes 50 ms or more");
   int refused = 0;
   for (size_t i = 0; i < good.size(); i++)
     for (int v = 0; v < 256; v++) {
@@ -1196,7 +996,7 @@ static void test_bad_shows() {
       for (const auto &st : s.steps) {
         CHECK(st.level <= 100 && st.low <= 100 && st.width >= 1, "byte %zu = %d", i, v);
         CHECK(st.time >= STEP_TIME_MIN && st.time <= STEP_TIME_MAX, "byte %zu = %d: time", i, v);
-        CHECK(st.op == Op::HOLD || st.op == Op::FADE || st.ms >= STEP_MS_MIN, "byte %zu = %d: period", i, v);
+        CHECK(st.op == Op::HOLD || st.op == Op::FADE || st.ms >= (st.op == Op::CHASE ? MOVE_MS_MIN : PERIOD_MS_MIN), "byte %zu = %d: period", i, v);
         CHECK(st.first_color + st.colors <= static_cast<int>(s.colors.size()), "byte %zu = %d: colors", i, v);
       }
       World w;
@@ -1216,8 +1016,8 @@ int main() {
       {"lamps the user takes", test_released}, {"unknown lamps, restarts", test_unknown_and_restart},
       {"chosen lamps", test_chosen_lamps}, {"parts of chosen lamps", test_parts_of_chosen_lamps},
       {"other lamps take over", test_other_lamps_take_over}, {"lamps that leave", test_leaving_details}, {"random choices", test_random_choices},
-      {"missed frames", test_missed_frames}, {"lamps that follow by mistake", test_stray_lamps}, {"selectors again", test_selector_repeats}, {"flash guard", test_flash_guard}, {"flash limit", test_flash_limit}, {"flashes near full brightness", test_real_flashes},
-      {"flashes in brightness", test_brightness_flashes}, {"lamps with an effect of their own", test_lamp_effect}, {"the usual loop", test_usual_loop}, {"lamps that are right already", test_right_already}, {"random shows", test_random_shows},
+      {"missed frames", test_missed_frames}, {"lamps that follow by mistake", test_stray_lamps}, {"selectors again", test_selector_repeats}, {"fast shows", test_fast_shows},
+      {"lamps with an effect of their own", test_lamp_effect}, {"the usual loop", test_usual_loop}, {"lamps that are right already", test_right_already}, {"random shows", test_random_shows},
       {"bad shows", test_bad_shows}};
   for (const auto &t : tests) {
     const int before = failures;

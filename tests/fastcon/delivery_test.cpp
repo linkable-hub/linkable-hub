@@ -107,6 +107,7 @@ static void fresh(FastconController &c, uint8_t repeats = 1) {
   c.set_mesh_key(KEY);
   c.set_repeats(repeats);
   c.set_delivery(true);
+  c.set_delivery_timing(1000, 60000, 60000, 300000, 4000);  // many tries, not the defaults
   c.add_on_delivery_callback([](const DeliveryReport &r) { reports.push_back(r); });
 }
 static void run(FastconController &c, uint32_t ms) {
@@ -202,25 +203,46 @@ static void test_match_rule() {
         "bri7 as lamp_data_ sends it");
 }
 
+static std::vector<uint32_t> offsets(const DeliveryTiming &t) {  // every scheduled resend before give_up
+  std::vector<uint32_t> out;
+  for (uint32_t e = delivery_next_offset(t, 0); e < t.give_up_ms; e = delivery_next_offset(t, e)) out.push_back(e);
+  return out;
+}
+// The default schedule of one silent light: 0, 1, 2, 4, 8, 12, ... 60 s, then 120, 180, 240 s.
+static std::vector<uint32_t> default_sends() {
+  std::vector<uint32_t> v = {0, 1000, 2000};
+  for (uint32_t e = 4000; e <= 60000; e += 4000) v.push_back(e);
+  for (uint32_t e : {120000, 180000, 240000}) v.push_back(e);
+  return v;
+}
 static void test_schedule_rule() {
-  DeliveryTiming t;
-  CHECK(t.give_up_ms == 180000 && t.fast_phase_ms == 32000, "defaults: backoff to 32 s, give up at 3 min");
-  std::vector<uint32_t> seen;
-  for (uint32_t e = 0; e < 180000;) {
-    e = delivery_next_offset(t, e);
-    seen.push_back(e);
-  }
-  const std::vector<uint32_t> want = {1000, 2000, 4000, 8000, 16000, 32000, 92000, 152000, 212000};
-  CHECK(seen == want, "resends at 1, 2, 4, 8, 16, 32 s, then every 60 s");
-  CHECK(delivery_backoff_last(t) == 32000, "the last backoff point");
+  CHECK((offsets(DeliveryTiming{}) == std::vector<uint32_t>{1000, 2000, 4000, 8000, 16000, 32000, 92000, 152000}),
+        "the defaults, as in 0.1.0");
+  const DeliveryTiming t{1000, 60000, 60000, 300000, 4000};
+  std::vector<uint32_t> want = default_sends();
+  want.erase(want.begin());
+  CHECK(offsets(t) == want, "resends at 1, 2, 4, 8, 12, ... 60 s, then every 60 s");
+  CHECK(delivery_fast_last(t) == 60000, "the last one of the fast phase");
   CHECK(delivery_next_offset(t, 999) == 1000 && delivery_next_offset(t, 1000) == 2000, "strictly after elapsed");
-  CHECK(delivery_next_offset(t, 5000) == 8000, "out of turn: the next backoff point");
-  CHECK(delivery_next_offset(t, 33500) == 92000, "a resend out of turn keeps the minute grid");
-  DeliveryTiming odd{700, 2000, 5000, 20000};
-  CHECK(delivery_backoff_last(odd) == 1400, "backoff points at most fast_phase (700, 1400)");
-  CHECK(delivery_next_offset(odd, 700) == 1400 && delivery_next_offset(odd, 1400) == 6400, "slow grid from the last point");
-  DeliveryTiming one{1000, 1000, 3000, 9000};
-  CHECK(delivery_backoff_last(one) == 1000 && delivery_next_offset(one, 1000) == 4000, "a one-point backoff");
+  CHECK(delivery_next_offset(t, 5000) == 8000 && delivery_next_offset(t, 9000) == 12000, "out of turn: the next one due");
+  CHECK(delivery_next_offset(t, 61500) == 120000, "a resend out of turn keeps the minute grid");
+  using V = std::vector<uint32_t>;
+  // fast_max_gap longer than the phase: doubles to the end, the schedule of earlier builds.
+  CHECK((offsets({1000, 32000, 60000, 180000, 600000}) == V{1000, 2000, 4000, 8000, 16000, 32000, 92000, 152000}),
+        "a long fast_max_gap: only doubling");
+  CHECK((offsets({700, 2000, 5000, 20000, 4000}) == V{700, 1400, 6400, 11400, 16400}), "fast_phase before the longest gap");
+  CHECK((offsets({1000, 20000, 60000, 60000, 5000}) == V{1000, 2000, 4000, 8000, 13000, 18000}),
+        "a gap that is no power of two; nothing past fast_phase");
+  CHECK((offsets({1000, 1000, 3000, 9000, 4000}) == V{1000, 4000, 7000}), "a fast phase of one resend");
+  CHECK((offsets({5000, 15000, 60000, 60000, 1000}) == V{5000, 10000, 15000}), "fast_max_gap below fast_interval: every fast_interval");
+  CHECK((offsets({3000, 2000, 5000, 10000, 4000}) == V{3000, 8000}), "fast_interval past fast_phase: still the first resend");
+  // Every allowed setting gives rising times, also with a phase of 10 minutes and the longest gaps.
+  bool rising = true;
+  for (uint32_t f : {500u, 1000u, 7000u, 10000u}) for (uint32_t ph : {1000u, 45000u, 600000u}) for (uint32_t g : {500u, 4000u, 600000u}) {
+    uint32_t e = 0;
+    for (int k = 0; k < 2000; k++) { const uint32_t n = delivery_next_offset({f, ph, 1000, 3600000, g}, e); rising &= n > e; e = n; }
+  }
+  CHECK(rising, "times always rise");
 }
 
 // --- 2. confirm on the first direct reply --------------------------------------------------------------------
@@ -320,11 +342,12 @@ static void test_missed_white() {
 static void test_mismatch_resend() {
   FastconController c;
   fresh(c);
+  c.set_delivery_timing(1000, 32000, 60000, 180000, 600000);  // only doubling, for room between the resends
   set_red(c);
   run_until(c, T0 + 20000);  // attempts at 0, 1, 2, 4, 8, 16 s; the next is due at 32 s
   CHECK(c.deliveries_.size() == 1 && c.deliveries_[0].last_attempt == T0 + 16000 &&
             c.deliveries_[0].next_at == T0 + 32000,
-        "backoff: last attempt at 16 s, next at 32 s");
+        "last attempt at 16 s, next at 32 s");
   const uint16_t n = c.deliveries_[0].attempts;
   hear(c, reply(7, BLUE200, 11));  // the state before the command is unknown: not applied yet
   CHECK(c.delivery_pending() == 1 && c.deliveries_[0].mismatches == 1, "mismatch counted, not overridden");
@@ -338,7 +361,7 @@ static void test_mismatch_resend() {
   CHECK(c.deliveries_[0].attempts == n + 1, "but never sooner than fast_interval after the last resend");
   run_until(c, T0 + 21001);
   CHECK(c.deliveries_[0].attempts == n + 2, "fast_interval after the last resend");
-  CHECK(c.deliveries_[0].next_at == T0 + 32000, "then back on the backoff grid");
+  CHECK(c.deliveries_[0].next_at == T0 + 32000, "then back on the schedule");
   // Cap: two early resends per delivery; later mismatches keep the normal schedule.
   hear(c, reply(7, BLUE200, 13));
   run_until(c, T0 + 25000);
@@ -478,24 +501,21 @@ static void test_schedule_and_give_up() {
   std::vector<uint32_t> times = {0};
   uint32_t last_seen = T0;
   bool listened_between = false;
-  while (c.delivery_pending() && g_now - T0 < 300000) {
+  while (c.delivery_pending() && g_now - T0 < 400000) {
     g_now++;
     c.loop();
     if (c.delivery_pending() && c.deliveries_[0].last_attempt != last_seen) {
       last_seen = c.deliveries_[0].last_attempt;
       times.push_back(last_seen - T0);
     }
-    if (g_now == T0 + 90000 || g_now == T0 + 28000) listened_between |= c.pairing_;
+    if (g_now == T0 + 90000 || g_now == T0 + 170000) listened_between |= c.pairing_;
   }
-  // 0, 1, 2, 4, 8, 16 s; at 32 s six queries are unanswered: slow mode at once (no send), then 92 and 152 s.
-  const std::vector<uint32_t> want = {0, 1000, 2000, 4000, 8000, 16000, 92000, 152000};
-  CHECK(times == want, "backoff, then slow mode after six unanswered queries");
-  CHECK(log_count("DELIVERY slow light=7 after 6 unanswered queries") == 1, "the switch to slow mode is logged");
+  CHECK(times == default_sends(), "a silent lamp: often for a minute, then once a minute");
   const DeliveryReport *r = last("failed");
-  CHECK(r && r->attempts == 8 && r->elapsed_ms == 180000 && r->reason == "no_reply", "failed at 3 min, 8 attempts");
-  CHECK(r && r->direct_attempts == 3 && r->relay_attempts == 5, "3 direct, the rest relayed");
+  CHECK(r && r->attempts == 21 && r->elapsed_ms == 300000 && r->reason == "no_reply", "failed at 5 min, 21 sends");
+  CHECK(r && r->direct_attempts == 3 && r->relay_attempts == 18, "3 direct, the rest relayed");
   CHECK(!listened_between, "between slow attempts the bridge does not keep listening");
-  CHECK(!c.pairing_ || g_now - T0 < 180000 + 5000, "no listen left running");
+  CHECK(!c.pairing_ || g_now - T0 < 300000 + 5000, "no listen left running");
   CHECK(log_count("DELIVERY failed light=7") == 1, "a DELIVERY failed log line");
   // Configured timing.
   FastconController s;
@@ -920,20 +940,293 @@ static void test_fast_slots() {
   CHECK(!c.deliveries_[4].fast && c.deliveries_[4].waiting, "the other keeps waiting");
   run(c, 1100);
   CHECK(c.deliveries_[3].attempts == 2, "its backoff starts: a resend 1 s later");
-  // At 32 s lights 8, 9 and 10 have six unanswered queries each: slow mode, their slots go to light 12.
-  run_until(c, T0 + 31000);
+  // At 16 s lights 8, 9 and 10 have had six sends each and light 12 waits: they give up their slots. 12 goes first, then
+  // 8 and 9 again, which send at once; 10 has to wait.
+  run_until(c, T0 + 15900);
   CHECK(c.deliveries_[4].light == 12 && c.deliveries_[4].waiting && c.deliveries_[4].attempts == 1, "12 still waits");
-  run_until(c, T0 + 33500);
-  CHECK(!c.deliveries_[0].fast && !c.deliveries_[1].fast && !c.deliveries_[2].fast, "8, 9, 10 in slow mode");
-  CHECK(c.deliveries_[4].fast && c.deliveries_[4].attempts == 2, "12 promoted: a resend 1 s later");
+  CHECK(c.deliveries_[0].attempts == 6 && c.deliveries_[2].attempts == 6, "8 and 10: 0, 1, 2, 4, 8, 12 s");
+  run_until(c, T0 + 17100);
+  CHECK(c.deliveries_[4].fast && c.deliveries_[4].attempts == 2, "12 got a slot: a resend 1 s later");
+  CHECK(c.deliveries_[0].fast && c.deliveries_[1].fast && c.deliveries_[0].attempts == 7, "8 and 9 go on, with the send due at 16 s");
+  CHECK(!c.deliveries_[2].fast && c.deliveries_[2].waiting && c.deliveries_[2].attempts == 6, "10 waits");
+  CHECK(log_count("DELIVERY wait light=10 after 6 sends") == 1, "logged");
+  run_until(c, T0 + 20100);
+  CHECK(c.deliveries_[0].attempts == 8, "8's fast phase goes on where it was: the next send 4 s later");
   // A light that waits is still resent in slow mode (here every 5 s).
   FastconController w;
   fresh(w);
-  w.set_delivery_timing(1000, 32000, 5000, 180000);
+  w.set_delivery_timing(1000, 32000, 5000, 180000);  // slow_interval 5 s
   for (int id = 7; id <= 11; id++) w.lamp_set({id}, true, 200, 255, 0, 0, -1, -1);
   run(w, 10500);
   CHECK(w.deliveries_[4].light == 11 && w.deliveries_[4].waiting && w.deliveries_[4].attempts == 3,
         "waiting: resent every slow_interval (0, 5, 10 s)");
+}
+
+// Many silent lamps: each gets its turn soon and its whole minute, the fast phase never holds more than its 4 lights,
+// and the queue stays usable.
+static void test_many_silent() {
+  for (int n : {6, 13}) {
+    FastconController c;
+    fresh(c, 3);
+    std::string lamps = "50\t0\t43169\tZ";
+    std::vector<int32_t> ids;
+    for (int i = 1; i <= n; i++) { ids.push_back(i); lamps += "\n" + std::to_string(i) + "\t0\t43169\tA"; }
+    c.set_lamps(lamps);
+    c.lamp_set(ids, true, 200, 255, 0, 0, -1, -1);
+    std::vector<uint32_t> second(n + 1, 0);
+    size_t fast_max = 0, minute = 0;
+    uint32_t fast_until = 0, wait_max = 0;
+    int probe = 0;
+    while (c.delivery_pending() && g_now - T0 < 400000) {
+      run(c, 1);
+      size_t fast = 0;
+      for (auto &d : c.deliveries_) {
+        fast += d.fast;
+        if (d.attempts >= 2 && !second[d.light]) second[d.light] = g_now - T0;
+      }
+      fast_max = std::max(fast_max, fast);
+      if (fast) fast_until = g_now - T0;
+      if (g_now - T0 == 60000) minute = air.size();
+      if (g_now % 1709 == 0) {  // a new command for another lamp: when is it first on air?
+        const uint32_t t = g_now;
+        const size_t from = air.size();
+        c.queueCommand(50, c.lamp_frame(50, {0xb2, 0, 0, static_cast<uint8_t>(probe++), 0, 0}));
+        bool out = false;
+        while (!out && g_now - t < 20000) {
+          run(c, 1);
+          for (size_t i = from; i < air.size(); i++) out |= is_control(decode(air[i].rf), 50);
+        }
+        wait_max = std::max(wait_max, g_now - t);
+      }
+    }
+    CHECK(fast_max == FastconController::DELIVERY_FAST_MAX, "never more than 4 lights in the fast phase");
+    uint32_t second_max = 0;
+    for (int i = 1; i <= n; i++) second_max = std::max(second_max, second[i]);
+    CHECK(second_max <= (n == 6 ? 18000u : 50000u), "a lamp that missed the first send does not wait for the silent ones' whole minute");
+    int least = 99, most = 0;
+    for (auto &r : reports)
+      if (r.event == "failed") { least = std::min(least, (int) r.attempts); most = std::max(most, (int) r.attempts); }
+    CHECK(count("failed") == static_cast<size_t>(n) && least >= 19 && most <= 22, "every lamp gets its sends");
+    CHECK(fast_until < (n == 6 ? 105000u : 210000u), "all fast phases are over in time for give_up");
+    // 4 lights, about 18 sends each, a power and a state frame 3 times each, and the queries; commands for lamp 50 too.
+    CHECK(minute <= 600, "at most 600 frames in the first minute (40% of the time on air)");
+    CHECK(wait_max <= 1000, "a new command for another lamp is on air within a second");
+    if (failures) printf("  %d silent: second send by %u ms, %d..%d sends, fast until %u ms, %zu frames in 60 s, wait %u ms\n",
+                         n, (unsigned) second_max, least, most, (unsigned) fast_until, minute, (unsigned) wait_max);
+  }
+  // Lamps that answer but never show what was asked take turns too.
+  FastconController a;
+  fresh(a);
+  for (int id = 7; id <= 11; id++) a.lamp_set({id}, true, 200, 255, 0, 0, -1, -1);
+  for (int s = 1; s <= 20; s++) {
+    run(a, 1000);
+    for (int id = 7; id <= 10; id++) hear(a, reply(static_cast<uint8_t>(id), BLUE200, static_cast<uint8_t>(s)));
+  }
+  CHECK(a.deliveries_.size() == 5 && a.deliveries_[4].light == 11 && a.deliveries_[4].fast && a.deliveries_[4].attempts >= 2,
+        "a waiting light gets its turn");
+}
+
+// --- 15a. the power command to a lamp that is never heard ---------------------------------------------------------
+static bool is_power(const Frame &f, uint8_t light) { return is_control(f, light) && f.data[0] == 0x22 && f.data[2] == 0x80; }
+static void test_power_cap() {
+  FastconController c;
+  fresh(c);
+  set_red(c);  // one lamp_set, never answered: it may be on, only unheard
+  run(c, 310000);
+  size_t power = 0, state = 0;
+  uint32_t last_power = 0;
+  for (auto &x : aired()) {
+    if (is_power(x.second, 7)) { power++; last_power = x.first - T0; }
+    else state += is_control(x.second, 7);
+  }
+  CHECK(last("failed") && last("failed")->attempts == 21, "all 21 sends");
+  CHECK(power == 4, "the power command: twice direct and twice relayed, no more");
+  CHECK(last_power >= 8000 && last_power < 12000, "the last one with the send at 8 s");
+  CHECK(state >= 20, "the state with every send");
+  // Off: every resend carries it, for the whole time, and never a power command.
+  FastconController o;
+  fresh(o);
+  o.lamp_set({7}, false, -1, -1, -1, -1, -1, -1);
+  run(o, 310000);
+  power = state = 0;
+  for (auto &x : aired()) { power += is_power(x.second, 7); state += is_control(x.second, 7); }
+  CHECK(power == 0 && state >= 20, "off is sent 21 times");
+  // A lamp that never reads back: all its sends are relayed.
+  FastconController n;
+  fresh(n);
+  n.add_delivery_no_readback(7);
+  n.set_delivery_no_readback_repeats(5);
+  set_red(n);
+  run(n, 10000);
+  power = state = 0;
+  for (auto &x : aired()) { const bool p = is_power(x.second, 7); power += p; state += !p && is_control(x.second, 7); }
+  CHECK(power == 2 && state == 5, "no_readback: twice, the state 5 times");
+}
+
+// --- 15b. a reply that asks for the next send, with others waiting for the slot --------------------------------------
+static uint16_t attempts_of(FastconController &c, uint8_t light) {
+  for (auto &d : c.deliveries_)
+    if (d.light == light) return d.attempts;
+  return 0;
+}
+static void test_reply_before_lending() {
+  for (int others : {4, 8, 12}) {
+    FastconController c;
+    fresh(c);
+    set_red(c, 7);
+    for (int i = 0; i < others; i++) set_red(c, static_cast<uint8_t>(60 + i));
+    run_until(c, T0 + 13000);
+    CHECK(attempts_of(c, 7) == 6, "six sends: the next one would lend the slot");
+    hear(c, reply(7, BLUE200, 11));  // not applied yet
+    run(c, 5);
+    CHECK(attempts_of(c, 7) == 7, "sent at once");
+    CHECK(c.deliveries_[0].light == 7 && c.deliveries_[0].early == 1, "with one early resend used");
+    CHECK(log_count("DELIVERY wait light=7") == 0, "the slot is not lent instead");
+    run(c, 4000);
+    CHECK(log_count("DELIVERY wait light=7") == 1, "but when the next one is due");
+  }
+  // The send is due by then anyway (no gap longer than fast_interval): sent too, but the lamp can't keep the slot so.
+  FastconController c;
+  fresh(c);
+  c.set_delivery_timing(1000, 60000, 60000, 300000, 1000);
+  for (int id = 7; id <= 14; id++) set_red(c, static_cast<uint8_t>(id));
+  run_until(c, T0 + 5500);
+  CHECK(attempts_of(c, 7) == 6, "0, 1, 2, 3, 4, 5 s");
+  for (int s = 1; s <= 5; s++) {
+    hear(c, reply(7, BLUE200, static_cast<uint8_t>(s)));
+    run(c, 1000);
+    if (s == 1)
+      CHECK(attempts_of(c, 7) == 7 && log_count("DELIVERY wait light=7") == 0, "asked for: sent, the slot not lent first");
+  }
+  CHECK(log_count("DELIVERY wait light=7") == 1, "after at most two such sends the others get their turn");
+}
+
+// --- 15c. a pairing session: resends wait ----------------------------------------------------------------------------
+static size_t pairing_frames(uint32_t from) {  // the default key: neither of the two this test decodes
+  size_t n = 0;
+  for (auto &x : aired(from)) n += !x.second.ok;
+  return n;
+}
+static void test_pairing_pause() {
+  size_t alone = 0;
+  for (int silent : {0, 4, 13}) {
+    FastconController c;
+    fresh(c, 3);
+    for (int i = 1; i <= silent; i++) set_red(c, static_cast<uint8_t>(i));
+    run(c, 3000);
+    std::vector<uint16_t> before;
+    std::vector<uint32_t> due;
+    for (auto &d : c.deliveries_) { before.push_back(d.attempts); due.push_back(d.next_at - g_now); }
+    const uint32_t start = g_now;
+    c.start_pairing({200}, 60, "", "", false);
+    run(c, 59900);
+    CHECK(c.pairing_, "still pairing");
+    const size_t frames = pairing_frames(start);
+    if (silent == 0) alone = frames;
+    CHECK(alone >= 170 && frames * 100 >= alone * 93, "pairing keeps its pace");
+    CHECK(c.deliveries_.size() == static_cast<size_t>(silent), "nothing ended");
+    bool same = true;
+    for (size_t i = 0; i < c.deliveries_.size(); i++) same &= c.deliveries_[i].attempts == before[i];
+    CHECK(same, "no resend, and none counted");
+    if (silent == 0) continue;
+    CHECK(log_count("DELIVERY paused") == 1, "logged");
+    c.stop_pairing();
+    run(c, 1);
+    CHECK(log_count("DELIVERY goes on") == 1, "logged again");
+    bool on_time = true;
+    for (size_t i = 0; i < c.deliveries_.size(); i++) {
+      const int32_t left = static_cast<int32_t>(c.deliveries_[i].next_at - g_now), want = static_cast<int32_t>(due[i]);
+      on_time &= left >= want - 5 && left <= want + 5;
+    }
+    CHECK(on_time, "every light goes on where it stopped: no burst");
+    run(c, 1500);  // 4.5 s of their time: the lights with a slot have had their fourth send
+    size_t sent = 0;
+    for (size_t i = 0; i < c.deliveries_.size(); i++) sent += c.deliveries_[i].attempts - before[i];
+    CHECK(sent == 4 && c.deliveries_[0].attempts == before[0] + 1, "one send each for the 4 lights in the fast phase");
+    run(c, 16500);  // 21 s of their time: at 4, 8, 12, 16 and 20 s
+    if (silent == 4) CHECK(attempts_of(c, 1) == before[0] + 5, "the fast phase goes on too, and isn't cut short");
+    // give_up counts from the lamp_set, pairing or not.
+    run_until(c, T0 + 301000);
+    CHECK(c.delivery_pending() == 0 && count("failed") == static_cast<size_t>(silent), "failed after 5 minutes");
+    CHECK(last("failed")->elapsed_ms >= 300000 && last("failed")->elapsed_ms < 300100, "no later");
+    CHECK(c.delivery_memory_of_(1, g_now).silent == 0, "such a failure is no sign of a lamp that never answers");
+  }
+  // Only the time it could send counts for direct_window: still direct after the pause.
+  FastconController c;
+  fresh(c);
+  set_red(c);
+  run(c, 500);
+  c.start_pairing({200}, 60, "", "", false);
+  run(c, 20000);
+  hear(c, reply(7, BLUE200, 9));  // not applied yet: its resend waits as well, and is the first one after
+  run(c, 1000);
+  CHECK(attempts_of(c, 7) == 1, "waits");
+  c.stop_pairing();
+  run(c, 5);
+  CHECK(attempts_of(c, 7) == 2 && !c.deliveries_[0].forward && c.deliveries_[0].early == 1, "sent, direct");
+  // Commanded during the session: sent at once, its resends come after. Lamps that never read back get their series.
+  FastconController p;
+  fresh(p);
+  p.add_delivery_no_readback(9);
+  p.start_pairing({200}, 60, "", "", false);
+  run(p, 5000);
+  set_red(p);
+  set_red(p, 9);
+  run(p, 10000);
+  size_t state = 0;
+  for (auto &x : aired()) state += is_control(x.second, 7) && !is_power(x.second, 7);
+  CHECK(state == 1 && attempts_of(p, 7) == 1, "its first send only");
+  CHECK(last("unconfirmed") && last("unconfirmed")->attempts == 3, "no_readback: its 3 sends");
+  p.stop_pairing();
+  run(p, 1100);
+  CHECK(attempts_of(p, 7) == 2, "a second later the next");
+  // A listen is no pairing session.
+  FastconController l;
+  fresh(l);
+  set_red(l);
+  l.listen(60);
+  run(l, 10000);
+  CHECK(attempts_of(l, 7) == 5, "a listen pauses nothing");
+}
+
+// --- 15d. handlers can tell a resend from a new command ---------------------------------------------------------------
+static void test_resend_notices() {
+  FastconController c;
+  fresh(c);
+  std::vector<std::pair<int, bool>> commanded, replaced;
+  bool nested = false;
+  c.add_on_light_state_replaced_callback([&](uint8_t id) { replaced.push_back({id, c.command_is_resend()}); });
+  c.add_on_light_commanded_callback([&](uint8_t id) {
+    if (id == 7 && c.command_is_resend() && !nested) {
+      nested = true;
+      c.queueCommand(8, c.lamp_frame(8, {0x64, 0, 0, 0, 0, 0}));  // a handler's own command is a new one
+    }
+  });
+  c.add_on_light_commanded_callback([&](uint8_t id) { commanded.push_back({id, c.command_is_resend()}); });
+  set_red(c);
+  CHECK(commanded.size() == 1 && !commanded[0].second && !replaced[0].second, "the command itself");
+  commanded.clear();
+  replaced.clear();
+  run(c, 1100);
+  CHECK((commanded == std::vector<std::pair<int, bool>>{{8, false}, {7, true}}), "the resend, and the handler's command");
+  bool right = !replaced.empty();
+  for (auto &r : replaced) right &= r.second == (r.first == 7);
+  CHECK(right, "the same for light_state_replaced");
+  CHECK(!c.command_is_resend() && !c.delivery_resending_, "over");
+  // When the last new command settled: a resend does not start that again, a new command does.
+  CHECK(c.light_command_settling(7, 3000), "just sent");
+  run_until(c, T0 + 4100);
+  CHECK(c.light_recently_commanded(7, 3000) && !c.light_command_settling(7, 3000), "resent at 4 s");
+  set_red(c);
+  CHECK(c.light_command_settling(7, 3000), "a new command");
+  // A resend while the first send is still queued: not settled.
+  FastconController q;
+  fresh(q);
+  q.adv_failures_ = 1;  // the radio takes nothing
+  q.adv_failed_at_ = g_now;
+  set_red(q);
+  for (int i = 0; i < 5000; i++) { q.adv_failed_at_ = ++g_now; q.loop(); }
+  CHECK(attempts_of(q, 7) > 1 && q.light_command_settling(7, 3000), "the command was never on air");
 }
 
 // --- 16. on_delivery calling back in ------------------------------------------------------------------------------
@@ -1365,8 +1658,7 @@ static void test_melk_scan_busy() {
   for (auto &x : aired()) queried |= query_asks(x.second, 7);
   CHECK(!queried, "no delivery query while the MELK scan runs");
   CHECK(log_count("Not listening for replies") == 0, "so no 'not listening' warnings");
-  CHECK(c.delivery_pending() == 1 && c.deliveries_[0].quiet_queries == 0 && c.deliveries_[0].fast,
-        "nothing counted as unanswered: still in the fast phase");
+  CHECK(c.delivery_pending() == 1 && c.deliveries_[0].fast && c.deliveries_[0].query_due, "the query waits, resends go on");
   busy = false;
   run(c, 3000);
   queried = false;
@@ -1393,6 +1685,11 @@ int main() {
   test_memory_bound();
   test_overridden();
   test_fast_slots();
+  test_many_silent();
+  test_power_cap();
+  test_reply_before_lending();
+  test_pairing_pause();
+  test_resend_notices();
   test_reentrant_callback();
   test_stale_overflow();
   test_boundaries();

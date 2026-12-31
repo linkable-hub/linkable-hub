@@ -15,6 +15,8 @@
 //
 // Between two changes for the same lamp the one asked for last wins, in whatever order ESPHome writes them (order_).
 #include "fastcon_group_light.h"
+#include <algorithm>
+#include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include "esphome/components/light/light_state.h"
 #include "fastcon_controller.h"
@@ -118,13 +120,23 @@ void FastconGroupLight::send_(const light::LightColorValues &values) {
   }
   if (ids.empty())
     return;
-  const std::string problem = this->controller_->group_problem(ids, this->type_code_);
+  // Lamps whose own light sends from the other bridge (send_from) get their own command, over the link.
+  std::vector<uint8_t> here = ids;
+  if (LampRouter *router = this->controller_->lamp_router()) {
+    here.erase(std::remove_if(here.begin(), here.end(), [router](uint8_t id) { return router->elsewhere(id); }),
+               here.end());
+    for (uint8_t id : ids)
+      if (router->elsewhere(id))
+        router->send(id, this->light_bytes_(values), millis());
+  }
+  const std::string problem = here.empty() ? "" : this->controller_->group_problem(here, this->type_code_);
   if (problem != this->problem_ && !problem.empty())
     ESP_LOGW(TAG, "Group light: one command per lamp instead of one for all: %s", problem.c_str());
   this->problem_ = problem;
   // The stored group is always all of its lamps: with some left out (above), the rest are selected as a temporary group.
-  const uint8_t stored = ids.size() == this->light_ids_.size() ? this->stored_group_ : 0;
-  this->controller_->group_light_set(ids, this->kind_, this->type_code_, values, this->supports_cwww_, stored);
+  const uint8_t stored = here.size() == this->light_ids_.size() ? this->stored_group_ : 0;
+  if (!here.empty())
+    this->controller_->group_light_set(here, this->kind_, this->type_code_, values, this->supports_cwww_, stored);
   for (uint8_t id : ids) {
     if (board.newer_than(id, order)) {
       this->reread_ = true;

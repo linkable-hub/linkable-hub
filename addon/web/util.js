@@ -47,8 +47,12 @@ const ICONS = {
   group: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   stop: "M6 6h12v12H6z",
   edit: "M4 20l1-4L16 5l3 3L8 19z",
+  map: "M12 3a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM5 16a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM19 16a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM10.900 7.700 6.200 16.300M13.100 7.700l4.700 8.600",
+  pin: "M9 3h6M10 3v6l-3 4h10l-3-4V3M12 13v8",
   key: "M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 12.500 20 3.500M16 7.500l3 3",
   add: "M12 5v14M5 12h14",
+  less: "M5 12h14",
+  whole: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   save: "M12 4v11M7 10.500l5 5 5-5M4 20h16",
 };
 export function icon(name) {
@@ -60,6 +64,19 @@ export function icon(name) {
   path.setAttribute("d", ICONS[name]);
   svg.append(path);
   return svg;
+}
+
+// The same as h() for drawings.
+export function draw(tag, props, ...kids) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(props || {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (name === "k") node.dataset.k = value;
+    else if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+    else node.setAttribute(name, value);
+  }
+  node.append(...kids.flat(9).filter(x => x !== undefined && x !== null && x !== false && x !== ""));
+  return node;
 }
 
 export const iconButton = (name, label, onclick, props) =>
@@ -106,6 +123,7 @@ export function choose(title, options, current, done) {
         onclick: () => { node.close(); done(value); }},
       h("span", {class: "radio"}), h("span", null, text, more && h("small", null, more))))),
     h("div", {class: "dialog-end"}, h("button", {type: "button", class: "plain", onclick: () => node.close()}, "Cancel")));
+  return node;
 }
 
 export function askNumber(title, text, current, done) {

@@ -450,6 +450,8 @@ esp_err_t esp_ble_gatts_send_indicate(esp_gatt_if_t, uint16_t conn, uint16_t h, 
   return 0;
 }
 
+static fastcon::SendFrom g_send21 = fastcon::SendFrom::THIS;  // send_from of light 21 in the next Bridges
+
 // ---- two bridges ----------------------------------------------------------------------------------------------------
 struct Bridges {
   Stack stack;
@@ -493,6 +495,8 @@ struct Bridges {
       if (readback) {
         for (auto [l, s] : {std::pair{&light21, &state21}, std::pair{&light23, &state23}}) {
           l->set_controller(&primary_fc);
+          if (l == &light21)
+            l->set_send_from(g_send21);
           l->set_state_from_replies(true);
           l->setup_state(s);
           l->setup();
@@ -1689,6 +1693,98 @@ static void test_a_relayed_command_ends_the_primary_own() {
   CHECK(left == 1);
 }
 
+// The primary's own delivery manager sends a command again every few seconds. The lamp is asked about all the same.
+static void test_readback_while_the_primary_resends() {
+  for (int lamps : {1, 4}) {
+    Bridges b(true, true, 0, true, 60000);
+    std::vector<int32_t> ids = {21};
+    for (int i = 1; i < lamps; i++) {
+      ids.push_back(30 + i);
+      b.primary.readback_.add_light(30 + i);
+    }
+    b.run(5000);
+    b.primary_fc.set_delivery(true);
+    b.stack.cur = 0;
+    b.primary_fc.lamp_set(ids, true, 200, 255, 0, 0, -1, -1);
+    const uint32_t from = g_now;
+    uint32_t first = 0, routine = 0;
+    while (g_now - from < 150000) {
+      b.tick();
+      for (const auto &l : b.primary.readback_.lights_) {
+        if (l.id == 21 && l.asked && first == 0)
+          first = g_now - from;
+        if (l.id == 23 && l.asked && l.asked_at - from < 200000 && routine == 0)
+          routine = g_now - from;
+      }
+    }
+    CHECK(b.primary_fc.delivery_pending() == (size_t) lamps);  // still being resent
+    CHECK(first >= 5000 && first <= 13000);
+    CHECK(routine > 0);  // the routine questions go on
+  }
+}
+
+// ... and its question at the secondary goes on. A new command still ends it, and an answer from before does not count.
+static void test_a_resend_leaves_the_secondary_question() {
+  Bridges b(true, true, 0, true);
+  b.run(3000);
+  b.primary_fc.set_delivery(true);
+  b.stack.cur = 0;
+  b.primary_fc.lamp_set({21}, true, 200, 255, 0, 0, -1, -1);
+  b.run(7500);
+  CHECK(b.primary.readback_.fresh(21) && b.secondary_fc.query_retry_list_.size() == 1);  // asked
+  const uint16_t sends = b.primary_fc.deliveries_[0].attempts;
+  b.run(1000);
+  CHECK(b.primary_fc.deliveries_[0].attempts == sends + 1);
+  CHECK(b.primary.readback_.fresh(21) && b.secondary_fc.query_retry_list_.size() == 1);
+  b.stack.cur = 0;
+  b.primary_fc.lamp_set({21}, true, 100, 255, 0, 0, -1, -1);
+  CHECK(!b.primary.readback_.fresh(21));
+  b.run(300);
+  CHECK(b.secondary_fc.query_retry_list_.empty());
+  secondary_hears(b, 21, {0x64, 0, 0xff, 0, 0, 0});
+  b.run(4500);
+  CHECK(b.replies.empty() && !b.primary.readback_.fresh(21) && b.state21.performs == 0);
+  b.run(4000);
+  CHECK(b.primary.readback_.fresh(21));
+  // A command in the same loop pass as a resend of that light is noticed too.
+  bool sent = false, noticed = true;
+  b.primary_fc.add_on_light_state_replaced_callback([&](uint8_t id) {
+    if (id != 21 || sent || !b.primary_fc.command_is_resend())
+      return;
+    sent = true;
+    b.primary_fc.queueCommand(21, b.primary_fc.lamp_frame(21, {0x20, 0, 0, 0, 0, 0}));
+    noticed = !b.primary.readback_.fresh(21);
+  });
+  b.run(8000);
+  CHECK(sent && noticed);
+}
+
+// A lamp_set through the link is the secondary's delivery: a lamp it never hears gets few power commands.
+static void test_a_relayed_command_has_few_power_commands() {
+  Bridges b;
+  b.run(3000);
+  b.secondary_fc.set_delivery(true);
+  int power = 0, all = 0;
+  uint32_t last = 0;
+  b.secondary_fc.add_on_light_state_replaced_callback([&](uint8_t id) {
+    // The newest frame in the queue: a power command is one byte of light data.
+    for (const auto &s : b.secondary_fc.queue_.slots_)
+      if (s.target == 21 && id == 21) {
+        all++;
+        if (s.submissions.back().packets.back().required) {
+          power++;
+          last = g_now;
+        }
+      }
+  });
+  const uint32_t from = g_now;
+  b.stack.cur = 0;
+  b.primary.lamp_set(21, true, 200, 255, 0, 0, -1, -1);
+  b.run(305000);
+  CHECK(b.secondary_fc.delivery_pending() == 0 && all - power == 9);
+  CHECK(power == 4 && last - from < 12000);
+}
+
 static void test_readback_now() {
   Bridges b(true, true, 0, true);
   b.run(3000);
@@ -1787,8 +1883,14 @@ static void test_readback_polls_and_names_silent_lamps() {
     b.run(59500);
   }
   b.primary.update();
-  CHECK(b.not_answering.state == "light 23" && b.not_answering.published == 3);
+  CHECK(b.not_answering.state == "Lamp" && b.not_answering.published == 3);
   CHECK(b.results.empty() && light_adverts(b, 0) == 0);  // the primary itself sends nothing
+  b.state23.name = "Gate";  // without a name in the lamp list: that of the light entity
+  b.primary.update();
+  CHECK(b.not_answering.state == "Gate");
+  (&b.state23)->internal = true;
+  b.primary.update();
+  CHECK(b.not_answering.state == "light 23");
 }
 
 // Lamp reports on the primary, for its light entities 21 and 23; `own`: also with its own readback.
@@ -2091,7 +2193,10 @@ static void test_commands_from_a_callback_while_the_link_ends() {
   CHECK(calls >= 4 && b.up());
 }
 
+#include "route_tests.h"
+
 int main() {
+  route_tests();
   setvbuf(stdout, nullptr, _IONBF, 0);
   RUN(test_readback_after_a_command);
   RUN(test_no_readback_while_the_command_waits);
@@ -2100,6 +2205,9 @@ int main() {
   RUN(test_a_command_ends_the_secondary_older_command);
   RUN(test_a_relayed_command_ends_the_primary_own);
   RUN(test_a_relayed_command_ends_the_primary_group);
+  RUN(test_readback_while_the_primary_resends);
+  RUN(test_a_resend_leaves_the_secondary_question);
+  RUN(test_a_relayed_command_has_few_power_commands);
   RUN(test_readback_now);
   RUN(test_readback_now_before_the_link);
   RUN(test_a_relayed_color_reaches_a_white_entity);

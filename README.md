@@ -11,7 +11,7 @@ Local, no cloud account. By **Chris Valentino** ([@tofuweasel](https://github.co
 Ask for help, show your lamps or just say hello. Bugs and decisions stay on GitHub.
 
 **Experimental.** Option names can still change, so read the [changelog](CHANGELOG.md) before you update.
-**New: [0.1.0](docs/releases/0.1.0.md)**, with a list of what I need help testing.
+**New: [0.1.0](docs/releases/0.1.0.md)**, with a list of what I need help testing. Next version early: [the beta](docs/BETA.md).
 
 ## What works
 
@@ -21,11 +21,13 @@ Ask for help, show your lamps or just say hello. Bugs and decisions stay on GitH
 | White | yes | - |
 | Several lamps as one light | [yes](docs/protocols/fastcon.md#group-lights) | - |
 | Shows the lamp's real state | [yes, opt-in](docs/protocols/fastcon.md#state_from_replies-opt-in); lamps often miss the question | no way found |
-| Checks and resends | [groups and one action, opt-in](docs/protocols/fastcon.md#delivery-manager-opt-in) | - |
+| Checks and resends | [opt-in](docs/protocols/fastcon.md#delivery-manager-opt-in) | - |
 | Built-in effects | a few tried | Rainbow checked, the rest sent as the app does |
 | Light shows | [experimental](docs/SHOWS.md) | - |
 | Pairing, your own key | [yes](docs/protocols/fastcon.md#pairing-one-named-lamp) | not needed |
 | Two linked ESP32s | [very experimental](docs/BRIDGE_LINK.md) | - |
+
+Single colors and groups are stable. Scenes with animations (light shows) are experimental.
 
 Other lamp types are untested: [tell me about yours](docs/ADD_YOUR_LAMP.md). Full list with limits:
 [docs/STATUS.md](docs/STATUS.md). Models: [docs/SUPPORTED_DEVICES.md](docs/SUPPORTED_DEVICES.md).
@@ -34,12 +36,33 @@ Other lamp types are untested: [tell me about yours](docs/ADD_YOUR_LAMP.md). Ful
 
 You need an ESP32 and ESPHome. It runs on the latest ESPHome, 2026.12.2, and also builds with 2026.10.1.
 
+- **ESP32:** a small board with Wi-Fi and Bluetooth, here called the bridge. The examples are for a plain ESP32 dev board
+  (`esp32dev`). Put it where its Bluetooth reaches the lamps.
+- **ESPHome:** the program that builds the bridge's firmware from a text file (YAML) and puts it on the board ("flashing").
+  New to it? [Install it](https://esphome.io/install/): pick the **pip** tab, because the steps below use the command line.
+  Then check that `esphome version` prints a number.
+- **Mesh key:** the password of your lamp network, 8 hex digits (0-9, a-f). **Light ID:** a lamp's number in that network.
+
+Where to start:
+
+| You | Go to |
+|---|---|
+| have lamps in the BRMesh app and an ESP32 | [First bridge](#first-bridge-step-by-step) |
+| use another FastCon component for ESPHome | [Switching](#switching-from-another-fastcon-component) |
+| have new lamps and no app | [No app](#no-app-or-no-esp32) |
+| are stuck | [Something doesn't work](docs/TROUBLESHOOTING.md) |
+
+Examples:
+
 | You have | Start from |
 |---|---|
 | BRMesh / FastCon lamps | [examples/fastcon-basic.yaml](examples/fastcon-basic.yaml) |
 | MELK lamps | [examples/melk-basic.yaml](examples/melk-basic.yaml) |
 | Both, on one ESP32 | [examples/melk-fastcon.yaml](examples/melk-fastcon.yaml) |
 | Lamps one ESP32 can't all reach | [primary](examples/bridge-link-primary.yaml) and [secondary](examples/bridge-link-secondary.yaml) |
+
+**ESP32-S3 board and nothing shows over USB?** Many have a separate USB-serial chip (CH340 and similar). Add
+`hardware_uart: UART0` under `logger:`. Logs over Wi-Fi work either way.
 
 Then, if you like, add the [Home Assistant add-on](addon/DOCS.md#install) (experimental): one page with your lamps, groups,
 effects, shows and bridges.
@@ -56,7 +79,8 @@ effects, shows and bridges.
    pip install cryptography
    python3 scripts/brmesh_import.py <file> --secrets <your secrets.yaml>
    ```
-3. Put the lamps in your config and flash it:
+3. Put the lamps in your config and flash it. This is only the lamp part. A full config also has `esphome:`, `wifi:` and
+   `api:`, as in [the example](examples/fastcon-basic.yaml); see [First bridge](#first-bridge-step-by-step).
 
 ```yaml
 esp32:
@@ -65,7 +89,7 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://linkable-hub/linkable-hub@v0.1.0
+  - source: github://linkable-hub/linkable-hub@v0.2.0-beta.1
     components: [fastcon]
 
 esp32_ble:
@@ -84,16 +108,85 @@ light:
     gamma_correct: 1.0          # same as the examples (ESPHome's default is 2.8)
 ```
 
-No export? [Pair a reset lamp with the ESP32](docs/protocols/fastcon.md#pairing-one-named-lamp) under a key of your own.
+The short config above has lights only. Pairing, the self-test and the other actions come with
+[packages/fastcon.yaml](packages/fastcon.yaml), which [the example](examples/fastcon-basic.yaml) includes.
+
 The BRMesh app keeps working until you move lamps to your own key ([more](docs/STATUS.md#next-to-the-original-app)).
+
+#### First bridge, step by step
+
+For lamps that are in the BRMesh app on Android. The import was tried with exports from the Android app only.
+
+1. Get this repo and make your secrets file:
+   ```
+   git clone https://github.com/linkable-hub/linkable-hub
+   cd linkable-hub/examples
+   cp secrets.example.yaml secrets.yaml
+   ```
+2. Open `secrets.yaml` in a text editor. Fill in your Wi-Fi name and password, and make `api_key` with the command
+   written there. Leave `fastcon_mesh_key` and `bridge_link_key` as they are. Never share this file.
+3. Export your network in the BRMesh app, copy the file to this computer, and import it:
+   ```
+   pip install cryptography
+   python3 ../scripts/brmesh_import.py <the export file> --secrets secrets.yaml
+   ```
+   It puts the mesh key into `secrets.yaml` and prints a `light:` block with your lamps. The key is never shown.
+4. Open `fastcon-basic.yaml`. Replace its `light:` block with the printed one.
+5. Check it: `esphome config fastcon-basic.yaml` must end with "Configuration is valid!".
+6. Connect the ESP32 with a USB cable and flash it: `esphome run fastcon-basic.yaml`. Later updates go over Wi-Fi.
+7. Home Assistant finds the new device by itself (Settings, Devices & services). It asks for the encryption key: that is
+   `api_key` from `secrets.yaml`.
+8. **Did it work?** Switch one light in Home Assistant. The lamp should react right away. If not:
+   [Something doesn't work](docs/TROUBLESHOOTING.md).
+
+Home Assistant shows what the bridge sent, not what the lamp did. The lamp's real state is
+[opt-in](docs/protocols/fastcon.md#state_from_replies-opt-in).
+
+Do you build your bridges in the ESPHome page inside Home Assistant? Then make a device there, replace its `esp32:` block
+with the one above, and add the rest of the short config. That gives you lights without the actions.
+
+#### Switching from another FastCon component
+
+Your lamps keep their mesh key and light IDs. Nothing is paired again, and the BRMesh app keeps working.
+
+1. Keep a copy of your old config.
+2. Replace the old `external_components:` entry with the one above. Keep `mesh_key` and each light's `light_id` and `name`.
+3. Check `light_type` of each light. Without it a light is `rgbw`, the one type verified so far. A light without
+   `controller_id` uses the `fastcon:` block with `id: fastcon_controller`.
+4. Run `esphome config <your file>`. It names options this component doesn't know, but not always all at once.
+   Remove them and run it again until it says "Configuration is valid!". Then flash.
+5. If lamps ignore the bridge after the switch, turn them off at the wall once, wait about 5 seconds and turn them on.
+   Don't flick the switch several times: that resets some lamps. ([Why](docs/protocols/fastcon.md#known-issues))
+
+Other FastCon components were not tried side by side with this one, so tell me what you had to change. Coming from the
+ESP BLE Bridge add-on? There is [an importer](docs/protocols/fastcon.md#importing-from-the-esp-ble-bridge-add-on).
+
+#### No app, or no ESP32
+
+- **No app, or an iPhone:** do steps 1, 2 and 5 to 7 of [First bridge](#first-bridge-step-by-step), with a key of your own
+  instead of the import: make one with `openssl rand -hex 4` and put it in `secrets.yaml` as `fastcon_mesh_key`. Then
+  [pair the lamp](docs/protocols/fastcon.md#pairing-one-named-lamp): start the search first, then switch the lamp on. The
+  actions for it are in Home Assistant under Developer tools, Actions, as `esphome.<device name>_fastcon_pair_device`. A new
+  lamp needs no reset. Lamps are paired one at a time, and each needs a `light:` entry and a new flash, unless you use the
+  new [lamp slots](docs/protocols/fastcon.md#lamp-slots) (not tried on a real lamp yet).
+- **No ESP32:** you need one to pair a lamp without the app. The add-on can try the Bluetooth of the computer that runs
+  Home Assistant, but only for lamps whose key it already has, and that is
+  [not tried with a real lamp yet](addon/DOCS.md#lamps-without-an-esp32).
 
 ### MELK
 
 Find the lamp's Bluetooth address with a scanner app (it shows as `MELK-OA21` plus two characters), put it in
-[the example](examples/melk-basic.yaml), and close the phone app: a lamp takes one connection at a time.
+[the example](examples/melk-basic.yaml), and close the phone app: a lamp takes one connection at a time. The other steps are the same as for the
+[first bridge](#first-bridge-step-by-step), without the import.
+
+## Flashing lights
+
+Some effects and shows flash. Flashing light can cause seizures in people with photosensitive epilepsy. Don't run them where
+someone sensitive can see the lamps.
 
 ## Help and ideas
 
+- [Something doesn't work](docs/TROUBLESHOOTING.md): what you see, and what to try.
 - [Add your lamp](docs/ADD_YOUR_LAMP.md): report a lamp, or work out a new protocol with an AI agent. The North Star is
   every lamp in one place, and I can only test the ones I own.
 - [Vote on ideas](https://github.com/linkable-hub/linkable-hub/issues?q=is%3Aissue+is%3Aopen+label%3Aidea+sort%3Areactions-%2B1-desc)

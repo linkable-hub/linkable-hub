@@ -4,7 +4,7 @@
 // A light show as the firmware holds it (docs/SHOWS.md). show_file.py turns a show file into these bytes; parse_show()
 // checks every value again and trusts none of them. No radio, no ESPHome.
 //
-// "LS" format flags repeat_lo repeat_hi steps colors, then the colors (3 bytes each), then the steps (STEP_BYTES each):
+// "LS" format 0 repeat_lo repeat_hi steps colors, then the colors (3 bytes each), then the steps (STEP_BYTES each):
 // op part level low | color: kind r g b | back color: kind r g b | width 0 | ms:2 | time:4 | first_color colors
 #pragma once
 #include <cstddef>
@@ -16,11 +16,12 @@ namespace light_shows {
 
 static constexpr uint8_t SHOW_FORMAT = 1;
 static constexpr size_t SHOW_HEADER_BYTES = 8, STEP_BYTES = 22;
-static constexpr uint8_t FLAG_FLASHES = 1;
 static constexpr uint8_t STEPS_MAX = 64, COLORS_MAX = 24;
 static constexpr uint16_t REPEAT_MAX = 1000;
-static constexpr uint32_t STEP_TIME_MIN = 100, STEP_TIME_MAX = 600000;  // ms
-static constexpr uint16_t STEP_MS_MIN = 200, STEP_MS_MAX = 60000;       // a period, a turn, the time per lamp
+// ms. The least is what the radio can do, one command in 50 ms: one for a step or a move of a chase, two for a period or
+// a turn (there and back).
+static constexpr uint32_t STEP_TIME_MIN = 50, STEP_TIME_MAX = 600000;
+static constexpr uint16_t MOVE_MS_MIN = 50, PERIOD_MS_MIN = 100, STEP_MS_MAX = 60000;
 
 enum class Op : uint8_t { HOLD = 0, FADE, BREATHE, CHASE, SPIN, LAND };
 enum class Part : uint8_t { ALL = 0, A, B, ACCENT };
@@ -46,7 +47,6 @@ struct Step {
 };
 
 struct Show {
-  bool flashes{false};
   uint16_t repeat{1};  // 0 = until stopped
   std::vector<Color> colors;
   std::vector<Step> steps;
@@ -59,9 +59,8 @@ inline const char *parse_show(const uint8_t *d, size_t len, Show &out) {
     return "not a light show";
   if (d[2] != SHOW_FORMAT)
     return "made for another format version";
-  if ((d[3] & ~FLAG_FLASHES) != 0)
+  if (d[3] != 0)
     return "unknown flags";
-  out.flashes = (d[3] & FLAG_FLASHES) != 0;
   out.repeat = static_cast<uint16_t>(d[4] | d[5] << 8);
   const uint8_t steps = d[6], colors = d[7];
   if (out.repeat > REPEAT_MAX || steps == 0 || steps > STEPS_MAX || colors > COLORS_MAX)
@@ -91,7 +90,7 @@ inline const char *parse_show(const uint8_t *d, size_t len, Show &out) {
     if (p[13] != 0 || s.time < STEP_TIME_MIN || s.time > STEP_TIME_MAX)
       return "a time is out of range";
     const bool timed = s.op != Op::HOLD && s.op != Op::FADE;
-    if (timed ? s.ms < STEP_MS_MIN || s.ms > STEP_MS_MAX : s.ms != 0)
+    if (timed ? s.ms < (s.op == Op::CHASE ? MOVE_MS_MIN : PERIOD_MS_MIN) || s.ms > STEP_MS_MAX : s.ms != 0)
       return "a period is out of range";
     if (s.width == 0 || s.first_color + s.colors > colors)
       return "a width or color list is out of range";

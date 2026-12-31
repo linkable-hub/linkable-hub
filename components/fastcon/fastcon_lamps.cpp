@@ -178,6 +178,18 @@ const LampInfo *FastconController::find_lamp(uint8_t id) const {
   return nullptr;
 }
 
+std::string FastconController::lamp_name(uint8_t id) const {
+  const LampInfo *info = this->find_lamp(id);
+  if (info != nullptr && !info->name.empty())
+    return info->name;
+  for (const auto &describe : this->lights_) {
+    LightEntityReport light;
+    if (describe(light) && !light.group && light.light_ids == std::to_string(id) && !light.name.empty())
+      return light.name;
+  }
+  return "light " + std::to_string(id);
+}
+
 std::string FastconController::lamp_list_signature() const {
   uint32_t crc = 0xFFFFFFFFu;
   auto feed = [&crc](uint8_t b) {
@@ -237,9 +249,9 @@ void FastconController::temp_group_queue_(std::vector<uint8_t> ids, std::vector<
 std::vector<CommandQueue::Packet> FastconController::temp_group_packets_(const CommandQueue::Group &group) {
   // Every packet but a key's last (the state) must go out even if a newer command arrives first.
   std::vector<CommandQueue::Packet> packets;
-  const uint16_t now = static_cast<uint16_t>(millis() & 0xFFFF);
   // Selecting lamps: 45 group base nonce_lo nonce_hi bitmap[13] (new protocol, long frame).
-  auto select = [&](uint8_t kvno, const std::vector<uint8_t> &ids, uint16_t nonce) {
+  auto select = [&](uint8_t kvno, const std::vector<uint8_t> &ids) {
+    const uint16_t nonce = this->next_nonce_();  // each selector has its own
     std::vector<uint8_t> d(18, 0);
     d[0] = 0x45;
     d[1] = TEMP_GROUP_ID;
@@ -269,13 +281,13 @@ std::vector<CommandQueue::Packet> FastconController::temp_group_packets_(const C
       // off and misses the second selector is still in the group from the first. A lit one that misses it gets the
       // state in the next round. Each selector undoes what the other one said about the lit lamps, so the queue
       // repeats both in every round (group_selects).
-      select(g.first, power, static_cast<uint16_t>(now - 1));  // each selector has its own nonce
+      select(g.first, power);
       packets.push_back({this->group_control_(TEMP_GROUP_ID, {0x80}, group.device_type), true, false, power});
     }
     // The lamps know a stored group's number by themselves, so nothing has to be selected.
     const uint8_t to = group.stored_group != 0 ? group.stored_group : TEMP_GROUP_ID;
     if (group.stored_group == 0)
-      select(g.first, ids, now);
+      select(g.first, ids);
     if (all_power)
       packets.push_back({this->group_control_(to, {0x80}, group.device_type), true, false, ids});
     if (!group.power_only)
@@ -479,7 +491,7 @@ void FastconController::lamp_set_(const std::vector<int32_t> &light_ids, bool on
   if (track) {
     for (size_t i = 0; i < changes.size(); i++)
       this->delivery_start_(changes[i].id, changes[i].kind, changes[i].st, relay_first[i] && !this->forward_off_,
-                            changes[i].power, now, hint != nullptr);
+                            changes[i].power, now);
   }
 
   for (const auto &c : changes) {

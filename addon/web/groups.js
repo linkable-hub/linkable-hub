@@ -16,7 +16,7 @@ function confirmed(view, group) {
   if (!lamps || group.effect) return null;
   const good = lamps.filter(l => l?.status === "confirmed").length;
   if (good === lamps.length) return h("span", {class: "status good"}, icon("check"), good === 1 ? "Its lamp confirmed" : `All ${good} lamps confirmed`);
-  return lamps.some(l => l && !["unconfirmed", "unknown"].includes(l.status)) ? h("span", {class: "status"}, `${good} of ${count(lamps.length, "lamp")} confirmed`) : null;
+  return lamps.some(l => l && !["unconfirmed", "unknown", "not_heard"].includes(l.status)) ? h("span", {class: "status"}, `${good} of ${count(lamps.length, "lamp")} confirmed`) : null;
 }
 
 export function groupsPage({view, act}) {
