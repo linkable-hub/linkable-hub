@@ -10,9 +10,8 @@ namespace light_shows {
 
 static const uint8_t WHITE_PARAM = 127, WHITE_RGB_PARAM = 85;  // as the BRMesh app sends white
 static const uint8_t POWER_COPIES = 2;
-static const Light LIT = light_of(LIGHT_MAX, LIGHT_MAX, LIGHT_MAX, 0);
 // New values in a row before a repeated one gets a turn.
-static const uint8_t NEW_IN_A_ROW = 3;
+static const uint8_t NEW_IN_A_ROW = 3, NEW_IN_A_ROW_FAST = 20;
 // The colors lamps stop at if the show names none.
 static const Color STOP_COLORS[] = {{Color::RGB, 255, 0, 0},   {Color::RGB, 255, 120, 0}, {Color::RGB, 255, 220, 0},
                                     {Color::RGB, 0, 255, 0},   {Color::RGB, 0, 60, 255},  {Color::RGB, 200, 0, 255}};
@@ -38,30 +37,6 @@ static Color hue_color(float hue) {
   }
 }
 
-// The light of a level 0..127 and a part of 255: linear, as the lamps are taken to be.
-static uint16_t light(uint32_t level, uint32_t part) {
-  return static_cast<uint16_t>((level * part * LIGHT_MAX + 127 * 255 / 2) / (127 * 255));
-}
-
-Light ShowPlayer::seen(const Data &data, const Light &color) {
-  // `color`: what it shows at full brightness, for data without a color.
-  if (data.n == 0 || data.d[0] == 0)
-    return {};
-  const uint8_t level = data.d[0] & 0x7F;
-  if (data.n < 6) {
-    // Only 0x80 is the power command: the lamp may light up as bright as it can.
-    const uint32_t dim = data.d[0] == 0x80 ? LIGHT_MAX : light(level, 255);
-    auto part = [&](Channel c) { return color[c] * dim / LIGHT_MAX; };
-    return light_of(part(CH_RED), part(CH_GREEN), part(CH_BLUE), part(CH_COLOR_LEDS));
-  }
-  const uint8_t w = (data.d[4] | data.d[5]) != 0 ? 255 : 0;
-  // Bytes: level blue red green warm cold. The app's RGB white (85 each) is as bright as white.
-  const bool rgb_white = data.d[1] == WHITE_RGB_PARAM && data.d[2] == WHITE_RGB_PARAM && data.d[3] == WHITE_RGB_PARAM;
-  auto part = [&](uint8_t v) { return light(level, rgb_white ? 255 : std::max(v, w)); };
-  return light_of(part(data.d[2]), part(data.d[3]), part(data.d[1]),
-                  light(level, std::max({data.d[1], data.d[2], data.d[3]})));
-}
-
 void ShowPlayer::set_lamps(const std::vector<Lamp> &lamps) {
   this->lamps_ = lamps;
   if (this->lamps_.size() > LAMPS_MAX)
@@ -71,7 +46,6 @@ void ShowPlayer::set_lamps(const std::vector<Lamp> &lamps) {
   this->pick_.assign(this->lamps_.size(), 0);
   this->chosen_.assign(this->lamps_.size(), true);
   this->given_back_.clear();
-  this->guard_.set_lamps(this->lamps_.size());
   auto &all = this->parts_[0];
   all.clear();
   for (size_t i = 0; i < this->lamps_.size(); i++)
@@ -164,7 +138,6 @@ void ShowPlayer::start(const Show &show, uint32_t now, uint32_t max_ms, uint32_t
   for (uint8_t i : chosen)
     this->chosen_[i] = true;
   this->make_parts_();
-  std::vector<bool> in(this->lamps_.size(), true);
   for (size_t i = 0; i < this->lamps_.size(); i++) {
     State &s = this->state_[i];
     if (!this->chosen_[i]) {
@@ -174,7 +147,6 @@ void ShowPlayer::start(const Show &show, uint32_t now, uint32_t max_ms, uint32_t
       } else {
         s.released = true;
         s.leaving = false;
-        in[i] = false;
       }
       continue;
     }
@@ -185,17 +157,8 @@ void ShowPlayer::start(const Show &show, uint32_t now, uint32_t max_ms, uint32_t
       continue;
     }
     s = State{};
-    const Data &b = this->before_[i];
-    if (b.n == 6) {
-      Data full = b;
-      full.d[0] = 0xFF;
-      s.color = seen(full, LIT);
-    }
-    // Not known: taken as lit, so that the change to come is counted rather than missed.
-    this->guard_.shows(i, b.n == 0 ? LIT : seen(b, LIT));
     s.power = this->needs_power_(i) ? POWER_COPIES : 0;
   }
-  this->guard_.only(in);
   this->make_groups_();
   this->enter_(Phase::DIM, now);
 }
@@ -212,9 +175,7 @@ void ShowPlayer::restore(uint32_t now, const std::vector<uint8_t> &lamps) {
   for (size_t i = 0; i < this->lamps_.size(); i++) {
     this->state_[i] = State{};
     this->state_[i].released = !in[i];
-    this->guard_.shows(i, LIT);
   }
-  this->guard_.only(in);
   this->make_groups_();
   this->selects_sent_ = 0;
   this->enter_(Phase::RESTORE, now);
@@ -435,7 +396,6 @@ void ShowPlayer::tick(uint32_t now) {
       continue;
     s.leaving = false;
     s.released = true;
-    this->guard_.leaves(i);
     this->given_back_.push_back(static_cast<uint8_t>(i));
   }
   if (this->phase_ != Phase::OUT && this->phase_ != Phase::RESTORE &&
@@ -479,6 +439,16 @@ void ShowPlayer::tick(uint32_t now) {
   }
 }
 
+// Whether a new selector for these lamps is worth it. With fast steps other lamps may be meant before its command is due,
+// and then only selectors would go out.
+bool ShowPlayer::can_share_(const std::vector<uint8_t> &group, uint32_t now) const {
+  if (this->select_unused_ && this->selected_ != group)
+    return false;
+  const uint32_t then = now + this->selects_ * FRAME_MS;
+  const Data first = this->want_(group[0], then);
+  return std::all_of(group.begin(), group.end(), [&](uint8_t i) { return this->want_(i, then) == first; });
+}
+
 bool ShowPlayer::next(uint32_t now, Frame &out) {
   this->tick(now);
   if (!this->running() || (this->frame_seen_ && now - this->frame_at_ < FRAME_MS))
@@ -492,16 +462,6 @@ bool ShowPlayer::next(uint32_t now, Frame &out) {
            (want[i] != this->state_[i].sent || (this->phase_ == Phase::WHITE && this->state_[i].power != 0));
   };
   auto is_copy = [&](size_t i) { return want[i].n != 0 && !is_new(i) && this->state_[i].copies < COPIES; };
-  const uint8_t flashes = this->phase_ == Phase::PLAY && !this->show_.flashes ? 1 : FlashGuard::FLASHES_MAX;
-  auto allowed = [&](const std::vector<uint8_t> &lamps) {
-    std::vector<FlashGuard::Change> changes;
-    for (uint8_t i : lamps)
-      changes.push_back({i, seen(want[i], this->state_[i].color)});
-    if (this->guard_.allowed(changes, now, flashes))
-      return true;
-    this->held_++;
-    return false;
-  };
 
   // Lamps that get the same can share a command, once a selector has said which lamps they are.
   std::vector<uint8_t> lamps;
@@ -514,20 +474,22 @@ bool ShowPlayer::next(uint32_t now, Frame &out) {
       same = same && want[i].n != 0 && want[i] == want[first];
       open = open || is_new(i);
     }
-    if (same && open && this->selects_sent_ < this->selects_ && allowed(this->selected_))
+    if (same && open && this->selects_sent_ < this->selects_)
       lamps = this->selected_;
   }
-  std::vector<bool> tried(n, false);
   std::vector<uint8_t> order = this->parts_[0];
   std::stable_sort(order.begin(), order.end(), [this](uint8_t a, uint8_t b) {
     return static_cast<int32_t>(this->state_[a].turn - this->state_[b].turn) < 0;
   });
+  // In a fast chase every command is needed for its moves.
+  const Step *step = this->phase_ == Phase::PLAY ? &this->show_.steps[this->step_] : nullptr;
+  const bool fast = step != nullptr && step->op == Op::CHASE && step->ms < FAST_CHASE_MS;
   for (int pass = 0; pass < 2 && lamps.empty(); pass++) {
     // New values first, but a value that stays gets its repeats too.
-    const bool copies = (pass == 0) == (this->since_copy_ >= NEW_IN_A_ROW);
+    const bool copies = (pass == 0) == (this->since_copy_ >= (fast ? NEW_IN_A_ROW_FAST : NEW_IN_A_ROW));
     for (size_t k = 0; k < n && lamps.empty(); k++) {
       const uint8_t i = order[k];
-      if (tried[i] || !(copies ? is_copy(i) : is_new(i)))
+      if (!(copies ? is_copy(i) : is_new(i)))
         continue;
       std::vector<uint8_t> group;
       size_t open = 0;
@@ -539,14 +501,10 @@ bool ShowPlayer::next(uint32_t now, Frame &out) {
       std::sort(group.begin(), group.end(),
                 [this](uint8_t a, uint8_t b) { return this->lamps_[a].id < this->lamps_[b].id; });
       const bool selected = this->selects_sent_ >= this->selects_ && this->selected_ == group;
-      if (open < (selected ? 2 : GROUP_MIN))
+      if (open < (selected ? 2 : GROUP_MIN) || (!selected && !this->can_share_(group, now)))
         group = {static_cast<uint8_t>(i)};
-      for (uint8_t j : group)
-        tried[j] = true;
-      if (allowed(group)) {
-        lamps = group;
-        copy = copies;
-      }
+      lamps = group;
+      copy = copies;
     }
   }
   // The selector again: when there is nothing else to send, or in place of a shared command that can wait for the next
@@ -590,29 +548,23 @@ void ShowPlayer::sent(uint32_t now) {
     if (this->selected_ != r.lamps) {
       this->selected_ = r.lamps;
       this->selects_sent_ = 0;
+      this->select_unused_ = true;
     }
     this->selects_sent_ = std::min<int>(this->selects_sent_ + 1, this->selects_);
     this->selected_at_ = now;
     return;
   }
-  std::vector<FlashGuard::Change> changes;
   this->frames_++;
+  this->select_unused_ = false;
   for (uint8_t i : r.lamps) {
     State &s = this->state_[i];
     s.turn = this->frames_;
-    changes.push_back({i, seen(r.data, s.color)});
-    if (r.data.n == 6) {
-      Data full = r.data;
-      full.d[0] = 0xFF;
-      s.color = seen(full, s.color);
-    }
     s.copies = s.sent == r.data ? std::min<int>(s.copies + 1, COPIES) : 1;
     s.sent = r.data;
     if (s.power != 0 && r.data.n == 1 && r.data.d[0] == 0x80)
       s.power--;
   }
-  this->guard_.apply(changes, now);
-  this->since_copy_ = r.copy ? 0 : std::min<int>(this->since_copy_ + 1, NEW_IN_A_ROW);
+  this->since_copy_ = r.copy ? 0 : std::min<int>(this->since_copy_ + 1, NEW_IN_A_ROW_FAST);
 }
 
 }  // namespace light_shows

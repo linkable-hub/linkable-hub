@@ -3,9 +3,11 @@
 import {h, choose, icon} from "./util.js";
 import {age, count} from "./text.js";
 import {card, rows, signalChip, topBar} from "./parts.js";
+import {modeLine, offerCards} from "./offers.js";
 import {supportLink} from "./support.js";
 
-export function bridgesPage({view, now, act}) {
+export function bridgesPage(ctx) {
+  const {view, now, act} = ctx, modes = b => view.offers?.find(o => o.bridge === b.id);
   const day = at => at ? new Date(at).toLocaleString("en-US", {dateStyle: "medium", timeStyle: "short"}) : null;
   const one = b => card({class: "card bridge"},
     h("div", {class: "head"}, h("div", null, h("h2", null, b.name), h("p", null, count(b.lamps, "light"))),
@@ -19,11 +21,15 @@ export function bridgesPage({view, now, act}) {
       rows([["Other bridge heard", age(b.link.heardAt, now)], ["Messages sent", b.link.sent?.toLocaleString("en-US")],
         ["Messages received", b.link.received?.toLocaleString("en-US")]]))
       : h("p", {class: "quiet"}, b.bluetooth ? "The Bluetooth adapter of the computer that runs Home Assistant." : "This bridge has no link to another bridge."),
+    modes(b) && modeLine(modes(b), ctx),
     !b.actions && h("div", {class: "part"}, h("p", null, "The add-on does not know which of Home Assistant's actions belong to this bridge, so it cannot ask lamps here."),
       b.freeActions.length > 0 && h("button", {type: "button", class: "outlined", k: `a-${b.id}`, onclick: () => choose(`Actions of ${b.name}`,
         b.freeActions.map(a => [a, `esphome.${a}_…`]), null, actions => act.bridge({bridge: b.id, actions}))}, "Choose")));
   return {top: topBar("Bridges"), body: h("div", {class: "page wide"},
+    offerCards(ctx),
     view.bridges.length ? h("div", {class: "bridges"}, view.bridges.map(one)) : h("p", {class: "empty"}, "Home Assistant has no LinkaBLE Hub bridge yet."),
+    view.map?.lamps.length > 0 && h("a", {class: "card go between", href: "#/map", k: "map"}, icon("map"), h("div", null, h("h2", null, "Network map"),
+      h("p", {class: "quiet"}, "Which bridge hears which lamp, and how well.")), icon("right")),
     h("a", {class: "card go between", href: "#/networks", k: "networks"}, icon("key"), h("div", null, h("h2", null, "Networks"),
       h("p", {class: "quiet"}, "Import, export, pair or remove lamps.")), icon("right")),
     supportLink(),

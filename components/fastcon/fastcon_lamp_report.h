@@ -47,6 +47,7 @@ struct LampReport {
   std::string signal, signal_best;  // dBm, of the answer as the bridge in heard_by heard it: maybe through another lamp
   std::string heard_by;             // this, other
   std::string questions, answers, age_s;
+  std::string known;  // "false": neither an answer nor a command since the start, so its light shows an old state
   std::string key;  // number of the mesh key that answer came under; "" also if the other bridge heard it
 };
 

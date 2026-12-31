@@ -10,7 +10,7 @@ Thanks for helping. New lamp types and verified device reports are the most usef
   does-not-work report verify a product), or the "New device" form for an unknown board. Adding a self-test
   report makes yours easier to check: [docs/SELF_TEST.md](docs/SELF_TEST.md).
 - Test a new version on your lamps: [docs/TESTING_ON_LAMPS.md](docs/TESTING_ON_LAMPS.md). How to get the beta: [docs/BETA.md](docs/BETA.md).
-- **Open pull requests against `beta`,** not `main`. Until the branch `beta` exists, use `main`.
+- **Open pull requests against `beta`,** not `main`.
 - Using an AI coding agent? Point it at [CLAUDE.md](CLAUDE.md).
 
 Security problems are reported privately through GitHub private vulnerability reporting, never in

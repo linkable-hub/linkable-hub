@@ -3,6 +3,7 @@
 """The web server behind Home Assistant's ingress: guards, a small JSON API, and the page itself."""
 import asyncio
 import base64
+import binascii
 import hashlib
 import ipaddress
 import json
@@ -12,12 +13,13 @@ import re
 import aiohttp
 from aiohttp import web
 
-from . import ROOT, brmesh, exporting, importers, support, version
+from . import ROOT, brmesh, exporting, imagery, importers, picture, support, version
 from .calls import Refused
 from .effects import PRESETS, SPEED_MAX
 from .hub import AskFirst, Busy, NotReady, PartlyDone, Stopped, where
 from .networks import NotSaved, replaced
 from .pairing import Problem, kind_text
+from .store import good_place, good_spot
 
 LOG = logging.getLogger("lampui.server")
 INGRESS_PROXY = "172.30.32.2"    # the Supervisor's ingress proxy, the same on every installation
@@ -31,8 +33,8 @@ TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".s
 # The page may run its own files and the one script that is written in index.html, by its fingerprint.
 INLINE = base64.b64encode(hashlib.sha256(re.search(rb"<script>(.*?)</script>", (WEB / "index.html").read_bytes(), re.S)[1]).digest()).decode()
 HEADERS = {
-    "Content-Security-Policy": f"default-src 'none'; script-src 'self' 'sha256-{INLINE}'; style-src 'self'; img-src 'self'; connect-src 'self'; "
-                               "base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+    "Content-Security-Policy": f"default-src 'none'; script-src 'self' 'sha256-{INLINE}'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; "
+                               "frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "SAMEORIGIN",
     "Referrer-Policy": "no-referrer",
@@ -59,7 +61,7 @@ def trouble(err, what):
     """The answer to a request that ended with this. what: the request, for the log."""
     if isinstance(err, web.HTTPException):
         return error(err.status, err.reason)
-    if isinstance(err, (BadRequest, Busy, NotSaved, Problem, brmesh.ExportError)):
+    if isinstance(err, (BadRequest, Busy, NotSaved, Problem, brmesh.ExportError, picture.BadPicture, imagery.BadSource)):
         return error(400, str(err))
     if isinstance(err, PartlyDone):
         return error(503, str(err))
@@ -108,7 +110,7 @@ def make_guard(preview_port=None):
                 response = trouble(err, f"{request.method} {request.path}")
             request.app[HUB].history.refused(request.match_info.route.resource, response.status)
         keep = "no-store" if request.path.startswith("/api/support/") else response.headers.get("Cache-Control")     # an export is stricter
-        response.headers.update(HEADERS)
+        response.headers.update({**HEADERS, "Content-Security-Policy": response.headers.get("Content-Security-Policy", HEADERS["Content-Security-Policy"])})
         if keep:
             response.headers["Cache-Control"] = keep
         return response
@@ -130,6 +132,16 @@ def fields(raw, *names, maybe=()):
     if type(data) is not dict or set(data) - set(maybe) != set(names) or not all(light_ids(data.get(m, [])) for m in maybe):
         raise BadRequest("Unexpected fields.")
     return {**{m: [] for m in maybe}, **data}
+
+
+async def large(request, most):
+    """The body of the few requests that may be larger than the others."""
+    raw = bytearray()
+    async for part in request.content.iter_chunked(65536):
+        raw += part
+        if len(raw) > most:
+            raise web.HTTPRequestEntityTooLarge(max_size=most, actual_size=len(raw))
+    return bytes(raw)
 
 
 def light_ids(value):
@@ -283,6 +295,101 @@ async def post_way(request):
     return web.json_response({"done": 1})
 
 
+async def get_picture(request):
+    """The picture of the property. Nothing between the add-on and the page may keep it."""
+    own = request.app[HUB].picture
+    if not own.data:
+        raise web.HTTPNotFound
+    return web.Response(body=own.data, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+async def post_picture(request):
+    """{"picture": a JPEG in base64, or null to remove it, also from the map}"""
+    text = fields(await large(request, 2 * picture.MAX_BYTES), "picture")["picture"]
+    hub = request.app[HUB]
+    try:
+        if text is None:
+            hub.picture.remove()
+            hub.store["places"].clear()
+            save(hub)
+        else:
+            if type(text) is not str or not text.isascii():
+                raise BadRequest("Unexpected fields.")
+            found = await asyncio.to_thread(lambda: picture.clean(base64.b64decode(text, validate=True)))
+            hub.picture.save(*found)
+    except binascii.Error:
+        raise BadRequest("Unexpected fields.") from None
+    except OSError as err:
+        LOG.warning("the picture cannot be saved or removed: %s", type(err).__name__)
+        raise web.HTTPInsufficientStorage(reason="The add-on could not write to its folder. Nothing was changed.") from None
+    return web.json_response({"done": 1})
+
+
+async def post_place(request):
+    """{"thing": a lamp or a bridge, "place": {"x", "y"} from 0 to 1 on the picture, or null to take it off}"""
+    data = await body(request, "thing", "place")
+    hub = ready(request)
+    thing, place = data["thing"], data["place"]
+    if not hub.picture.about:
+        raise BadRequest("There is no picture any more.")
+    if type(thing) is not str or thing not in hub.world.bridges:
+        thing = lamp_list(hub, [thing])[0]
+    if place is not None:
+        if not good_place(place):
+            raise BadRequest("Unexpected place.")
+        place = {k: round(v, 4) for k, v in place.items()}
+    hub.place(thing, place)
+    save(hub)
+    return web.json_response({"done": 1})
+
+
+async def get_frame(request):
+    """The frame that fetches the pictures of the satellite map. The page itself may not reach any other server."""
+    source = request.app[HUB].store["imagery"].get("source")
+    if not source:
+        raise web.HTTPNotFound
+    return web.Response(text=imagery.FRAME, content_type="text/html", headers={"Content-Security-Policy": imagery.frame_policy(source), "Cache-Control": "no-store"})
+
+
+async def post_source(request):
+    """{"source": {"preset": name}, {"url": address, "credit": text} or null for no satellite map, "forget": true to forget the places on it, too}"""
+    data = await body(request, "source", "forget")
+    source, hub = data["source"], request.app[HUB]
+    if type(data["forget"]) is not bool or source is not None and type(source) is not dict:
+        raise BadRequest("Unexpected fields.")
+    if source is not None:
+        if set(source) == {"url", "credit"}:
+            source = imagery.custom(source["url"], source["credit"])
+        elif not imagery.good_source(source):
+            raise BadRequest("Unexpected fields.")
+    hub.look_from(source, data["forget"])
+    save(hub)
+    return web.json_response({"done": 1})
+
+
+async def post_spot(request):
+    """{"thing": a lamp or a bridge, "spot": {"lat", "lon"} or null to take it off the satellite map, "moved": true if the bridge itself is somewhere else now}"""
+    data = await body(request, "thing", "spot", "moved")
+    hub = ready(request)
+    thing, spot, moved = data["thing"], data["spot"], data["moved"]
+    if not hub.store["imagery"]:
+        raise BadRequest("The satellite map is off.")
+    bridge = type(thing) is str and thing in hub.world.bridges
+    if type(moved) is not bool or moved and not (bridge and spot):
+        raise BadRequest("Unexpected fields.")
+    if not bridge:
+        thing = lamp_list(hub, [thing])[0]
+    if spot is not None:
+        if not good_spot(spot):
+            raise BadRequest("Unexpected place.")
+        spot = {k: round(v, 7) for k, v in spot.items()}
+    hub.place(thing, spot, "ground")
+    if moved:
+        hub.moved(thing)
+    save(hub)
+    return web.json_response({"done": 1})
+
+
 async def post_play(request):
     stops = request.app[HUB].stops       # before the first wait: a Stop from here on wins
     show = (await body(request, "show"))["show"]
@@ -404,12 +511,7 @@ async def post_bridge(request):
 
 async def post_import_read(request):
     """Reads an export and shows what is in it. Nothing is saved yet."""
-    raw = bytearray()                    # this one request may be larger than the others
-    async for part in request.content.iter_chunked(65536):
-        raw += part
-        if len(raw) > 2 * importers.MAX_TEXT:
-            raise web.HTTPRequestEntityTooLarge(max_size=importers.MAX_TEXT, actual_size=len(raw))
-    data = fields(bytes(raw), "text", "password")
+    data = fields(await large(request, 2 * importers.MAX_TEXT), "text", "password")
     text, password = data["text"], data["password"]
     if type(text) is not str or len(text) > importers.MAX_TEXT:
         raise BadRequest("This is too large for an export.")
@@ -564,6 +666,30 @@ async def post_pair_stop(request):
     return web.json_response({"done": 1})
 
 
+async def post_offer_mode(request):
+    data = await body(request, "bridge", "mode", "minutes")
+    if type(data["bridge"]) is not str or type(data["mode"]) is not str:
+        raise BadRequest("Choose a pairing mode.")
+    await ready(request).offers.set_mode(data["bridge"], data["mode"], whole(data["minutes"], 0, 1440))
+    return web.json_response({"done": 1})
+
+
+async def post_offer_accept(request):
+    data = await body(request, "bridge", "lamp", "number", "name")
+    if type(data["bridge"]) is not str or type(data["lamp"]) is not str:
+        raise BadRequest("Unexpected fields.")
+    await ready(request).offers.accept(data["bridge"], data["lamp"], whole(data["number"], 1, 255), a_name(data["name"]))
+    return web.json_response({"done": 1})
+
+
+async def post_offer_ignore(request):
+    data = await body(request, "bridge", "lamp")
+    if type(data["bridge"]) is not str or type(data["lamp"]) is not str:
+        raise BadRequest("Unexpected fields.")
+    await ready(request).offers.ignore(data["bridge"], data["lamp"])
+    return web.json_response({"done": 1})
+
+
 async def post_pair_end(request):
     data = await body(request, "bridge")
     hub = ready(request)
@@ -588,12 +714,15 @@ def make_app(hub, preview_port=None):
     app[HUB] = hub
     app[WAITING] = importers.Waiting()
     app.router.add_get("/api/state", get_state)
+    app.router.add_get("/api/map/picture", get_picture)
+    app.router.add_get("/api/map/frame", get_frame)
     for path, handler in {
         "light": post_light, "ask": lamp_action("ask"), "identify": lamp_action("identify"), "stats": lamp_action("read_stats"),
         "info": lamp_action("read_info"), "shows/play": post_play, "shows/stop": post_stop, "order": post_order,
-        "lamp": post_lamp, "same": post_same, "way": post_way, "bridge": post_bridge, "import/read": post_import_read, "import/save": post_import_save, "networks/block": post_block,
+        "lamp": post_lamp, "same": post_same, "way": post_way, "map/picture": post_picture, "map/place": post_place, "map/source": post_source, "map/spot": post_spot, "bridge": post_bridge, "import/read": post_import_read, "import/save": post_import_save, "networks/block": post_block,
         "networks/start-over": post_start_over, **network_api.ROUTES,
         "pair/search": post_pair_search, "pair/join": post_pair_join, "pair/stop": post_pair_stop, "pair/end": post_pair_end,
+        "offer/mode": post_offer_mode, "offer/accept": post_offer_accept, "offer/ignore": post_offer_ignore,
         "area": post_area, "effects/start": post_effect, "effects/stop": post_effect_end,
     }.items():
         app.router.add_post(f"/api/{path}", handler)

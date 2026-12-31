@@ -86,6 +86,8 @@ try:
     check('backup: sorted by light ID', out.index('light_id: 1') < out.index('light_id: 2'))
     check('backup: fixed fields', out.count('controller_id: fastcon_controller') == 2
           and out.count('default_transition_length: 0s') == 2 and out.count('gamma_correct: 1.0') == 2)
+    check('backup: following the replies is offered, not switched on', out.count('  # state_from_replies: true') == 2
+          and '\n  state_from_replies' not in out, out)
     check('backup: key hint', 'mesh key found (not shown); use --secrets' in out)
     no_key('backup', out, err)
 
@@ -94,6 +96,8 @@ try:
                         {'a': 6, 'n': 'Hall', 't': 3, 'd': ADDR}]) + ';' + KEY1
     rc, out, err = run(write('qr.txt', encrypt(share) + '\n'))
     check('qr: exit 0', rc == 0, err)
+    check('qr: replies only for types that support it', out.count('# state_from_replies') == len(
+        [l for l in out.splitlines() if l.strip() in ('light_type: rgbw', 'light_type: rgbcw')]), out)
     check('qr: types from index', 'light_id: 5\n  name: "Desk"\n  light_type: rgbw' in out
           and 'light_id: 6\n  name: "Hall"\n  light_type: cct' in out, out)
     check('qr: key found', 'mesh key found' in out)

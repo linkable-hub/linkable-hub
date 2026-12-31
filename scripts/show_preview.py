@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Chris Valentino
 """Plays a light show file without lamps (docs/SHOWS.md): checks it, runs the bridge's own player on made-up lamps, says
-how many commands and flashes a second it needs, and draws a timeline.
+how many commands a second it needs, and draws a timeline.
 
     scripts/show_preview.py my_show.yaml                     the numbers
     scripts/show_preview.py my_show.yaml --svg my_show.svg   and a picture: one row per lamp, time from left to right
@@ -100,14 +100,11 @@ def main():
         print(f"{a.show}: {err}", file=sys.stderr)
         return 1
     changes, frames, phases, n = play(show["data"], a.lamps, a.seconds)
-    print(f"{show['name']}: {len(show['steps'])} steps, {len(show['data'])} bytes on the bridge"
-          + (", marked as a show with flashes" if show["flashes"] else ""))
+    print(f"{show['name']}: {len(show['steps'])} steps, {len(show['data'])} bytes on the bridge")
     print(f"{a.lamps} lamps, {n['length_ms'] / 1000:.1f} s with start and end: {n['commands']:.0f} commands, "
           f"{n['busiest_second']:.0f} in the busiest second, {n['play_rate']:.1f} a second in the show itself")
-    print(f"flashes a second (limit 2): {n['flashes_lamp']:.1f} in one lamp, {n['flashes_together']:.1f} in all lamps together")
     if n["behind_ms"] > 400:
-        why = "the flash limit held it back" if n["held_back"] else "too many commands"
-        print(f"a lamp was up to {n['behind_ms'] / 1000:.1f} s behind the file ({why}): slower steps, or the same for more lamps, look better")
+        print(f"a lamp was up to {n['behind_ms'] / 1000:.1f} s behind the file (too many commands): slower steps, or the same for more lamps, look better")
     if a.svg:
         Path(a.svg).write_text(svg(show, a.lamps, changes, frames, phases, int(n["length_ms"])), encoding="utf-8")
         print(f"timeline: {a.svg}")

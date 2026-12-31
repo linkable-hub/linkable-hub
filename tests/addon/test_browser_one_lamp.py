@@ -1,12 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Chris Valentino
-"""One lamp that several bridges reach, in a real browser."""
+"""One lamp that several bridges reach, and the network map, in a real browser."""
+import base64
 import copy
+import itertools
 import json
 import pathlib
+import random
+import time
 import unittest
 
+import property_picture
 import test_browser as base
+from map_home import BRIDGES, GARAGE, GARDEN, HOUSE, crowd, home
 from newer import entity
 from playwright.sync_api import expect
 from twin_home import twins
@@ -249,6 +255,563 @@ class OneLamp(unittest.TestCase):
         expect(page.get_by_role("heading", name="Signal at each bridge")).to_be_visible()
         for text in ("Another bridge has", "Send commands through", "Not the same lamp", "Newest in"):
             expect(page.get_by_text(text)).to_have_count(0)
+
+
+class NetworkMap(unittest.TestCase):
+    setUpClass = classmethod(base.Browser.setUpClass.__func__)
+    serve, open_page, tearDown, sent = base.Browser.serve, base.Browser.open, base.Browser.tearDown, base.Browser.sent
+
+    def home(self, change=None, **more):
+        path, raw = pathlib.Path(self.newer).with_name("map.json"), home(**more)
+        if change:
+            change(raw["events"])
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        self.serve(path)
+
+    def open(self, where="#/map", **more):
+        page = self.open_page(where, **more)
+        expect(page.locator("svg.map")).to_be_visible()
+        return page
+
+    @staticmethod
+    def node(page, name):
+        return page.locator("svg.map").get_by_role("button", name=name)
+
+    def test_fits_and_can_be_read(self):
+        self.home(pins=[(HOUSE, 9)])
+        for scheme, width, bridge in ((s, w, b) for s in ("dark", "light") for w in (320, 390, 1400) for b in ("All bridges", "House bridge")):
+                with self.subTest(scheme=scheme, width=width, bridge=bridge):
+                    page = self.open(width=width, scheme=scheme)
+                    page.get_by_role("button", name=bridge, exact=True).click()
+                    self.node(page, "Terrace").click()
+                    self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+                    ratio, text = page.evaluate(base.CONTRAST)
+                    self.assertGreaterEqual(ratio, 4.5, text)
+                    self.assertEqual(page.evaluate(SMALL), [])
+                    self.assertEqual(page.evaluate(self.OVER), [])
+                    page.context.close()
+
+    def test_the_map(self):
+        self.home()
+        page = self.open_page("#/bridges")
+        page.get_by_role("link", name="Network map").click()
+        expect(page.locator("svg.map")).to_be_visible()
+        self.assertEqual(page.locator("svg.map circle").count(), 17)                    # 14 lamps and 3 bridges
+        self.assertEqual(page.locator("svg.map .wire").count(), 18)
+        before = page.locator("svg.map").inner_html()
+        page.reload()
+        expect(page.locator("svg.map")).to_be_visible()
+        self.assertEqual(page.locator("svg.map").inner_html(), before)                  # the same data, the same picture
+        node = self.node(page, "Pond")
+        node.focus()
+        page.keyboard.press("Enter")
+        panel = page.get_by_role("region", name="Pond")
+        expect(panel.get_by_text("It answers only when other lamps may pass the question on.")).to_be_visible()
+        expect(panel.get_by_text("0 of 8 answered")).to_be_visible()
+        expect(panel.get_by_text("230 ms on average, 88 to 760 ms")).to_have_count(1)
+        expect(node).to_be_focused()
+        self.assertGreater(panel.bounding_box()["y"], node.bounding_box()["y"] + node.bounding_box()["height"])       # not behind the panel
+        page.keyboard.press("Escape")
+        expect(panel).to_have_count(0)
+        page.locator("svg.map .line", has=page.locator("title", has_text="Terrace, House bridge")).locator(".reach").dispatch_event("click")
+        expect(page.get_by_role("region", name="Terrace").get_by_role("heading", level=3)).to_have_text(["House bridge", "Garden shed bridge"])
+        self.node(page, "Link between").dispatch_event("click")
+        expect(page.get_by_role("region", name="Bridge link").get_by_text("-73 dBm")).to_be_visible()
+        row = page.get_by_role("row", name="Greenhouse")
+        expect(row.get_by_text("No answer")).to_have_count(1)
+        expect(row.get_by_text("0% of last 16")).to_have_count(1)
+
+    # No words lie on others, and none leave the drawing.
+    OVER = """() => {
+      const words = [...document.querySelectorAll('.map .name, .map .asked, .map .part-name, .map .on-link')].map(n => [n.textContent, n.getBBox()]), box = document.querySelector('.map').viewBox.baseVal;
+      const over = words.flatMap(([a, p], i) => words.slice(i + 1).filter(([, q]) => p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height).map(([b]) => [a, b]));
+      return [...over, ...words.filter(([, p]) => p.x < 0 || p.x + p.width > box.width || p.y + p.height > box.y + box.height).map(([a]) => a)];
+    }"""
+
+    # Every line keeps away from the circles it does not belong to: else it looks like a line between two lamps.
+    THROUGH = """() => {
+      const circles = [...document.querySelectorAll('.map .node > .dot')].map(c => ({x: +c.getAttribute('cx'), y: +c.getAttribute('cy'), r: +c.getAttribute('r')}));
+      return [...document.querySelectorAll('.map .wire')].flatMap(w => {
+        const long = w.getTotalLength(), steps = Math.ceil(long), points = Array.from({length: steps + 1}, (_, i) => w.getPointAtLength(long * i / steps)), far = (c, p) => Math.hypot(c.x - p.x, c.y - p.y) - c.r;
+        const own = circles.filter(c => Math.abs(far(c, points[0])) < 1 || Math.abs(far(c, points[steps])) < 1);
+        const near = circles.filter(c => !own.includes(c) && points.some(p => far(c, p) < 2.5));
+        return own.length === 2 && !near.length ? [] : [w.parentNode.querySelector('title').textContent];
+      });
+    }"""
+
+    def test_no_line_goes_through_another_lamp(self):
+        for offline in ((), (GARDEN,)):
+            self.home(offline=offline)
+            for width in (320, 390, 768, 1280):
+                page = self.open(width=width)
+                for bridge in ("All bridges", "House bridge", "Garden shed bridge"):
+                    with self.subTest(offline=offline, width=width, bridge=bridge):
+                        page.get_by_role("button", name=bridge, exact=True).click()
+                        self.assertEqual(page.evaluate(self.THROUGH), [])
+                page.context.close()
+
+    def test_the_result_can_be_read_in_the_table(self):
+        self.home()
+        page = self.open(width=390)
+        box = page.locator(".table-box").bounding_box()
+        cell = page.locator("td.words", has_text="Not measured enough").first.evaluate("n => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect().right; }")
+        self.assertLessEqual(cell, box["x"] + box["width"])
+
+    def test_one_bridge_only(self):
+        self.home(pins=[(GARDEN, 9)])
+        page = self.open()
+        names, house = "[...document.querySelectorAll('.map .node > title')].map(n => n.textContent)", page.get_by_role("button", name="House bridge", exact=True)
+        house.click()
+        expect(house).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("svg.map .hub")).to_have_count(1)
+        # 8 lamps that it heard, and 3 that only the linked bridge has. The garage has no link, so its lamps are left out.
+        self.assertEqual(page.locator("svg.map .wire").count(), 8)
+        expect(page.get_by_text("Never heard by this bridge: 3 lamps")).to_be_visible()
+        expect(page.get_by_text("3 lamps of other bridges are not shown.")).to_be_visible()
+        self.assertEqual({"Pond", "Greenhouse", "Fence, gate side"} - set(page.evaluate(names)), set())
+        self.assertNotIn("Workbench", page.evaluate(names))
+        # Terrace and Pond have other numbers at the garden's bridge. None of them is here.
+        self.node(page, "Terrace").click()
+        panel = page.get_by_role("region", name="Terrace")
+        expect(panel.get_by_role("heading", level=3)).to_have_text(["House bridge"])
+        expect(panel.get_by_text("3 of 8 answered")).to_be_visible()
+        expect(page.locator("svg.map .pin")).to_have_count(0)
+        table = page.locator("tbody")
+        expect(table.locator("tr")).to_have_count(11)
+        expect(table.get_by_text("Garden shed bridge")).to_have_count(0)
+        expect(table.get_by_role("row", name="Pond")).to_contain_text("Never heard")
+        expect(table.get_by_role("row", name="Pond")).not_to_contain_text("dBm")
+        # A bridge that asked and never got an answer, and one that never asked.
+        page.get_by_role("button", name="Garden shed bridge", exact=True).click()
+        expect(page.get_by_role("region", name="Terrace")).to_have_count(0)
+        expect(self.node(page, "Greenhouse")).to_contain_text("Asked 24 times")
+        self.node(page, "Greenhouse").click()
+        expect(page.get_by_text("It asked 24 times and got no answer.")).to_be_visible()
+        page.get_by_role("button", name="Garage", exact=True).click()
+        expect(self.node(page, "Carport")).to_contain_text("Not asked")
+        self.node(page, "Garage, bridge").click()
+        expect(page.get_by_role("region", name="Garage").get_by_text("esp32-s3-devkitc-1")).to_be_visible()
+        expect(page.get_by_role("region", name="Garage").get_by_text("2026.12.2")).to_be_visible()
+        page.get_by_role("button", name="All bridges").click()
+        self.assertEqual(page.locator("svg.map .wire").count(), 18)
+
+    def test_choosing_a_bridge(self):
+        self.home()
+        page = self.open()
+        expect(page.locator("svg.map .pin")).to_have_count(0)
+        self.node(page, "Terrace").click()
+        page.get_by_role("button", name="Choose bridge").click()
+        page.get_by_role("dialog").get_by_role("button", name="House bridge").click()
+        expect(page.locator("svg.map .pin")).to_have_count(1)
+        expect(page.get_by_text("Commands go through House bridge, because you chose it.")).to_be_visible()
+        page.get_by_role("button", name="Change bridge").click()
+        page.get_by_role("dialog").get_by_role("button", name="Automatic").click()
+        expect(page.locator("svg.map .pin")).to_have_count(0)
+        self.assertEqual([d["way"] for d in self.sent("way")], ["light.house_bridge_9", None])
+
+    def test_a_bridge_that_is_offline(self):
+        self.home(offline=[GARDEN], pins=[(GARDEN, 9)])
+        page = self.open()
+        self.assertEqual(page.locator("svg.map .wire.old").count(), 7)
+        self.node(page, "Terrace").click()
+        expect(page.get_by_text("Garden shed bridge can't reach the lamp now. Until it can, commands go through House bridge.")).to_be_visible()
+        expect(page.get_by_text("The bridge is offline. This is what it said before.")).to_be_visible()
+
+    def test_measuring_can_be_stopped(self):
+        self.home()
+        page = self.open()
+        page.get_by_role("button", name="Measure now").click()
+        page.get_by_role("dialog").get_by_role("button", name="Ask each lamp once").click()
+        expect(page.get_by_text("Question 1 of 14")).to_be_visible()
+        expect(page.get_by_text("Question 2 of 14")).to_be_visible(timeout=9000)
+        page.get_by_role("button", name="Stop", exact=True).click()
+        expect(page.get_by_role("button", name="Measure now")).to_be_visible()
+        self.assertEqual([len(d["lamps"]) for d in self.sent("ask")], [1, 1])
+        page.get_by_role("button", name="Measure now").click()
+        page.get_by_role("dialog").get_by_role("button", name="Ask each lamp once").click()
+        expect(page.get_by_text("Question 1 of 14")).to_be_visible()
+        page.get_by_role("link", name="Back").click()                                  # so does leaving
+        page.wait_for_timeout(6500)
+        self.assertEqual(len(self.sent("ask")), 3)
+
+    @staticmethod
+    def counts(bridge, number, **more):
+        """An event that comes after those of the made-up home. Without more: the bridge has just started."""
+        return {"type": "esphome.fastcon_link_stats", "ago_s": 5, "data": {"device_id": bridge, "light_id": str(number), "queries": "0", "answered": "0", "rate": "-1", "rssi": "-", "last_heard_ms": "-1", **more}}
+
+    def test_a_question_that_fails(self):
+        """The other lamps still get theirs, one at a time, and the page says how many failed."""
+        self.home()
+        page, asked = self.open(), []
+
+        def answer(route):
+            asked.append((time.monotonic(), route.request.post_data_json["lamps"]))
+            if len(asked) == 1:
+                route.fulfill(status=503, json={"error": "Home Assistant did not take it. Try again."})
+            else:
+                route.continue_()
+        page.route("**/api/ask", answer)
+        page.get_by_role("button", name="Garage", exact=True).click()
+        page.get_by_role("button", name="Measure now").click()
+        page.get_by_role("dialog").get_by_role("button", name="Ask each lamp once").click()
+        expect(page.get_by_text("Question 3 of 3")).to_be_visible(timeout=20000)
+        expect(page.get_by_text("1 of 3 questions did not go out.").first).to_be_visible(timeout=12000)
+        expect(page.get_by_role("button", name="Measure now")).to_be_visible()
+        self.assertEqual(len({lamps[0] for _, lamps in asked}), 3)
+        for (one, _), (two, _) in zip(asked, asked[1:]):
+            self.assertGreater(two - one, 5.8)                                         # a bridge listens for 5 s
+        self.assertTrue(self.problems and all("503" in p for p in self.problems), self.problems)
+        self.problems = []
+
+    def test_three_failures_in_a_row_end_it(self):
+        self.home()
+        page = self.open()
+        page.route("**/api/ask", lambda route: route.fulfill(status=503, json={"error": "Home Assistant did not take it. Try again."}))
+        page.get_by_role("button", name="Measure now").click()
+        page.get_by_role("dialog").get_by_role("button", name="Ask each lamp once").click()
+        expect(page.get_by_text("Stopped, because 3 questions in a row did not go out.").first).to_be_visible(timeout=20000)
+        expect(page.get_by_role("button", name="Measure now")).to_be_visible()
+        self.assertEqual(len(self.sent("ask")), 3)
+        self.problems = []
+
+    def test_failures_that_are_not_in_a_row(self):
+        self.home()
+        page, asked = self.open(), []
+
+        def answer(route):
+            asked.append(1)
+            good = len(asked) == 3
+            route.fulfill(status=200 if good else 503, json={"done": 1} if good else {"error": "Home Assistant did not take it. Try again."})
+        page.route("**/api/ask", answer)
+        page.clock.install()
+        page.get_by_role("button", name="Measure now").click()
+        page.get_by_role("dialog").get_by_role("button", name="Ask each lamp once").click()
+        for number in range(1, 7):                               # two, then one that goes out, then three
+            expect(page.get_by_text(f"Question {number} of 14")).to_be_visible()
+            while len(asked) < number:
+                page.wait_for_timeout(50)
+            page.wait_for_timeout(200)                           # its answer
+            if number < 6:
+                page.clock.run_for(6500)
+        expect(page.get_by_text("Stopped, because 3 questions in a row did not go out.").first).to_be_visible()
+        self.assertEqual(len(asked), 6)
+        self.problems = []
+
+    def test_heard_once_without_a_restart(self):
+        """Only the house's reports told of it, and they say something else now."""
+        def report(ago, **more):
+            return {"type": "esphome.fastcon_lamp_report", "ago_s": ago, "data": {"device_id": HOUSE, "light_id": "5", "verdict": "confirmed", "signal": "-70", **more}}
+        self.home(change=lambda events: events.extend([report(10, heard_by="other", age_s="60"), report(5, heard_by="this", age_s="5")]))
+        page = self.open()
+        page.get_by_role("button", name="Garden shed bridge", exact=True).click()
+        self.node(page, "Bedroom").click()
+        expect(page.get_by_role("region", name="Bedroom")).to_contain_text("Last heard 1 min ago. That is not in the bridge's current counts.")
+        expect(page.get_by_role("row", name="Bedroom")).to_contain_text("Not in its current counts")
+        expect(page.get_by_text("started")).to_have_count(0)
+
+    def crowded(self, count, even, seed, places=False):
+        path, raw = pathlib.Path(self.newer).with_name("map.json"), home(lamps=crowd(count, even, seed))
+        if places:
+            dice = random.Random(seed)
+            raw["settings"]["places"] = {**{b: {"x": x, "y": .5} for b, x in zip(BRIDGES, (.3, .5, .8))},
+                                         **{e["entity_id"]: {"x": round(dice.uniform(.03, .97), 4), "y": round(dice.uniform(.03, .97), 4)} for e in raw["entities"] if e["entity_id"].startswith("light.")}}
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        self.serve(path)
+
+    def test_lines_in_a_crowded_home(self):
+        for count, even, seed in itertools.product((30, 40, 60), (True, False), (1, 2, 3)):
+            self.crowded(count, even, seed)
+            page = self.open(width=320)
+            for width in (320, 390, 1280):
+                with self.subTest(count=count, even=even, seed=seed, width=width):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    expect(page.locator("svg.map")).to_have_js_property("viewBox.baseVal.width", width - 24)
+                    self.assertGreater(page.locator("svg.map .wire").count(), count)
+                    self.assertEqual(page.evaluate(self.THROUGH), [])
+            self.doCleanups()                                                          # or 18 servers run at the end
+
+    def test_a_tap_finds_no_lines_anew(self):
+        """That takes the longest, and nothing has moved."""
+        self.crowded(60, False, 1, places=True)
+        page = self.open()
+        self.choose(page, property_picture.photo(self.browser))
+        page.get_by_role("button", name="Done").click()
+        page.evaluate("() => { const hypot = Math.hypot; window.steps = 0; Math.hypot = (...v) => { window.steps++; return hypot(...v); }; }")
+        for kind in ("On my picture", "Diagram"):
+            with self.subTest(kind):
+                page.get_by_role("button", name=kind).click()
+                page.evaluate("window.steps = 0")
+                self.node(page, "Lamp 5").first.dispatch_event("click")
+                expect(page.get_by_role("region", name="Lamp 5")).to_be_visible()
+                self.assertEqual(page.evaluate("window.steps"), 0)
+                self.assertEqual(page.evaluate(self.OVER), [])
+                page.keyboard.press("Escape")
+                page.set_viewport_size({"width": 400 if kind == "Diagram" else 380, "height": 900})
+                page.wait_for_function("() => window.steps > 1000")                         # now everything has another place
+                self.assertEqual(page.evaluate(self.OVER), [])
+
+    def test_the_lines_kept_from_before(self):
+        """They count only for the same places and the same lamps."""
+        self.home()
+        self.assertEqual(self.open().evaluate("""async () => {
+          const {wayFinder} = await import(new URL("map.js", location.href.split("#")[0]));
+          const at = (...rows) => new Map(rows.map(([id, x, y]) => [id, {x, y, r: 16}])), box = [0, 0, 400, 400];
+          const way = (circles, among) => wayFinder(circles, new Set(among), box)("lamp", "bridge");
+          const home = () => at(["lamp", 50, 200], ["bridge", 350, 200], ["other", 200, 200]), first = way(home(), ["lamp", "bridge"]);
+          const same = way(home(), ["lamp", "bridge"]) === first;
+          const round = way(home(), ["lamp", "bridge", "other"]), moved = way(at(["lamp", 50, 100], ["bridge", 350, 200], ["other", 200, 200]), ["lamp", "bridge", "other"]);
+          return [same, round.d !== first.d, moved.d !== round.d, way(home(), ["lamp", "bridge"]).d === first.d];
+        }"""), [True] * 4)
+
+    def test_a_name_that_must_be_there(self):
+        """A bridge's name, and that of the tapped lamp, also when other names have all four spots around it."""
+        self.home()
+        self.assertEqual(self.open().evaluate("""async () => {
+          const {freeLabels} = await import(new URL("map.js", location.href.split("#")[0]));
+          const names = (width, height, places, must) => {
+            const circles = new Map(places.map(([x, y], i) => [`${i}`, {x, y, r: 16}]));
+            const found = freeLabels(places.map((_, i) => ({id: `${i}`, lines: ["Name of a lamp"], font: "13px sans-serif", must})), circles, new Set(circles.keys()), [], [0, 0, width, height]);
+            const boxes = [...found.values()].map(f => f.box);
+            return [boxes.length, boxes.every(b => b[0] >= 0 && b[1] >= 0 && b[2] <= width && b[3] <= height),
+              boxes.every((a, i) => boxes.every((b, j) => i >= j || a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]))];
+          };
+          const heap = n => Array(n).fill([200, 200]);
+          return [names(400, 400, heap(4), true), names(400, 400, heap(6), true), names(400, 400, heap(6), false)[0] < 6, names(130, 40, [[65, 20], [65, 20], [65, 20]], true).slice(0, 2)];
+        }"""), [[4, True, True], [6, True, True], True, [3, True]])
+
+    def test_only_one_measurement_at_a_time(self):
+        self.home(offline=[GARAGE])
+        page = self.open()
+        self.node(page, "Terrace").click()
+        page.get_by_role("button", name="Ask 5 times").evaluate("b => { b.click(); b.click(); }")
+        expect(page.get_by_text("Question 1 of 5")).to_be_visible()
+        page.wait_for_timeout(1500)
+        self.assertEqual(len(self.sent("ask")), 1)
+        page.keyboard.press("Escape")                                                  # the panel can be over the button
+        page.get_by_role("button", name="Stop", exact=True).click()
+        # The garage's three lamps can't be reached, so nobody asks them.
+        page.get_by_role("button", name="Measure now").click()
+        page.get_by_role("dialog").get_by_role("button", name="Ask each lamp once").click()
+        expect(page.get_by_text("Question 1 of 11")).to_be_visible()
+
+    def test_a_bridge_that_was_restarted(self):
+        """It forgets what it heard. That is not the same as never."""
+        self.home(change=lambda events: events.append(self.counts(GARAGE, 12)))
+        page = self.open()
+        row = page.get_by_role("row", name="Workbench")
+        expect(row).to_contain_text("Not heard since the bridge started")
+        expect(row).to_contain_text("6 min ago")
+        self.node(page, "Workbench").click()
+        expect(page.get_by_text("6 min ago, before the bridge started again")).to_be_visible()
+        page.get_by_role("button", name="Garage", exact=True).click()
+        expect(page.get_by_text("No answer in its counts: 2 lamps")).to_be_visible()
+        expect(self.node(page, "Workbench")).to_contain_text("Heard 6 min ago")
+        expect(self.node(page, "Carport")).to_contain_text("Not asked")
+        expect(page.get_by_role("row", name="Carport")).to_contain_text("Never heard")
+        expect(page.get_by_role("row", name="Workbench")).not_to_contain_text("Never heard")
+        self.node(page, "Workbench").click()
+        expect(page.get_by_text("Last heard 6 min ago. Since then the bridge has started again")).to_be_visible()
+        expect(page.get_by_text("has never heard this lamp")).to_have_count(0)
+        self.node(page, "Garage, bridge").click()
+        expect(page.get_by_role("region", name="Garage").get_by_text("2 lamps")).to_be_visible()                # heard so far
+
+    def test_the_verdict_and_its_number(self):
+        """Both are about the last 16 questions."""
+        self.home(change=lambda events: events.append(self.counts(GARAGE, 12, queries="60", answered="50", rate="0", rssi="-60/-55/-50", last_heard_ms="900000")))
+        page = self.open()
+        row = page.get_by_role("row", name="Workbench")
+        expect(row).to_contain_text("No answer")
+        expect(row).to_contain_text("0% of last 16")
+        expect(row).not_to_contain_text("50 of 60")
+        self.assertIn("No answer, 0% of last 16 questions answered", page.locator("svg.map title", has_text="Workbench, Garage").text_content())
+        expect(page.get_by_role("row", name="Stairs")).to_contain_text("3 of 3")
+        self.node(page, "Workbench").click()
+        expect(page.get_by_role("region", name="Workbench")).to_contain_text("All questions asked60Of these answered50Last 16 questions0% answered")
+
+    def test_hears_best_leaves_out_old_numbers(self):
+        def change(events):
+            next(e for e in events if e["data"]["device_id"] == GARAGE and e["data"]["light_id"] == "12")["ago_s"] = 3 * 3600
+        self.home(change=change)
+        page = self.open()
+        self.node(page, "Garage, bridge").click()
+        panel = page.get_by_role("region", name="Garage")
+        expect(panel).to_contain_text("Heard so far2 lamps")
+        expect(panel).to_contain_text("Hears best1 lamp")
+
+    def test_never_heard_needs_all_three(self):
+        self.home()
+        page = self.open()
+        seen = """async line => (await import(new URL('map.js', location.href.split('#')[0]))).seenBy('a', [{lines: [{bridge: 'a', answered: 0, heardAt: null, signal: null, ...line}]}], [])[0].unheard"""
+        for line, unheard in (({}, True), ({"answered": None}, True), ({"answered": 1}, False), ({"heardAt": 5}, False), ({"signal": -70}, False)):
+            with self.subTest(line=line):
+                self.assertIs(page.evaluate(seen, line), unheard)
+
+    # -- the user's own picture --
+
+    def placed(self, **more):
+        """The map with the made-up property. more: as for home()."""
+        path = pathlib.Path(self.newer).with_name("map.json")
+        raw = home(**more)
+        raw["settings"]["places"] = {bridge if number is None else f"light.{BRIDGES[bridge][0]}_{number}": {"x": x, "y": y} for (bridge, number), (x, y) in property_picture.SPOTS.items()}
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        self.serve(path)
+
+    @staticmethod
+    def choose(page, data, name="property.jpg"):
+        page.locator("input[type=file]").set_input_files({"name": name, "mimeType": "image/jpeg", "buffer": data})
+
+    def stored(self, page):
+        return bytes(page.evaluate("async () => [...new Uint8Array(await (await fetch('api/map/picture')).arrayBuffer())]"))
+
+    def where(self, page, name):
+        """The middle of its circle on the picture, from 0 to 1."""
+        return page.evaluate("""name => {
+          const p = document.querySelector('.photo img').getBoundingClientRect(), n = [...document.querySelectorAll('.map .node')].find(n => n.querySelector('title').textContent === name);
+          const r = n.querySelector('.dot').getBoundingClientRect();
+          return [(r.x + r.width / 2 - p.x) / p.width, (r.y + r.height / 2 - p.y) / p.height];
+        }""", name)
+
+    def near(self, page, name, x, y, by=.006):
+        expect(page.locator(".photo img")).to_be_visible()
+        for _ in range(30):
+            found = self.where(page, name)
+            if max(abs(found[0] - x), abs(found[1] - y)) <= by:
+                return
+            page.wait_for_timeout(100)
+        self.fail((name, found, (x, y)))
+
+    def test_a_picture_is_made_new_before_it_is_sent(self):
+        self.home()
+        page = self.open()
+        jpeg, place = property_picture.photo(self.browser), b"49.0001 N, made-up place"
+        for kind, data in (("camera", property_picture.with_place(jpeg, place, turned=True)), ("png", property_picture.photo(self.browser, "png")), ("webp", property_picture.photo(self.browser, "webp"))):
+            with self.subTest(kind):
+                self.choose(page, data)
+                expect(page.get_by_text("17 left")).to_be_visible()
+                expect(page.locator(".photo img")).to_have_js_property("complete", True)
+                sent = base64.b64decode(self.sent("map/picture")[-1]["picture"])
+                self.assertNotIn(place, sent)                                          # already before it leaves the browser
+                self.assertNotIn(b"Exif", sent)
+                stored = self.stored(page)
+                self.assertNotIn(place, stored)
+                size = page.locator(".photo img").evaluate("i => i.decode().then(() => [i.naturalWidth, i.naturalHeight])")
+                self.assertEqual(size, [900, 1200] if kind == "camera" else [1200, 900])          # the right way up
+                page.get_by_role("button", name="Remove picture").click()
+                page.get_by_role("dialog").get_by_role("button", name="Remove").click(delay=0, timeout=5000)
+                expect(page.locator(".photo")).to_have_count(0)
+        count = len(self.sent("map/picture"))
+        for data in (b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>', b"GIF89a" + bytes(50)):
+            self.choose(page, data)
+            expect(page.locator("#toast")).to_have_text("Choose a PNG, JPEG or WebP picture.")
+            page.evaluate("document.getElementById('toast').textContent = ''")
+        self.choose(page, jpeg[:200])
+        expect(page.locator("#toast")).to_have_text("Your browser can't read this picture.")
+        self.assertEqual(len(self.sent("map/picture")), count)
+
+    def test_placing(self):
+        self.home()
+        for width in (390, 1280):
+            with self.subTest(width=width):
+                page = self.open(width=width)
+                self.choose(page, property_picture.photo(self.browser))
+                expect(page.get_by_text("17 left")).to_be_visible()
+                box = lambda: page.locator(".photo img").bounding_box()          # noqa: E731
+                # A tap on the lamp, and one on its place. Then it is the next one's turn.
+                self.node(page, "Bedroom").click()
+                expect(page.get_by_text("Tap where Bedroom is.")).to_be_visible()
+                page.evaluate("scrollTo(0, 0)")
+                here = box()
+                page.mouse.click(here["x"] + here["width"] * .25, here["y"] + here["height"] * .5)
+                self.near(page, "Bedroom", .25, .5)
+                expect(page.get_by_text("Tap where Carport is.")).to_be_visible()
+                # With the mouse or a finger.
+                page.wait_for_timeout(500)                                             # until it is saved: that draws the page anew
+                self.node(page, "Pond").scroll_into_view_if_needed()
+                dot, here = self.node(page, "Pond").locator(".dot").bounding_box(), box()
+                page.mouse.move(dot["x"] + dot["width"] / 2, dot["y"] + dot["height"] / 2)
+                page.mouse.down()
+                page.mouse.move(here["x"] + here["width"] * .5, here["y"] + here["height"] * .8, steps=5)
+                page.mouse.up()
+                self.near(page, "Pond", .5, .8)
+                # With the keyboard, also beyond the edge.
+                node = self.node(page, "House bridge")
+                node.focus()
+                page.keyboard.press("ArrowUp")
+                self.near(page, "House bridge", .5, .5)
+                expect(node).to_be_focused()
+                for key in ("ArrowLeft", "Shift+ArrowLeft", "ArrowDown"):
+                    page.keyboard.press(key)
+                self.near(page, "House bridge", .44, .51)
+                expect(page.get_by_text("14 left")).to_have_count(0)                  # the bridge is still picked
+                page.wait_for_timeout(900)
+                self.assertEqual(self.sent("map/place")[-1], {"thing": HOUSE, "place": {"x": .44, "y": .51}})
+                self.assertLessEqual(len([d for d in self.sent("map/place") if d["thing"] == HOUSE]), 2 if width == 390 else 8)      # not for every key
+                for _ in range(12):
+                    page.keyboard.press("Shift+ArrowUp")
+                page.wait_for_timeout(900)
+                self.assertEqual(self.sent("map/place")[-1], {"thing": HOUSE, "place": {"x": .44, "y": 0}})
+                for _ in range(10):
+                    page.keyboard.press("Shift+ArrowDown")
+                page.keyboard.press("ArrowDown")
+                self.near(page, "House bridge", .44, .51)
+                # A finger that drags does not scroll the page.
+                self.assertFalse(node.evaluate("n => n.dispatchEvent(new Event('touchmove', {cancelable: true, bubbles: true}))"))
+                page.get_by_role("button", name="Done").click()
+                expect(page.get_by_text("Not on the picture yet: 14")).to_be_visible()
+                self.assertEqual(page.locator("svg.map .wire").count(), 1)            # only between things that have a place
+                page.reload()
+                self.near(page, "Bedroom", .25, .5)
+                page.get_by_role("button", name="Place lamps").click()
+                self.node(page, "Bedroom").click()
+                page.get_by_role("button", name="Take it off the picture").click()
+                expect(page.get_by_text("15 left")).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(page.get_by_role("button", name="Done")).to_have_count(0)
+                page.get_by_role("button", name="Diagram").click()
+                expect(page.locator(".photo")).to_have_count(0)
+                self.assertEqual(page.locator("svg.map .wire").count(), 18)
+                page.get_by_role("button", name="Remove picture").click()
+                page.get_by_role("dialog").get_by_role("button", name="Remove").click()
+                expect(page.get_by_role("button", name="On my picture")).to_have_count(0)
+                expect(page.get_by_text("Choose a picture")).to_be_visible()
+                page.context.close()
+
+    def test_the_map_on_the_picture(self):
+        self.placed()
+        page = self.open(width=1280)
+        self.choose(page, property_picture.photo(self.browser))
+        page.get_by_role("button", name="Done").click()
+        page.context.close()
+        for scheme in ("dark", "light"):
+            for width in (320, 390, 1280):
+                with self.subTest(scheme=scheme, width=width):
+                    page = self.open(width=width, scheme=scheme)
+                    self.near(page, "Pond", .67, .25)
+                    self.assertEqual(page.locator("svg.map .wire").count(), 18)
+                    self.assertEqual(page.evaluate(self.THROUGH), [])
+                    self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+                    self.assertEqual(page.evaluate(SMALL), [])
+                    self.assertEqual(page.evaluate(self.OVER), [])
+                    self.assertEqual(page.locator(".map .on-link").all_text_contents(), ["Linked, -73 dBm"] if width == 1280 else [])       # the names matter more
+                    page.get_by_role("button", name="Garden shed bridge", exact=True).click()
+                    self.assertEqual(page.locator("svg.map .hub").count(), 1)
+                    self.assertEqual(page.evaluate(self.THROUGH), [])
+                    self.node(page, "Pond").click()
+                    expect(page.get_by_role("region", name="Pond").get_by_text("-73 dBm on average")).to_be_visible()
+                    self.assertEqual(page.evaluate(self.OVER), [])
+                    page.context.close()
+        self.assertEqual({u for _, u, _ in self.requests if not u.startswith(self.url)}, set())          # nothing goes anywhere else
+
+    def test_where_a_lamp_stands(self):
+        self.home()
+        page = self.open()
+        home_of = """async ([lines, before]) => (await import(new URL('map.js', location.href.split('#')[0]))).homeOf({lines}, before)"""
+        line = {"old": False, "answered": 9, "quality": "good", "light": True}
+        a, b = {**line, "bridge": "a", "signal": -70}, {**line, "bridge": "b", "signal": -67}
+        for lines, before, home_bridge in (([a, b], None, "b"), ([b, a], None, "b"), ([a, b], "a", "a"), ([{**a, "signal": -73}, b], "a", "b"),
+                                           ([a, {**b, "old": True}], "b", "a"), ([{**a, "signal": None, "answered": 0}, b], "a", "b")):
+            with self.subTest(before=before, lines=lines):
+                self.assertEqual(page.evaluate(home_of, [lines, before]), home_bridge)
 
 
 if __name__ == "__main__":

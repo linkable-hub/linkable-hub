@@ -343,11 +343,11 @@ class Browser(unittest.TestCase):
 
     def held(self, page, path):
         """Keeps requests from arriving. Returns what lets them go."""
-        waiting = []
-        page.route(f"**/api/{path}", lambda route: waiting.append(route))
+        waiting, hold = [], [True]
+        page.route(f"**/api/{path}", lambda route: waiting.append(route) if hold else route.continue_())
 
         def go():
-            page.unroute(f"**/api/{path}")
+            hold.clear()                  # the route itself stays: taking it away makes requests hang now and then
             for route in waiting:
                 try:
                     route.continue_()
@@ -409,6 +409,89 @@ class Browser(unittest.TestCase):
         self.assertEqual([u.rpartition("/api/")[2] for m, u, _ in self.requests if m == "POST"], ["light", "shows/stop"])
         expect(page.locator(".playing")).to_have_count(0)
 
+    def late_state(self, page, which):
+        """Keeps back the first answer about the state for which which(url, answer) is true. Returns the list it comes into, with its route."""
+        late = []
+
+        def handle(route):
+            if late:
+                route.continue_()
+                return
+            answer = route.fetch()                # as it is now, so that it is old when it arrives
+            if which(route.request.url, answer.json()):
+                late.extend((route, answer))
+            else:
+                route.fulfill(response=answer)
+        page.route("**/api/state?*", handle)
+        return late
+
+    def test_a_command_does_not_wait_for_the_state(self):
+        page = self.open("#/shows")
+        late = self.late_state(page, lambda url, answer: url.endswith("have="))                 # asked for after a command
+        with page.expect_response("**/api/shows/play"):
+            page.get_by_role("button", name="Play Garden show: Breathing").click()
+        while len(late) < 2:
+            page.wait_for_timeout(50)
+        with page.expect_response("**/api/shows/play", timeout=3000) as answer:         # it took 10 s
+            page.get_by_role("button", name="Play Garden show: Sparkle").click()
+        self.assertEqual(answer.value.status, 200)
+        expect(page.locator(".playing")).to_contain_text("Sparkle", timeout=3000)
+        self.assertIn("Breathing", late[1].text())
+        late[0].fulfill(response=late[1])                                               # old news
+        page.wait_for_timeout(500)
+        expect(page.locator(".playing")).to_contain_text("Sparkle")
+        expect(page.locator(".playing")).to_have_count(1)
+
+    def test_a_late_state_changes_nothing(self):
+        for lost, old, new in ((False, 10, 20), (True, 30, 40)):                        # the lamp keeps its state between the two
+            with self.subTest(lost=lost):
+                page = self.open("#/lamp/light.oak_1")
+                late = self.late_state(page, lambda url, answer: answer.get("view"))
+                self.change_elsewhere(page, "light.oak_1", round(old * 2.55))
+                while len(late) < 2:
+                    page.wait_for_timeout(50)                                           # the answer with the old state
+                self.change_elsewhere(page, "light.oak_1", round(new * 2.55))
+                expect(page.locator("main")).to_contain_text(f"On, {new}%")
+                late[0].abort() if lost else late[0].fulfill(response=late[1])
+                for _ in range(10):
+                    page.wait_for_timeout(50)
+                    self.assertIn(f"On, {new}%", page.locator("main").inner_text())
+                    self.assertEqual(page.get_by_text("The add-on does not answer").count(), 0)
+                self.problems = [p for p in self.problems if "ERR_FAILED" not in p]
+                page.context.close()
+
+    def offers(self, text, name=None):
+        """The same lamps, with a bridge that says this about new lamps. name: for both bridges."""
+        raw = json.loads((HERE / "fixture.json").read_text(encoding="utf-8"))
+        for device in raw["devices"][:2]:
+            device["name_by_user"] = name or device["name_by_user"]
+        raw["entities"].append({"entity_id": "sensor.offers", "original_name": "FastCon pairing offers", "name": None, "device_id": "dev-north", "area_id": None,
+                                "platform": "esphome", "disabled_by": None})
+        raw["states"].append({**raw["states"][0], "entity_id": "sensor.offers", "state": text, "attributes": {"friendly_name": "FastCon pairing offers"}})
+        for action in ("pairing_mode", "offer_accept", "offer_ignore"):
+            raw["esphome_services"][f"ble_bridge_north_fastcon_{action}"] = {"fields": {}}
+        path = self.newer.parent / "offers.json"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        self.serve(path)
+
+    def test_offers_without_a_number_or_a_known_reason(self):
+        self.offers("ask|0,2aad00000001,43169,-61,paired,;0,2aad00000002,43050,-70,pairing,;7,2aad00000003,43050,-70,ask,constructor;"
+                    "8,2aad00000004,43050,-70,ask,weak;")
+        page = self.open("#/bridges")
+        cards = page.locator(".offer")
+        expect(cards.locator("h2")).to_have_text(["A lamp is paired", "Pairing a lamp", "A new lamp is offering itself", "A new lamp is offering itself"])
+        expect(cards.nth(2).locator("p")).to_have_count(1)                              # no reason that it does not know
+        expect(cards.nth(3)).to_contain_text("Its signal is weak")
+
+    def test_a_long_bridge_name_without_spaces(self):
+        self.offers("ask|7,2aad00000001,43169,-61,ask,;8,2aad00000002,43050,-70,paired,no_slot;", "Bridge" * 25)
+        for width in (320, 412, 1400):
+            for name, where in PAGES.items():
+                with self.subTest(width=width, page=name):
+                    page = self.open(where, width=width)
+                    self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+                    page.context.close()
+
     def test_a_button_stays_while_it_is_pressed(self):
         for how in ("mouse", "key"):
             page = self.open("#/shows")
@@ -458,10 +541,6 @@ class Browser(unittest.TestCase):
         page.mouse.up()
         self.assertEqual(self.sent("order"), [])
 
-    def test_script_without_a_known_text(self):
-        page = self.open("#/shows")
-        expect(page.locator(".show", has_text="Garden show: Breathing")).to_contain_text("Flashing: not known yet")
-
     def test_number_is_typed_by_the_user(self):
         page = self.open("#/lamp/light.step")
         expect(page.get_by_role("button", name="Ask lamp: State")).to_be_disabled()
@@ -479,8 +558,6 @@ class Browser(unittest.TestCase):
 
     def test_shows(self):
         page = self.open("#/shows")
-        expect(page.locator(".show", has_text="Garden show: Flashes")).to_contain_text("photosensitive epilepsy")
-        expect(page.locator(".show", has_text="Breathing").locator(".caution")).to_have_count(0)
         page.get_by_role("button", name="Play Garden show: Breathing").click()
         expect(page.locator(".show", has_text="Breathing")).to_contain_text("Playing")
         stop = page.get_by_role("button", name="Stop", exact=True)
@@ -945,15 +1022,10 @@ class Browser(unittest.TestCase):
         page.get_by_role("button", name="All oaks").click()
         fading = page.get_by_role("group", name="Fading").get_by_role("button", name="Rainbow")
         fading.click()
-        warning = page.locator(".caution")
         expect(page.get_by_role("button", name="Start")).to_be_visible()
-        expect(warning).to_have_count(0)
-        page.get_by_role("slider", name="Speed").fill("90")                             # fast fading flashes too
-        expect(warning).to_contain_text("photosensitive epilepsy")
         page.get_by_role("slider", name="Speed").fill("30")
-        expect(warning).to_have_count(0)
+        page.wait_for_timeout(500)                                                      # the slider waits a moment for more steps
         page.get_by_role("group", name="Blinking on and off").get_by_role("button", name="Red").click()
-        expect(warning).to_be_visible()
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
         self.assertGreaterEqual(page.evaluate(CONTRAST)[0], 4.5)
         fading.click()
@@ -985,25 +1057,14 @@ class Browser(unittest.TestCase):
     def lamp(view, name):
         return next(l for l in view["lamps"] if l["name"] == name)
 
-    def test_effect_of_the_light_itself_that_flashes(self):
+    def test_effect_of_the_light_itself(self):
         self.serve(self.newer)
         page = self.open("#/effects")
         page.get_by_role("group", name="Lights", exact=True).get_by_role("button", name="Shelf strip").click()
-        built_in = page.get_by_role("group", name="Built in")
-        built_in.get_by_role("button", name="Scene: Ocean").click()
-        start = page.get_by_role("button", name="Start")
-        expect(page.locator(".caution")).to_have_count(0)
-        expect(page.locator("#said")).to_have_text("")
-        self.assertIsNone(start.get_attribute("aria-describedby"))
-        built_in.get_by_role("button", name="Scene: Disco").click()
-        expect(page.locator(".caution")).to_contain_text("photosensitive epilepsy")
-        expect(start).to_have_accessible_description(re.compile("photosensitive epilepsy"))
-        expect(page.locator("#said")).to_contain_text("photosensitive epilepsy")
-        start.click()
-        started = page.locator(".card", has=page.get_by_role("heading", name="Started"))
-        expect(started.locator(".caution")).to_contain_text("Shelf strip: Fast flashing lights")
-        page.goto(self.url + "#/lights")
-        expect(page.locator("#said")).to_have_text("")
+        page.get_by_role("group", name="Built in").get_by_role("button", name="Scene: Disco").click()
+        page.get_by_role("button", name="Start").click()                                # starts on the first press
+        expect(page.locator(".card", has=page.get_by_role("heading", name="Started"))).to_contain_text("Shelf strip")
+        self.assertEqual(len(self.sent("effects/start")), 1)
         page.goto(self.url + "#/lamp/light.strip")                                      # a new brightness would not end this one
         expect(page.locator("main")).to_contain_text("A new brightness does not.")
         page.get_by_role("button", name="Stop effect").click()
@@ -1093,7 +1154,7 @@ class Browser(unittest.TestCase):
         page = self.open("#/lamp/light.oak_2")
 
         def other(view):
-            self.lamp(view, "Oak 2")["effect"] = {"name": "Red", "at": view["bridges"][0].get("at") or 1, "fast": True, "changed": True}
+            self.lamp(view, "Oak 2")["effect"] = {"name": "Red", "at": view["bridges"][0].get("at") or 1, "changed": True}
         self.altered(page, other)
         expect(page.locator("main")).to_contain_text("Home Assistant shows something else since the start.")
         page.goto(self.url + "#/effects")

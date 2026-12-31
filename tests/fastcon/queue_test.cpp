@@ -619,7 +619,24 @@ static void test_ticks_sizes_lights() {
   CHECK(q.push(1, {1}, false, 0, {5}, 1) == F({5}), "a new tick reports again");
 }
 
+// millis() starts again after 49.7 days: old times must be gone by then, and recent ones kept.
+static void test_old_is_forgotten() {
+  Q q;
+  F out;
+  uint32_t t;
+  q.push(7, F{1, 2}, true, 0, {7}, 1);  // power
+  q.next_tick();
+  CHECK(q.pop(out, t, 1000), "sent");
+  q.forget_old(1000 + 60000);
+  CHECK(q.light_aired(7) && q.light_powered_within(7, 2000, 3000), "a minute later nothing is forgotten");
+  q.forget_old(1000 + Q::OLD_MS);
+  CHECK(!q.light_powered_within(7, 1500, 3000), "49.7 days later: not powered just now");
+  CHECK(!q.light_recently_commanded(7, 1500, 3000), "nor commanded just now");
+  CHECK(!q.light_aired(7) && !q.light_aired_since(7, 1000 + 25 * Q::OLD_MS), "nor on air since a later time");
+}
+
 int main() {
+  test_old_is_forgotten();
   test_turns();
   test_only_and_retries();
   test_owners();

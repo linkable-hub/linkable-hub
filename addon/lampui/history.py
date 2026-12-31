@@ -285,9 +285,12 @@ class History:
             self.bytes -= len(body) + 14
             self.first = max(0, self.first - 1)
 
+    def _id_of(self, thing):
+        return hashlib.sha256(f"{self.salt}/{thing}".encode()).hexdigest()[:16]
+
     def number(self, thing):
         """The number of a bridge or light in our own list. The list has no names in it, not even inside entity IDs."""
-        key = hashlib.sha256(f"{self.salt}/{thing}".encode()).hexdigest()[:16]
+        key = self._id_of(thing)
         if key not in self.ids:
             if len(self.ids) >= MAX_IDS:
                 raise ValueError("too many")
@@ -374,6 +377,18 @@ class History:
     @quietly
     def way(self, lamp, old, new, why):
         self.add("way", self.number(lamp), self.number(old) if old else None, self.number(new), why)
+
+    @quietly
+    def way_changes(self):
+        """A function: light -> how often its bridge was changed in the last day because another one reached it better. Not what the user chose."""
+        after, counts = int(self.clock()) - 24 * 3600, {}
+        for at, body in self.events:
+            if body.startswith('["way",') and at >= after:
+                _, light, _, _, why = json.loads(body)
+                if why not in ("first", "pinned"):
+                    counts[light] = counts.get(light, 0) + 1
+        # Not number(): that would give a light a new number just because somebody looks.
+        return lambda light: counts.get(self.ids.get(self._id_of(light)), 0)
 
     @quietly
     def same(self, one, other, same):

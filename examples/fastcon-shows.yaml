@@ -1,5 +1,4 @@
-# Light shows (experimental, docs/SHOWS.md) on six FastCon / BRMesh lamps. Try it with lamps you can see, and never where
-# someone with photosensitive epilepsy could be: read "Safety" there first.
+# Light shows (experimental, docs/SHOWS.md) on six FastCon / BRMesh lamps.
 # The light IDs below are made up: use yours. Put your mesh key in secrets.yaml as fastcon_mesh_key (8 hex digits); never
 # in this file.
 esphome:
@@ -19,7 +18,7 @@ api:
 
 ota:
 - platform: esphome
-  password: !secret ota_password
+  encryption:   # updates over Wi-Fi use the API key above
 
 wifi:
   ssid: !secret wifi_ssid
@@ -46,11 +45,11 @@ button:
   name: "Show: Chase"
   on_press:
   - lambda: id(light_shows_player).start("chase");
-# On some of the lamps: flashes allowed (no), seconds (0 = until max_run_time), light IDs. The others are left alone.
+# On some of the lamps: seconds (0 = until max_run_time), light IDs. The others are left alone.
 - platform: template
   name: "Show: Breathing, left side"
   on_press:
-  - lambda: id(light_shows_player).start("breathing", false, 0, {1, 2, 3});
+  - lambda: id(light_shows_player).start("breathing", 0, {1, 2, 3});
 - platform: template
   name: "Stop the show"
   on_press:

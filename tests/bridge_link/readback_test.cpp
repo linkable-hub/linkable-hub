@@ -322,10 +322,73 @@ static void test_skipped_lamps_hold_nobody_up() {
   CHECK((ask() == Ids{9}));
 }
 
+static void test_resends_are_no_commands() {
+  // A command every lamp hears of again every 4 s: the question comes `settle` after the command all the same.
+  R t(60000);
+  t.r.asked(nullptr, 0, t.now);  // the routine question was just out
+  t.r.commanded(9, t.now);
+  for (int i = 0; i < 4999; i++) {
+    t.now++;
+    if (i % 1000 == 0)
+      t.r.resent(9, t.now);
+    CHECK(t.next().empty());
+  }
+  t.now++;
+  t.r.resent(9, t.now);
+  CHECK((t.ask() == Ids{9}));
+  t.r.resent(9, t.now);
+  CHECK(t.r.fresh(9));  // the question still counts
+  // No answer: asked three times, with the resends going on, and then not again after a command.
+  int asked = 1;
+  for (int i = 1; i < 57000; i++) {
+    t.now++;
+    if (i % 4000 == 0)
+      t.r.resent(9, t.now);
+    asked += t.ask() == Ids{9};
+  }
+  CHECK(asked == 3 && t.r.silent(9, t.now));
+  // Routine questions go on in between: 60 s after the last one.
+  bool routine = false;
+  for (int i = 0; i < 60000; i++) {
+    t.now++;
+    if (i % 4000 == 0)
+      t.r.resent(9, t.now);
+    routine |= t.ask().size() == 4;
+  }
+  CHECK(routine);
+}
+
+static void test_asked_again_after_a_resend() {
+  R t;
+  t.r.commanded(9, t.now);
+  t.now += 5000;
+  CHECK((t.ask() == Ids{9}));
+  t.r.answered(9);  // not applied yet, say
+  t.r.resent(8, t.now);
+  t.now += 3000;
+  t.r.resent(9, t.now);  // this one may change the lamp
+  t.now += 4000;
+  t.r.resent(9, t.now);
+  t.now += Readback::RETRY_MS - 4000 - 1;
+  CHECK(t.next().empty());
+  t.now += 1;
+  CHECK((t.ask() == Ids{9}));
+  t.r.answered(9);
+  t.now += 600000;
+  CHECK(t.next().empty());  // no more resends: no more questions
+  // A new command after an answer: only its own time counts.
+  t.r.commanded(9, t.now);
+  t.r.resent(9, t.now);
+  t.now += 5000;
+  CHECK((t.ask() == Ids{9}));
+}
+
 int main() {
   RUN(test_after_a_command);
   RUN(test_retries_then_gives_up);
   RUN(test_old_answers_do_not_count);
+  RUN(test_resends_are_no_commands);
+  RUN(test_asked_again_after_a_resend);
   RUN(test_group_command_asks_all);
   RUN(test_polling_in_turn);
   RUN(test_polling_finds_silent_lamps);

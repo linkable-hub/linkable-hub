@@ -88,8 +88,7 @@ bool LightShows::refuse_(const char *why) {
   return false;
 }
 
-bool LightShows::start(const std::string &show, bool acknowledge_flashes, int32_t seconds,
-                       const std::vector<int32_t> &light_ids) {
+bool LightShows::start(const std::string &show, int32_t seconds, const std::vector<int32_t> &light_ids) {
   const auto entry =
       std::find_if(this->shows_.begin(), this->shows_.end(), [&](const Entry &e) { return show == e.id; });
   if (entry == this->shows_.end())
@@ -98,8 +97,6 @@ bool LightShows::start(const std::string &show, bool acknowledge_flashes, int32_
   const char *why = parse_show(entry->data, entry->len, parsed);
   if (why != nullptr)
     return this->refuse_(why);
-  if (parsed.flashes && !acknowledge_flashes)
-    return this->refuse_("this show has flashes, which can harm people with photosensitive epilepsy (acknowledge_flashes)");
   if (seconds < 0)
     return this->refuse_("seconds must not be negative");
   std::vector<uint8_t> chosen;

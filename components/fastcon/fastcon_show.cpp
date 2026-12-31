@@ -23,6 +23,8 @@ bool FastconController::show_begin(const std::vector<uint8_t> &ids, const char *
     this->stop_pairing();  // only listening for answers
   if (this->readback_)
     this->readback_->not_asked(millis());  // the answers still to come are not heard
+  if (this->startup_)
+    this->startup_->not_asked(millis());
   if (this->reports_)
     this->reports_->stop_listening(LampReports::OPEN_MS, millis());
   // Older commands still go out first. Nothing sends or asks for them again in the middle of the show: the delivery
@@ -104,7 +106,7 @@ void FastconController::show_values(uint8_t id, uint8_t kind, const light::Light
 std::vector<uint8_t> FastconController::show_select_frame(const std::vector<uint8_t> &ids) {
   const KeySlot *slot = this->key_slot_(this->light_kvno(ids[0]));
   SendKeyScope scope(this, slot ? &slot->key : &this->mesh_key_);
-  const uint16_t nonce = static_cast<uint16_t>(millis() & 0xFFFF);
+  const uint16_t nonce = this->next_nonce_();
   std::vector<uint8_t> d(18, 0);
   d[0] = 0x45;
   d[1] = TEMP_GROUP_ID;

@@ -8,45 +8,7 @@ lamps only.
 lamps at once, are tested only on a computer with simulated lamps. The command it fades lamps down with was also tried on one
 RGBCW lamp: it changed the brightness, and the lamp kept its color and stayed on.
 
-## Safety
-
-**Flashing light can cause seizures in people with photosensitive epilepsy.** The bridge therefore limits every show,
-whatever its file says:
-
-- The bridge **aims at 2 flashes a second**, for each lamp, for the average of all lamps, and for all lamps counted as if they
-  were one. In simulation (4,000 random shows, no missed commands) it was up to 2.5 in a lamp and in the average, and up to 3
-  in all lamps as one. The usual limit is 3; the bridge aims lower because lamps miss commands (see below).
-- A show without `flashes: true` is held to 1 flash a second in each color of a lamp while its steps play. Its brightness, the
-  fades at the start and the end, and giving the lamps back are held to the 2 above.
-- A show with `flashes: true` starts only if you say so in the action (`acknowledge_flashes: true`), each time. Do that only
-  if nobody who can see the lamps is at risk.
-- Every show ends after `max_run_time`, 10 minutes unless you change it.
-
-**What counts as a flash:** a change in red, green or blue, or in the brightness of all three together, and the change back.
-(All lamps as one are counted by color only; in the same simulation their brightness reached 3 flashes a second too.) White
-counts as all three colors at full, and a change between white from the white LEDs and white from colors counts too, because
-the two are rarely equally bright. A change counts from 5 % of a lamp's full
-light on, or from about a tenth of the range as the eye sees it, which is less light when the lamp is dim. The usual definition
-(WCAG 2) counts from 10 % of the full light on. The bridge takes half of that because it knows the level it sends, not the
-light a lamp makes of it.
-
-**Missed commands can make more flashes than the bridge sends.** Each lamp misses different ones, so they get out of step. In
-a simulation of the fastest show there is (all lamps up and down four times a second, 8 lamps, 2,000 runs), one lamp stayed at or
-below 2.5 flashes a second, but all lamps counted as one reached:
-
-| Commands each lamp misses | none | 10 % | 20 % | 33 % |
-|---|---|---|---|---|
-| Flashes a second, at worst | 2 | 5 | 6 | 7 |
-
-So with lamps far from the bridge, a show with `flashes: true` can go past 3. Don't rely on the limit there.
-
-**So can lamps whose white LEDs are much weaker than the color LEDs.** The bridge can't know that. In simulation, with white LEDs
-at 40 % of the color LEDs, a show with `flashes: true` that switched between white made from colors at 100 % and the white LEDs at
-63 %, in steps of 125 to 150 ms, reached 3.5 flashes a second in one lamp.
-
-What else this can't do: it knows what the bridge sends, not what your lamps look like. It doesn't count commands from
-elsewhere, such as an automation that switches lamps during a show, or another app. It is a limit, not a guarantee. If in
-doubt, don't run a show. The three that come with the firmware have no strobe.
+Some shows flash: see [Flashing lights](../README.md#flashing-lights).
 
 ## Play a show
 
@@ -69,7 +31,7 @@ light_shows:
   lamp is the `accent`.
 - **`shows`** (optional): the shows to put on the bridge, up to 16. Without it, the three that come with it. Your own are files
   next to your YAML: `shows: [breathing, my_shows/sunset.yaml]`.
-- **`max_run_time`** (optional): from 10 seconds to 60 minutes.
+- **`max_run_time`** (optional): from 10 seconds to 60 minutes, 10 minutes if you leave it out. Every show ends then.
 
 Then, in Home Assistant (the names start with your bridge's name):
 
@@ -77,14 +39,14 @@ Then, in Home Assistant (the names start with your bridge's name):
 action: esphome.my_bridge_light_show_start
 data:
   show: chase                  # the file's name without .yaml
-  acknowledge_flashes: false
   seconds: 0                   # end earlier than max_run_time; 0 = no
   light_ids: []                # only some of your lamps, for example [2, 5]; [] = all
 ```
 
 Home Assistant wants every field each time. **If you have automations or scripts from before `light_ids` existed, add
-`light_ids: []` to them**, or Home Assistant refuses the action. An empty list always means all lamps, so be careful with
-templates: one that finds no lamp comes out empty and starts the show on all of them. The bridge can't tell the two apart.
+`light_ids: []` to them**, or Home Assistant refuses the action. Remove the old field `acknowledge_flashes`, which it
+refuses too. An empty list always means all lamps, so be careful with templates: one that finds no lamp comes out empty
+and starts the show on all of them. The bridge can't tell the two apart.
 Check in the automation that the list isn't empty before it starts the show.
 
 `light_show_stop` ends it. The sensor "Light show" says `off`, `playing: chase`, `restoring`, or `refused: ` and why. A button
@@ -118,7 +80,7 @@ in your YAML can start and stop a show without Home Assistant, as in the example
   the second get back what they showed, while the second starts already. In simulation that took up to 1.2 seconds with four such
   lamps, and about 7 with 37 that all looked different (the steps of the
   second show began only then).
-- **On a button:** `start("chase", false, 0, {1, 2, 3})`: flashes allowed, seconds, light IDs. All three can be left out.
+- **On a button:** `start("chase", 0, {1, 2, 3})`: seconds and light IDs. Both can be left out.
 
 The three shows that come with the firmware were played in simulation on one, two and three lamps. On one lamp, `chase` becomes
 a light that comes and goes, one second each.
@@ -144,7 +106,7 @@ a light that comes and goes, one second each.
   expect what each lamp got back, and the lamps are asked again. After a scene that ended the show they expect nothing.
 - **Home Assistant** keeps showing what the lamps were set to before the show, because that is what they get back.
 - **Stop** works at once, also in the middle of a fade: from then on the bridge only gives lamps back. Six lamps take about a
-  second, 16 or more about two. A single lamp can wait a little over a second if its change would be one flash too many.
+  second, 16 or more about two.
   If the bridge's Bluetooth takes no commands just then, it waits as long as that lasts and gives the lamps back afterwards;
   after 30 seconds it goes back to ESPHome's usual pace for that.
 - **End:** every lamp gets back what the bridge last sent it. If the bridge doesn't know that, the lamp is switched off. An
@@ -184,7 +146,6 @@ A show has no lamp numbers and no names, so it works in any home, and you can sh
 | `format` | always 1. A later version of the format gets another number, and a bridge refuses one it doesn't know |
 | `name` | up to 40 characters |
 | `version`, `author`, `description` | optional, for people |
-| `flashes` | `true` if the show has flashes (see [Safety](#safety)). A file that needs it and doesn't have it is refused |
 | `repeat` | how often the steps are played: 1 if you leave it out, up to 1000, or 0 = until stopped |
 | `steps` | 1 to 64 steps, one after another |
 
@@ -201,8 +162,8 @@ others stay as they are.
 | `land` | like spin, but one lamp after another stops, one every `turn`, at a random color | `turn`, `time` (how long it stays after the last one), `level`, `colors` (the ones to pick from) |
 
 - **Levels** are 1 to 100 %, in even steps for the eye. There is no 0: a show never switches a lamp off.
-- **Times** are `500ms`, `6s` or `2min`: a step takes 100 ms to 10 minutes; a period, a turn or a step of a chase 200 ms to 60
-  seconds.
+- **Times** are `500ms`, `6s` or `2min`: a step takes 50 ms to 10 minutes, a step of a chase 50 ms to 60 seconds, a period
+  or a turn 100 ms to 60 seconds. One command takes 50 ms, so nothing can be faster.
 - **Colors** are `white`, `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pink`, or `"#RRGGBB"`. A new color
   comes at once; only brightness fades. `colors` takes up to 24, without white.
 - **Lamps that can't show it** do what they can: a dimmable lamp follows the brightness, a warm and cold white lamp stays white.
@@ -216,7 +177,7 @@ larger than 16 KB. So the worst that a file from a stranger can be is ugly.
 scripts/show_preview.py my_shows/evening.yaml --lamps 8 --svg evening.svg
 ```
 
-This checks the file, plays it with the bridge's own player, and says how many commands and flashes a second it needs. The
+This checks the file, plays it with the bridge's own player, and says how many commands a second it needs. The
 picture has one row per lamp. It needs Python with PyYAML, and g++.
 
 ### How much the radio can send
@@ -227,6 +188,12 @@ plays; at ESPHome's usual pace it would be about 12. How far that goes depends o
 - **Many lamps that do the same share a command.** All lamps breathing together is about 19 new brightness steps a second, with
   3 lamps or with 40.
 - **Lamps that each do something else share the 20.** With 10 lamps, each gets 2 new values a second.
+- **Fast changes:** a change that all lamps make together can come every 50 ms (a `fade` with a color, `time: 50ms`). One lamp
+  can go on and off every 50 ms (a `chase` with a single lamp as its part). A light that runs along several lamps needs two
+  commands a move, so from 100 ms.
+- **What looks good:** on three real lamps, up to about 5 flashes a second (a change every 100 ms) looked clean, and faster ones
+  choppy and out of step. The faster ones were blue only, so the color may play a part. That is one test by eye, and advice, not a
+  limit. Your lamps may differ.
 - **Two parts that fade at the same time** cost more than they seem to: before each shared command, the lamps must be told who is
   meant, `group_selects` times. That leaves each part 2 or 3 steps a second. For a smooth fade, move one part at a time.
 - Sharing needs the same device type. The bridge knows the one of RGBW lamps; for others, set `type_code` on the lamp.
@@ -234,9 +201,10 @@ plays; at ESPHome's usual pace it would be about 12. How far that goes depends o
 
 If a file asks for more, **the show gets coarser, not slower**. The bridge always sends the value of this moment and skips
 those it had no time for, so the show stays in time and ends in time. No lamp waits forever: the one that has waited longest
-is next. The flash limit works the same way: a change that would be one flash too many waits until it is allowed.
+is next.
 
-A value that stays is sent 3 times, because lamps miss some. While the same lamps share commands, the bridge says again every 5
+A value that stays is sent 3 times, because lamps miss some; a chase faster than 200 ms leaves little room for that.
+While the same lamps share commands, the bridge says again every 5
 seconds which lamps are meant. That takes the place of one command, in a quiet moment or in the middle of a fade: sudden changes
 don't wait for it, except in shows with nothing but steps too short for a repeat.
 
@@ -259,10 +227,9 @@ shows people already have.
 
 Not built. For whoever does it:
 
-- **List:** the shows on the bridge, with ID, name, description, length and the `flashes` flag, for example as a text sensor or
+- **List:** the shows on the bridge, with ID, name, description and length, for example as a text sensor or
   an event. Today the bridge only logs IDs and names, and the description isn't in the firmware.
-- **Start:** `light_show_start`, with `light_ids` for some of the lamps. For a show with `flashes: true`, ask first, every time,
-  and only then send `acknowledge_flashes: true`. Never set it for the user in advance.
+- **Start:** `light_show_start`, with `light_ids` for some of the lamps.
 - **Stop:** `light_show_stop`, always visible while a show runs.
 - **State:** the sensor "Light show". It has no time left and no step yet.
 - **Assign lamps:** order, `a`, `b` and `accent` are in the YAML today; changing them in the tab needs them stored on the bridge.

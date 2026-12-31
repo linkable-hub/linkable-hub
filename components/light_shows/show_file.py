@@ -16,12 +16,11 @@ FILE_BYTES_MAX = 16384
 STEPS_MAX = 64
 COLORS_MAX = 24
 REPEAT_MAX = 1000
-STEP_TIME = (100, 600000)  # ms
-STEP_MS = (200, 60000)
+STEP_TIME = (50, 600000)  # ms, as in show_format.h
+MOVE_MS = (50, 60000)
+PERIOD_MS = (100, 60000)
 NAME_MAX = 40
 TEXT_MAX = 500
-FLASH_MS = 1000  # there and back within this counts as a flash
-CHASE_MS = 600  # a chase lights a lamp and darkens another in every step: faster is a flicker for whoever sees them all
 
 PARTS = {"all": 0, "a": 1, "b": 2, "accent": 3}
 COLORS = {
@@ -38,7 +37,8 @@ STEPS = {
     "land": (5, {"turn", "time"}, {"level", "colors"}),
 }
 HEAD_NEEDED = {"format", "name", "steps"}
-HEAD_MAY = {"version", "author", "description", "flashes", "repeat"}
+HEAD_MAY = {"version", "author", "description", "repeat"}
+HEAD_IGNORED = {"flashes"}  # older show files have it
 
 
 class ShowError(ValueError):
@@ -146,16 +146,16 @@ def _step(where, raw, colors):
         s["level"] = percent("to")
     elif kind == "breathe":
         s["level"], s["low"] = percent("high"), percent("low")
-        s["ms"] = _ms(f"{where} period", f["period"], STEP_MS)
+        s["ms"] = _ms(f"{where} period", f["period"], PERIOD_MS)
         if s["low"] >= s["level"]:
             raise ShowError(f"{where}: low must be below high")
     elif kind == "chase":
         s["level"], s["low"] = percent("level"), percent("back_level")
-        s["ms"] = _ms(f"{where} step", f["step"], STEP_MS)
+        s["ms"] = _ms(f"{where} step", f["step"], MOVE_MS)
         s["width"] = _int(f"{where} width", f.get("width", 1), 1, 64)
     elif kind in ("spin", "land"):
         s["level"] = percent("level", 0)
-        s["ms"] = _ms(f"{where} turn", f["turn"], STEP_MS)
+        s["ms"] = _ms(f"{where} turn", f["turn"], PERIOD_MS)
         if "colors" in f:
             listed = f["colors"]
             if not isinstance(listed, list) or not 1 <= len(listed) <= COLORS_MAX:
@@ -169,22 +169,6 @@ def _step(where, raw, colors):
             if len(colors) > COLORS_MAX:
                 raise ShowError(f"more than {COLORS_MAX} colors in all lists together")
     return s
-
-
-def flashes(steps):
-    """Why this show counts as one with flashes, or None. The player checks the real light again, whatever this says."""
-    short = 0
-    for n, s in enumerate(steps * 2):  # twice: the last step is followed by the first
-        where = f"step {n % len(steps) + 1}"
-        if s["kind"] == "chase" and s["ms"] < CHASE_MS:
-            return f"{where} runs faster than one lamp in {CHASE_MS} ms"
-        if s["kind"] in ("breathe", "spin", "land") and s["ms"] < FLASH_MS:
-            return f"{where} changes the light and back in less than a second"
-        # Steps that end within a second of each other can add up to one.
-        short = short + s["time"] if s["time"] < FLASH_MS else 0
-        if s["time"] < FLASH_MS and short > s["time"]:
-            return f"{where} and the step before it are both shorter than a second"
-    return None
 
 
 def load(path):
@@ -212,14 +196,11 @@ def parse(raw):
         raise ShowError("not a show file")
     if data.get("format") != FORMAT or isinstance(data["format"], bool):
         raise ShowError(f"format must be {FORMAT}: another number needs another version of this firmware")
-    _fields("show", data, HEAD_NEEDED, HEAD_MAY)
-    if not isinstance(data.get("flashes", False), bool):
-        raise ShowError("flashes must be true or false")
+    _fields("show", data, HEAD_NEEDED, HEAD_MAY | HEAD_IGNORED)
     if not isinstance(data["steps"], list) or not 1 <= len(data["steps"]) <= STEPS_MAX:
         raise ShowError(f"steps: expected a list of 1 to {STEPS_MAX} steps")
     out = {
         "name": _text("name", data["name"], NAME_MAX),
-        "flashes": data.get("flashes", False),
         "repeat": _int("repeat", data.get("repeat", 1), 0, REPEAT_MAX),
     }
     if "\n" in out["name"]:
@@ -228,16 +209,13 @@ def parse(raw):
         out[key] = _text(key, data[key], TEXT_MAX) if key in data else ""
     colors = []
     steps = [_step(f"step {i + 1}", s, colors) for i, s in enumerate(data["steps"])]
-    why = flashes(steps)
-    if why and not out["flashes"]:
-        raise ShowError(f"{why}: that is a flash, so the show needs 'flashes: true'")
     out["steps"] = steps
     out["data"] = pack(out, colors)
     return out
 
 
 def pack(show, colors):
-    out = struct.pack("<2sBBHBB", b"LS", FORMAT, 1 if show["flashes"] else 0, show["repeat"], len(show["steps"]), len(colors))
+    out = struct.pack("<2sBBHBB", b"LS", FORMAT, 0, show["repeat"], len(show["steps"]), len(colors))
     for c in colors:
         out += bytes(c)
     for s in show["steps"]:

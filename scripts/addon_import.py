@@ -26,7 +26,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from brmesh_import import MAX_FILE_BYTES, SecretsConflict, _clean_name, _int, _valid_key, write_secrets  # noqa: E402
 
-SOURCE = 'github://linkable-hub/linkable-hub@v0.1.0'
+SOURCE = 'github://linkable-hub/linkable-hub@v0.2.0-beta.1'
 ALL_LIGHTS = 'All Lights'                       # the add-on's name for its all-lamps light
 COLOR_KINDS = ('rgbcw', 'rgbw', 'rgb')
 KINDS = COLOR_KINDS + ('cct', 'dimmable')
@@ -117,7 +117,11 @@ def _light_lines(name, light, members=None):
         code = codes.pop() if len(codes) == 1 else None
         if code and 0 < code <= 0xFFFF and (code != RGBW_TYPE or light['cwww'] or light['kind'] != 'rgbw'):
             out.append(f'  type_code: {code}')
-    return out + ['  default_transition_length: 0s', '  gamma_correct: 1.0']
+    out += ['  default_transition_length: 0s', '  gamma_correct: 1.0']
+    # Off, as it is by default. Only where the component can read the lamp's answers (components/fastcon/light.py).
+    if members is None and light['kind'] in ('rgbw', 'rgbcw') and light['cwww'] == (light['kind'] == 'rgbcw'):
+        out.append('  # state_from_replies: true')
+    return out
 
 
 def light_block(state, controller):

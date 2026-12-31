@@ -164,6 +164,18 @@ refused "stored_group on a single lamp" "stored_group is for a light with light_
   stored_group: 2
   name: "Garden light"
 Y
+refused "confirm without delivery" "confirm needs delivery: on the fastcon block" <<'Y'
+- platform: fastcon
+  light_id: 1
+  name: "Garden light"
+  confirm: true
+Y
+refused "confirm on a group light" "its commands are always confirmed" <<'Y'
+- platform: fastcon
+  light_ids: [1, 2]
+  name: "Garden lights"
+  confirm: true
+Y
 refused "type_code on a single lamp" "type_code is for a light with light_ids" <<'Y'
 - platform: fastcon
   light_id: 1
@@ -184,8 +196,8 @@ $3
 Y
 }
 mkdir my_shows
-printf 'format: 1\nname: Fast\nsteps:\n- breathe: {low: 1, high: 100, period: 300ms, time: 9s}\n' > my_shows/fast.yaml
-shows "a show with flashes and no flag" "flashes: true" "  lamps: [1, 2]
+printf 'format: 1\nname: Fast\nsteps:\n- breathe: {low: 1, high: 100, period: 50ms, time: 9s}\n' > my_shows/fast.yaml
+shows "a show faster than the radio" "expected a time from 100 ms" "  lamps: [1, 2]
   shows: my_shows/fast.yaml"
 shows "a show that isn't there" "Shows that come with it: breathing, chase, roll_the_dice" "  lamps: [1, 2]
   shows: [sunset]"
@@ -195,6 +207,19 @@ shows "a part with another lamp" "lamp 3 in 'a' is not in lamps" "  lamps: [1, 2
 shows "another type than the lamp's light" "Lamp 1 is dimmable here and rgbw in its light" "  lamps: [{light_id: 1, light_type: dimmable}]"
 shows "a show without a maximum time" "max_run_time" "  lamps: [1]
   max_run_time: 0s"
+slots() {  # <what> <message> <lamp_slots value> [more lines]: lamp slots that must be refused
+  refused "$1" "$2" <<Y
+- platform: fastcon
+  light_id: 1
+  name: "Garden light"
+fastcon:
+  lamp_slots: $3
+${4:-}
+Y
+}
+slots "more lamp slots than the saved list has room for" "value must be at most 32" "33"
+slots "lamp slots with mqtt" "lamp_slots does not work with mqtt" "4" "mqtt:
+  broker: 192.0.2.1"
 for f in *.yaml; do
   case "$f" in secrets*) continue;; esac
   echo "== $f"
@@ -218,19 +243,67 @@ echo "== group light, and your own on_client_connected beside the package's: wha
   light_type: rgb
   type_code: 43168
   stored_group: 7
+- platform: fastcon
+  light_id: 9
+  name: "Confirmed"
+  confirm: true
 fastcon:
   group_selects: 5
+  delivery: {}
 Y
 (ulimit -v 16000000; timeout -k 5 300 "$E" compile --only-generate groups.yaml > "$tmp/out.txt" 2>&1) || { cat "$tmp/out.txt"; exit 1; }
 main=$(find "$tmp/examples/.esphome" -name main.cpp)
 for want in 'set_light_ids({1, 104})' 'set_light_ids({2, 4})' 'set_type_code(43169)' 'set_type_code(0)' \
             'set_type_code(43168)' 'set_group_selects(5)' 'set_stored_group(7)' 'Mine too' \
+            'set_confirm(true)' 'set_delivery_timing(1000, 32000, 60000, 180000, 600000)' \
             'fastcon_controller->announce()'; do
   grep -qF "$want" "$main" || { echo "not in main.cpp: $want" >&2; exit 1; }
 done
 # The package's own script.execute; 2026.10.1 writes it as an action object, 2026.12.2 as a call
 grep -qE '^ *((::)?fastcon_announce->execute\(\)|new\(.*\) script::ScriptExecuteAction<.*>\(fastcon_announce\));' "$main" ||
   { echo "not in main.cpp: the script.execute of fastcon_announce" >&2; exit 1; }
+# Here, because the config with lamp slots below is built in the same place.
+if grep -q 'lamp_slots' "$main"; then echo "lamp slots in a config without them" >&2; exit 1; fi
+echo "== lamp slots: what reaches the firmware"
+# Since 2026.12 a device in the YAML needs a relation; before, it is not an option.
+relation=$("$PY" -c 'import esphome.core.config as c; print("\\n    relation: child" * hasattr(c, "DEVICE_RELATIONS"))')
+{ sed "/^light:/q; s/^esphome:\$/esphome:\n  devices:\n  - id: shed\n    name: Shed$relation/" fastcon-basic.yaml; cat <<'Y'; } > slots.yaml
+- platform: fastcon
+  light_id: 1
+  name: "Light"
+- platform: fastcon
+  light_ids: [2, 3]
+  name: "RGB group"
+  light_type: rgb
+- platform: fastcon
+  light_ids: [4, 5]
+  name: "RGBW group with cold and warm white"
+  light_type: rgbw
+  supports_cwww: true
+fastcon:
+  lamp_slots:
+    count: 3
+    state_from_replies: true
+    default_transition_length: 1s
+    effects:
+    - pulse:
+Y
+(ulimit -v 16000000; timeout -k 5 300 "$E" compile --only-generate slots.yaml > "$tmp/out.txt" 2>&1) || { cat "$tmp/out.txt"; exit 1; }
+main=$(find "$tmp/examples/.esphome" -name main.cpp | xargs grep -l 'add_slot('); defines=$(dirname "$main")/esphome/core/defines.h
+for want in 'add_group_lamp(2, 2)' 'add_group_lamp(3, 2)' 'add_group_lamp(4, 255)' 'set_state_from_replies(3000)' 'set_ask_after_start(true)'; do
+  grep -qF "$want" "$main" || { echo "not in main.cpp: $want" >&2; exit 1; }
+done
+[ "$(grep -c 'add_slot(' "$main")" = 3 ] || { echo "not 3 slots" >&2; exit 1; }
+# Hidden until a lamp gets it, and with its state kept over the restart that every change needs.
+for want in '"Light".*// internal$' 'slotlightstate_id[_0-9]*->set_save_enabled(true)'; do
+  [ "$(grep -c "$want" "$main")" = 3 ] || { echo "not in main.cpp 3 times: $want" >&2; exit 1; }
+done
+# One device of the user's own and 3 for lamps; 3 lights in the YAML and 3 slots.
+for want in 'ESPHOME_DEVICE_COUNT 4' 'ESPHOME_ENTITY_LIGHT_COUNT 6' 'USE_FASTCON_LAMP_SLOTS'; do
+  grep -qF "#define $want" "$defines" || { echo "not in defines.h: $want" >&2; exit 1; }
+done
+# The lamps get their lights after the ones in the YAML have taken their light IDs: the last thing before App.setup().
+grep -B2 'App.setup()' "$main" | grep -q -- '->begin();' || { echo "begin() is not last" >&2; exit 1; }
 echo "== too old ESPHome"
 "$PY" "$here/tests/esphome/test_old_esphome.py"
 if [ "$1" = "--compile" ]; then (ulimit -v 16000000; "$E" compile all-packages.yaml); fi

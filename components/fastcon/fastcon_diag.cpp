@@ -263,7 +263,7 @@ void FastconController::temp_group_command(const std::vector<int32_t> &light_ids
   std::vector<uint8_t> addr(DEFAULT_BLE_FASTCON_ADDRESS.begin(), DEFAULT_BLE_FASTCON_ADDRESS.end());
   // Queued in one loop pass on one target: one submission, so every key group gets the full repeats.
   auto send = [&](const std::vector<uint8_t> &g) {
-    const uint16_t nonce = static_cast<uint16_t>(millis() & 0xFFFF);
+    const uint16_t nonce = this->next_nonce_();
     std::vector<uint8_t> select(18, 0);
     select[0] = 0x45;
     select[1] = group;

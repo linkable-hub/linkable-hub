@@ -302,14 +302,13 @@ static void test_flash_writes() {
       g_now++; a->loop();
       while_on_air += was && g_flash_saves() != s;
     }
-    CHECK(g_flash_saves() == before, "written during the hour");
+    CHECK(g_flash_saves() == before || (i > 59 * 20 && i < 70 * 20), "written at command %d", i);
   }
-  CHECK(g_flash_saves() == 1, "an hour of commands: one write, at the first: %d", g_flash_saves());
-  run(*a, 4900);
-  CHECK(g_flash_saves() == 1, "not right after them");
-  run(*a, 200);
+  // After a power cut one more: it waits a minute for a quiet moment, no longer.
   const int total = first ? 1 : 2;
-  CHECK(g_flash_saves() == total, "after a power cut one more when it is quiet: %d", g_flash_saves());
+  CHECK(g_flash_saves() == total, "an hour of commands: %d writes", g_flash_saves());
+  run(*a, 6000);
+  CHECK(g_flash_saves() == total, "none after them: %d", g_flash_saves());
   for (int i = 0; i < 2000; i++) {
     a->queueCommand(9, a->lamp_frame(9, {0x40}));
     g_now += 6000; run(*a, 100); g_now += 6000; a->loop();
@@ -339,6 +338,35 @@ static void test_flash_writes() {
   run(*b, 600000);
   g_sync_other_fails() = false;
   CHECK(g_flash_saves() == 2, "written twice, as always: %d", g_flash_saves());
+}
+
+// A bridge that is never quiet for 5 s (questions, resends) is safe for three more power cuts after a minute or so.
+static void test_never_quiet() {
+  new_board();
+  g_now += 100000;
+  Ear ear;
+  Bridge a = boot();
+  use(a, ear, 200, "before", 0);
+  for (int cut = 0; cut < 3; cut++) {
+    power_cut();
+    a = boot();
+    use(a, ear, 1, "cut", cut);
+  }
+  a->set_mesh_key(KEY);
+  a->set_repeats(1);
+  aired.clear();
+  CHECK(a->numbers_.gap() < MessageNumbers::GAP, "less room after the cuts: %d", a->numbers_.gap());
+  int longest = 0, since = 0;
+  size_t n = 0;
+  for (int i = 0; i < 150000; i++) {
+    if (i % 2000 == 0) a->queueCommand(9, a->lamp_frame(9, {0x40}));
+    run(*a, 1);
+    since = aired.size() == n ? since + 1 : 0;
+    n = aired.size();
+    longest = std::max(longest, since);
+  }
+  CHECK(longest < 5000, "it was quiet for %d ms", longest);
+  CHECK(a->numbers_.gap() == MessageNumbers::GAP, "renewed without a quiet moment: %d", a->numbers_.gap());
 }
 
 static void test_every_frame() {
@@ -392,6 +420,7 @@ int main() {
   test_rubbish_in_flash();
   test_wrap();
   test_flash_writes();
+  test_never_quiet();
   test_every_frame();
   if (failures) printf("%d FAILURE(S)\n", failures);
   else printf("ALL OK\n");

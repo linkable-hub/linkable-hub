@@ -114,6 +114,11 @@ void FastconController::start_pairing(const std::vector<int32_t> &light_ids, int
     for (uint16_t id : free_ids) {
       const uint8_t pinned = this->light_kvno_[id];
       const uint8_t on = this->light_kvno(id);
+      if (this->slot_hooks_ != nullptr && this->slot_hooks_->light_id_taken(static_cast<uint8_t>(id), only)) {
+        ESP_LOGW(TAG, "Pairing refused: a lamp in the lamp slots has light ID %u; pass force to give it to another one",
+                 (unsigned) id);
+        return;
+      }
       if (this->find_lamp(static_cast<uint8_t>(id)) != nullptr || (pinned != 0 && pinned != this->active_kvno_) ||
           (this->light_known_(static_cast<uint8_t>(id)) && on != this->active_kvno_)) {
         ESP_LOGW(TAG, "Pairing refused: light %u is in the lamp list or on key %u; pass force to re-pair it",
@@ -161,6 +166,15 @@ void FastconController::pair_device(int32_t light_id, int32_t seconds, const std
     return;
   }
   this->start_pairing({light_id}, seconds, "", device_id, force);
+}
+
+bool FastconController::pairing_waits() const {
+  if (this->pairing_mode_ != nullptr && this->pairing_mode_->busy())
+    return true;  // another lamp is waiting for its turn
+  return this->pairing_ && !this->listen_only_ &&
+         (!this->pairing_free_ids_.empty() ||
+          std::any_of(this->pairing_lamps_.begin(), this->pairing_lamps_.end(),
+                      [](const PairingLamp &l) { return l.state == PairingLamp::State::OFFERED; }));
 }
 
 void FastconController::stop_pairing() {
@@ -335,6 +349,8 @@ bool FastconController::pairing_handle_frame_(const uint8_t *frame, size_t len, 
         }
         ESP_LOGI(TAG, "Lamp %02x%02x%02x%02x%02x%02x paired as light %u (key %u)", lamp.did[0], lamp.did[1],
                  lamp.did[2], lamp.did[3], lamp.did[4], lamp.did[5], addr, (unsigned) this->active_kvno_);
+        if (this->slot_hooks_ != nullptr && addr >= 1 && addr <= 255)
+          this->slot_hooks_->lamp_paired(static_cast<uint8_t>(addr), lamp.did, lamp.type);
       }
     }
   }

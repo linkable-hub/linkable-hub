@@ -48,6 +48,7 @@ class Allowed:
     areas: frozenset = frozenset()       # Home Assistant's own areas
     pair: tuple | None = None            # (action name prefix, lamp number, device ID) that may be paired right now
     force: bool = False                  # that lamp keeps its number, which the bridge has with another key
+    offer: tuple | None = None           # (action name prefix, device ID) of the offered lamp the user has just answered
     key: Call | None = field(default=None, repr=False)      # the one call about keys that may be made right now
 
 
@@ -69,6 +70,8 @@ def _light_ids(v):
 
 NOBODY = "0" * 12            # no lamp has this device ID: the bridge lists who answers and pairs none
 PAIR = "fastcon_pair_device"
+MINUTES_MAX = 1440           # an automatic run of a bridge
+OFFER_NAME_MAX = 64
 
 
 def _device_id(v):
@@ -94,6 +97,10 @@ BRIDGE_ACTIONS = {
     PAIR: {"light_id": _int(1, 255), "seconds": _int(10, 120), "device_id": _device_id, "force": lambda v: type(v) is bool},
     "fastcon_stop_pairing": {},
     "fastcon_clear_pairing": {},
+    # The pairing mode. These two about a lamp need Allowed.offer too: only the lamp that the user has just answered.
+    "fastcon_pairing_mode": {"mode": lambda v: type(v) is str and v in ("never", "ask", "auto"), "minutes": _int(0, MINUTES_MAX)},
+    "fastcon_offer_accept": {"lamp": _device_id, "light_id": _int(1, 255), "name": lambda v: type(v) is str and len(v) <= OFFER_NAME_MAX},
+    "fastcon_offer_ignore": {"lamp": _device_id},
 }
 # The same for the bridge's keys. These need Allowed.key too.
 KEY_ACTIONS = {
@@ -179,6 +186,8 @@ def _check_bridge(call, allowed):
                 raise Refused("not the lamp the user has confirmed")
             if action == PAIR and call.data["force"] is not (allowed.force and call.data["device_id"] != NOBODY):
                 raise Refused("force")
+            if action.startswith("fastcon_offer_") and (prefix, call.data["lamp"]) != allowed.offer:
+                raise Refused("not the lamp the user has answered")
             if action in KEY_ACTIONS and call != allowed.key:
                 raise Refused("not a step of a key change")
             return

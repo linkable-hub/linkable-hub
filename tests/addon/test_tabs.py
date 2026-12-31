@@ -92,6 +92,26 @@ class Reports(unittest.TestCase):
         self.assertEqual((oak["number"], oak["typedNumber"], oak["toldNumber"]), (99, 99, 10))
         self.assertIsNone(by_name(self.view, "Shelf strip")["number"])
 
+    def test_lamp_slots(self):
+        """Lamps added without a new firmware: each light is on its own device below the bridge, and all are called "Light"."""
+        raw = copy.deepcopy(NEWER)
+        like = next(r for r in raw["entities"] if r["entity_id"] == "light.oak_1")
+        for form in ("MAC/{}/light/Light", "MAC-light-light@{}"):
+            devices = raw["devices"] + [{"id": f"sub{n}", "name": n, "via_device_id": NORTH, "area_id": "garden"} for n in ("Gate", "Shed")]
+            entities = raw["entities"] + [{**like, "entity_id": f"light.{n.lower()}", "device_id": f"sub{n}", "area_id": None, "original_name": "Light",
+                                           "unique_id": form.format(number)} for n, number in (("Gate", 4000000001), ("Shed", 12))]
+            home = world.World(devices, entities, {}, raw["areas"], raw["esphome_services"])
+            self.assertEqual((home.lamps["light.gate"]["device_id"], home.area("light.gate")), (NORTH, ("garden", False)))
+            self.hub.world = home
+            for number, lamp in ((4000000001, "40"), (12, "41")):
+                self.hub.on_event("esphome.fastcon_light_entity", {"device_id": NORTH, "name": "Light", "object_id": "light", "sub_device": str(number),
+                                                                   "group": "false", "light_ids": lamp}, 5)
+            self.assertEqual([home.number(f"light.{n}", self.hub.store) for n in ("gate", "shed")], [40, 41])
+            for wrong in ("x", "-1", "1/2", "12345678901"):
+                self.hub.on_event("esphome.fastcon_light_entity", {"device_id": NORTH, "name": "Light", "object_id": "light", "sub_device": wrong,
+                                                                   "group": "false", "light_ids": "50"}, 5)
+            self.assertNotIn("50", str([v["lights"] for v in self.hub.store["entities"].values()]))
+
     def test_groups(self):
         oaks, drive = by_name(self.view, "All oaks"), by_name(self.view, "Drive lights")
         self.assertEqual((oaks["kind"], oaks["number"], oaks["askProblem"]), ("group", None, None))
@@ -254,7 +274,7 @@ class Requests(Web):
         self.assertEqual(sent, [("ble_bridge_north_fastcon_effect", {**EFFECT, "light_ids": [1, 2, 10]})])       # its own bridge only, each lamp once
         view = hub.view()
         for name in ("Oak 1", "Oak 2", "Oak 10", "All oaks"):
-            self.assertEqual((by_name(view, name)["effect"]["name"], by_name(view, name)["effect"]["fast"]), ("Red and green", False), name)
+            self.assertEqual(by_name(view, name)["effect"]["name"], "Red and green", name)
         self.assertIsNone(by_name(view, "Porch")["effect"])
         _, sent = await self.send(hub, client, "effects/stop", {"lamps": ["light.oak_1", "light.oak_10", "light.all_oaks"]})
         self.assertEqual(sent, [("turn_on", {"entity_id": ["light.oak_1"], "brightness": 255, "rgb_color": [255, 0, 0]}),
@@ -272,7 +292,6 @@ class Requests(Web):
     async def test_only_a_command_ends_what_is_said_of_an_effect(self):
         hub = new_home()
         await hub.start_effect(["light.oak_1", "light.oak_2"], "r_jump", 90, None)
-        self.assertTrue(by_name(hub.view(), "Oak 1")["effect"]["fast"])
         self.assertFalse(by_name(hub.view(), "Oak 1")["effect"]["changed"])
         await hub.set_lights(["light.oak_1"], {"on": True})
         self.assertIsNone(by_name(hub.view(), "Oak 1")["effect"])
@@ -710,10 +729,10 @@ class Requests(Web):
         lamps = ["light.strip", "light.oak_1"]
         strip = by_name(hub.view(), "Shelf strip")
         self.assertEqual((strip["effectBy"], strip["effect"], strip["effects"]), ("light", None, [
-            {"name": "Scene: Sunrise", "fast": None}, {"name": "Scene: Disco", "fast": True}, {"name": "Scene: Ocean", "fast": None}]))
+            {"name": "Scene: Sunrise"}, {"name": "Scene: Disco"}, {"name": "Scene: Ocean"}]))
         answer, sent = await self.send(hub, client, "effects/start", {"lamps": lamps, "effect": {"name": "Scene: Disco"}})
         self.assertEqual((answer, sent), ({"done": 1, "left": 1}, [("turn_on", {"entity_id": ["light.strip"], "effect": "Scene: Disco"})]))
-        self.assertEqual(by_name(hub.view(), "Shelf strip")["effect"], {"name": "Scene: Disco", "at": None, "fast": True})
+        self.assertEqual(by_name(hub.view(), "Shelf strip")["effect"], {"name": "Scene: Disco", "at": None})
         _, sent = await self.send(hub, client, "effects/stop", {"lamps": ["light.strip"]})
         self.assertEqual(sent, [("turn_on", {"entity_id": ["light.strip"], "effect": "None"})])
         self.assertIsNone(by_name(hub.view(), "Shelf strip")["effect"])

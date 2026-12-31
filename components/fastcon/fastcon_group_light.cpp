@@ -17,6 +17,8 @@
 //
 // Between two changes for the same lamp the one asked for last wins, in whatever order ESPHome writes them (order_).
 #include "fastcon_group_light.h"
+#include <algorithm>
+#include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include "esphome/components/light/light_state.h"
 #include "fastcon_controller.h"
@@ -28,14 +30,30 @@ static const char *const TAG = "fastcon.group";
 
 void FastconGroupLight::set_controller(FastconController *c) {
   this->controller_ = c;
-  if (c != nullptr)
+  if (c != nullptr) {
     c->add_light([this](LightEntityReport &r) { return this->describe(r); });
+    // Every command from here, lamps that a show gave back, and commands for the other bridge.
+    c->add_on_light_state_replaced_callback([this](uint8_t id) { this->lamp_commanded_(id); });
+    c->add_on_light_commanded_callback([this](uint8_t id) { this->lamp_commanded_(id); });
+    c->add_on_light_given_elsewhere_callback([this](uint8_t id) { this->lamp_commanded_(id); });
+  }
   this->watch_();
 }
 
 void FastconGroupLight::set_light_ids(const std::vector<uint8_t> &ids) {
   this->light_ids_ = ids;
   this->watch_();
+}
+
+// Commands that are no light entity's (lamp_set, a show, ...) are not on the light board. id 0: any lamp.
+void FastconGroupLight::lamp_commanded_(uint8_t id) {
+  if (!this->repeat_ || this->controller_->command_is_resend())
+    return;
+  const LampRouter *router = this->controller_->lamp_router();
+  if (router != nullptr && router->falling_back(id))
+    return;  // this entity's own command, or one that was noticed when it was given
+  if (id == 0 || std::find(this->light_ids_.begin(), this->light_ids_.end(), id) != this->light_ids_.end())
+    this->repeat_ = false;
 }
 
 void FastconGroupLight::watch_() {
@@ -120,18 +138,29 @@ void FastconGroupLight::send_(const light::LightColorValues &values) {
   }
   if (ids.empty())
     return;
-  const std::string problem = this->controller_->group_problem(ids, this->type_code_);
+  // Lamps whose own light sends from the other bridge (send_from) get their own command, over the link.
+  std::vector<uint8_t> here = ids;
+  if (LampRouter *router = this->controller_->lamp_router()) {
+    here.erase(std::remove_if(here.begin(), here.end(), [router](uint8_t id) { return router->elsewhere(id); }),
+               here.end());
+    for (uint8_t id : ids)
+      if (router->elsewhere(id))
+        router->send(id, this->light_bytes_(values), millis());
+  }
+  const std::string problem = here.empty() ? "" : this->controller_->group_problem(here, this->type_code_);
   if (problem != this->problem_ && !problem.empty())
     ESP_LOGW(TAG, "Group light: one command per lamp instead of one for all: %s", problem.c_str());
   this->problem_ = problem;
   // The stored group is always all of its lamps: with some left out (above), the rest are selected as a temporary group.
-  const uint8_t stored = ids.size() == this->light_ids_.size() ? this->stored_group_ : 0;
-  this->controller_->group_light_set(ids, this->kind_, this->type_code_, values, this->supports_cwww_, stored);
+  const uint8_t stored = here.size() == this->light_ids_.size() ? this->stored_group_ : 0;
+  if (!here.empty())
+    this->controller_->group_light_set(here, this->kind_, this->type_code_, values, this->supports_cwww_, stored);
   const uint32_t effect = this->state_ == nullptr ? 0 : this->state_->get_current_effect_index();
   const bool next_step = effect != 0 && effect == this->shown_effect_;
   // A lamp that misses the command ending an effect would stay at one of its steps: that command is sent twice.
   this->repeat_ = effect == 0 && this->shown_effect_ != 0;
   this->repeat_at_ = millis() + 600;
+  this->repeat_values_ = values;  // sent_ follows what the lamps report until then
   this->shown_effect_ = effect;
   for (uint8_t id : ids) {
     if (board.newer_than(id, order)) {
@@ -173,9 +202,11 @@ void FastconGroupLight::loop() {
     this->repeat_ = false;
     bool newer = false;  // a lamp was changed since: leave it all as it is
     for (uint8_t id : this->light_ids_)
-      newer |= this->controller_->light_board().newer_than(id, this->sent_order_);
-    if (!newer)
+      newer |= this->controller_->light_board().newer_than(id, this->sent_order_) || this->controller_->in_show(id);
+    if (!newer) {
+      this->sent_ = this->repeat_values_;
       this->send_(this->sent_);
+    }
   }
   const uint32_t version = this->controller_->light_board().version();
   if (version == this->seen_version_ && !this->reread_)

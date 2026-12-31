@@ -111,6 +111,16 @@ class LinkCore {
   // command for it that still waits here is given up, and the secondary is told to drop what it has queued or is
   // asking, if it was given anything for the light.
   void cancel(uint8_t light, uint32_t now);
+  // Primary: a lamp command has no final result yet.
+  bool commands_open() const {
+    for (const auto &p : this->pending_)
+      if (p.used)
+        return true;
+    return false;
+  }
+  // Primary: this light's commands may go either way, so the secondary hears of every command given here, also if it was
+  // given nothing since this bridge started. It then sends the power command with its next "on" (cancel).
+  void watch(uint8_t light) { this->watched_.set(light); }
   // Secondary: a lamp's reply was heard. Forwarded only for lights the primary asked about.
   void reply_heard(const Reply &reply, uint32_t now);
 
@@ -179,6 +189,7 @@ class LinkCore {
   Status own_status_{};
   Pending pending_[PENDING_MAX];
   std::bitset<256> given_;   // primary: lights the secondary was given a query or a command for since the last cancel
+  std::bitset<256> watched_;
   std::bitset<256> cancel_;  // primary: lights to cancel at the secondary, not sent yet
   bool query_open_{false};
   uint32_t query_id_{0}, query_at_{0};

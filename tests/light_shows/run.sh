@@ -24,7 +24,7 @@ echo "-- player"
   timeout -k 5 300 "$OUT/player")
 echo "-- component"
 (ulimit -v 16000000; g++ $W -DUSE_LIGHT_SHOWS -I"$root/tests/fastcon/stub" -I"$OUT/inc" -I"$FC" -I"$LS" \
-  "$here/component_test.cpp" "$LS/light_shows.cpp" "$LS/show_player.cpp" "$FC"/fastcon_{controller,lamps,pairing,commands,sdk,keys,watch,retry,radio,heartbeat,echo,linkstats,delivery,queue,scan,diag,timers,report,show,light,group_light}.cpp \
+  "$here/component_test.cpp" "$LS/light_shows.cpp" "$LS/show_player.cpp" "$FC"/fastcon_{controller,lamps,pairing,commands,sdk,keys,watch,retry,radio,heartbeat,echo,linkstats,delivery,light_delivery,queue,scan,diag,timers,report,startup,show,light,group_light}.cpp \
   "$FC/protocol.cpp" "$FC/utils.cpp" -o "$OUT/component" && timeout -k 5 300 "$OUT/component")
 echo "-- show files and preview"
 (cd "$here" && timeout -k 5 300 python3 -B show_file_test.py)

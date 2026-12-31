@@ -754,6 +754,14 @@ class Commands(unittest.IsolatedAsyncioTestCase):
                     tells(hub, NORTH, 1, "unknown", age_s="0", now=start + 90 * MIN)
                     self.assertEqual(entry(hub, A, start + 91 * MIN)["status"], "unconfirmed")
 
+    def test_a_silent_lamp_with_a_comma_in_its_name(self):
+        hub, start = self.linked_home("none", False)
+        hub.world.lamps[A]["original_name"] = "Fence, gate side"
+        self.lists(hub, "Oak 7, Fence, gate side, light 9", start)
+        self.assertEqual(hub.world.silent_names(NORTH)[0], {"Oak 7", "Fence, gate side", "light 9"})
+        self.lists(hub, "Fence", start)                             # another lamp
+        self.assertEqual(hub.world.silent_names(NORTH)[0], {"Fence"})
+
     async def test_the_reports_count_the_questions_of_the_other_bridge(self):
         """North heard the lamp itself. South then asked and heard nothing, and North's report says "no_answer"."""
         for joined in (True, False):
@@ -1152,8 +1160,10 @@ class Numbers(unittest.IsolatedAsyncioTestCase):
         hub = home()
         hub.say_same([(N, W)], True)
         hub.pin(N, W)
+        hub.place(W, {"x": .5, "y": .5})
+        hub.place(A, {"x": .1, "y": .1})
         hub.forget_number(2, NORTH, "x")
-        self.assertEqual((hub.store["same"], hub.store["pins"]), ({}, {}))
+        self.assertEqual((hub.store["same"], hub.store["pins"], set(hub.store["places"])), ({}, {}, {A}))
         self.assertIn(W, ids(hub))
 
     async def test_numbers_in_use_of_the_whole_network(self):

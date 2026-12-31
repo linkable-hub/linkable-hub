@@ -138,6 +138,8 @@ export const effectNote = (lamp, act) => lamp.effect && [
   lamp.effect.changed && h("p", {class: "quiet"}, "Home Assistant shows something else since the start. That can be the effect itself, or somebody has sent a new command."),
   h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "effect-stop", onclick: () => act.effectEnd([lamp.id])}, icon("stop"), "Stop effect"))];
 
+const ONE_MISSED = "The bridge asked once and heard no answer. One missed question is normal: ask again.";
+
 export function lampPage({view, now, act, hold}, asked, back = "#/lights") {
   // Also under the ID of another light that is the same lamp: an old address, or one that was open while the two became one.
   const lamp = view.lamps.find(l => l.id === asked) || view.lamps.find(l => l.ways.some(w => w.id === asked)), id = lamp?.id, several = lamp?.ways.length > 0;
@@ -147,7 +149,7 @@ export function lampPage({view, now, act, hold}, asked, back = "#/lights") {
 
   const status = card(null,
     h("div", {class: "sum"}, badge(lamp, "roomy"), h("p", null, lamp.reach !== "ok" ? several ? "No bridge can reach this lamp now." : REACH[lamp.reach][1]
-      : lamp.effect ? `Effect: ${lamp.effect.name}` : STATUS[lamp.status][3])),
+      : lamp.effect ? `Effect: ${lamp.effect.name}` : lamp.status === "no_answer" && lamp.missed === 1 ? ONE_MISSED : STATUS[lamp.status][3])),
     lamp.reach === "ok" && effectNote(lamp, act),
     rows([["You asked", ...said(lamp.asked, lamp.asked?.at)], ["Lamp said", ...said(lamp.said, lamp.said?.at)],
       several && lamp.shownBy === "lamp" ? null : [several ? "Newest in Home Assistant" : "Home Assistant shows", ...said(lamp.shown, lamp.shownAt)]]),

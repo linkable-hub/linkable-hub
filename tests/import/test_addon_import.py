@@ -57,6 +57,8 @@ try:
         'mesh_key', 'api_encryption_key', 'ota_password', 'wifi_ssid', 'wifi_password')))
     check('duplicate names get the light ID, as in the add-on', 'name: "Porch (1)"' in out and 'name: "Porch (2)"' in out)
     check('color_interlock is not written', 'color_interlock' not in out)
+    check('following the replies is offered for the lamps, not switched on', out.count('  # state_from_replies: true') == out.count('  light_id: ')
+          and '\n  state_from_replies' not in out)
     check('RGBW group', 'light_ids: [1, 2]\n  name: "Porch lamps"\n  light_type: rgbw\n  default' in out)
     check('RGBCW group has its type, and a free name',
           'light_ids: [3, 4]\n  name: "Hall (group)"\n  light_type: rgbcw\n  type_code: 43050\n' in out)
@@ -77,6 +79,7 @@ try:
           and 'light_id: 3' in two and 'light_id: 1\n' not in two)
     rc, out, _ = run(state(lights=[lamp(1, 'A', 'rgb', 43168, supports_cwww=True), {'light_id': 2, 'name': 'B'},
                                    lamp(300, 'C'), 'x'], groups=[]))
+    check('replies only for types that support it', '# state_from_replies' not in out.split('light_id: 2\n')[0])
     check('odd entries', rc == 0 and 'supports_cwww: true' in out and 'light_type: rgbw' in out and '300' not in out)
     rc, out, _ = run(state(lights=[lamp(1, 'x"\n- platform: evil ${a}')], groups=[]))
     check('a name can not break out of its string', '\n- platform: evil' not in out and '${' not in out)

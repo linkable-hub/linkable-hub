@@ -129,6 +129,7 @@ tbody .stick a { display: block; padding: 11px 0; max-width: min(300px, 40vw); o
   .page:not(.wide) { max-width: 1100px; columns: 2; column-gap: 14px; display: block; }
   .page:not(.wide) > * { break-inside: avoid; margin-bottom: 14px; }
 }
+p, h2, h3 { overflow-wrap: anywhere; }     /* names come from outside */
 h2 { font-size: 16px; font-weight: 500; }
 h3 { font-size: 15px; font-weight: 500; margin-top: 12px; }
 .sum { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
@@ -277,7 +278,7 @@ input[type=radio] { width: 22px; height: 22px; accent-color: var(--main); flex: 
 .members li { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .members li > :last-child { margin-left: auto; text-align: right; }
 .members a { min-width: 0; padding: 10px 0; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
-.effects .card > .quiet, .effects .card > .caution, .effects .card > .tonal { margin-top: 12px; }
+.effects .card > .quiet, .effects .card > .tonal { margin-top: 12px; }
 .effects .card > .tonal { width: 100%; }
 .effects .card h2 + h3 { margin-top: 6px; }
 .speed { margin: 6px 0 0; }
@@ -312,3 +313,93 @@ dd small { display: block; }
 /* The lamps of a network that gets another key */
 .moves .part:first-child { border-top: 0; margin-top: 0; padding-top: 4px; }
 .found:disabled { opacity: 1; cursor: default; }
+
+/* The network map */
+.map { display: block; width: 100%; height: auto; font-size: 13px; }
+.map .line, .map .node { cursor: pointer; }
+.map .faint { opacity: .3; }
+.map.picking .faint { opacity: .12; }
+.reach { fill: none; stroke: transparent; stroke-width: 22; }
+.wire { stroke: currentColor; stroke-width: 3; stroke-linecap: round; fill: none; }
+.wire.good { color: var(--good); stroke-width: 5; } .wire.fair { color: var(--fair); stroke-width: 3.5; } .wire.poor { color: var(--bad); stroke-width: 2; }
+.wire.none { color: var(--bad); stroke-width: 1.5; }
+.wire.unknown { color: var(--outline); stroke-width: 2.5; stroke-dasharray: .1 7; }
+.wire.relayed { stroke-dasharray: 11 9; }
+.wire.old { color: var(--outline); stroke-width: 1.5; }
+.cross { stroke: var(--bad); stroke-width: 2.5; stroke-linecap: round; fill: none; }
+.link { fill: none; stroke: var(--second); stroke-width: 3; }
+.link.down { stroke: var(--bad); stroke-dasharray: 4 6; }
+.link.unknown, .link.old { stroke: var(--outline); stroke-dasharray: 1 5; }
+.map text { fill: var(--text); stroke: var(--bg); stroke-width: 4; stroke-linejoin: round; paint-order: stroke; }
+.map .name { font-weight: 500; }
+.map .hub .name { font-weight: 700; }
+.map .asked { fill: var(--quiet); font-size: 12px; }
+.map .part-name { font-size: 14px; font-weight: 700; }
+.divide { stroke: var(--line); }
+.map .on-link { fill: var(--quiet); font-size: 12px; stroke-width: 9; pointer-events: none; }
+.photo { position: relative; width: 100%; margin: 0 auto; }
+.photo > img { position: absolute; top: 0; left: 0; width: 100%; height: auto; border-radius: 12px; }
+.photo .map { position: relative; }
+.photo .faint { opacity: .55; }
+.casing { fill: none; stroke: var(--bg); stroke-width: 8; stroke-linecap: round; opacity: .7; }
+.map.edit .node { cursor: grab; touch-action: none; }
+.map.edit > .touch { cursor: crosshair; }
+.map.edit .name { pointer-events: none; }
+/* The satellite map. "steady" keeps its size while the zoom changes: --back undoes what the drawing around it does (satellite.js) */
+.ground-box { position: relative; isolation: isolate; z-index: 0; overflow: hidden; border-radius: 12px; }
+.ground { isolation: isolate; width: 100%; background: var(--groove); font: inherit; }
+.ground:focus-visible { outline: 3px solid var(--second); outline-offset: -3px; }
+.map.over { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.over .line path, .over .node, .over .node * { pointer-events: auto; }
+.over .wire, .over .casing, .over .link, .over .reach { vector-effect: non-scaling-stroke; }
+.over .steady { transform: scale(var(--back, 1)); }
+.leaflet-zoom-anim .over .steady { transition: transform .25s cubic-bezier(0, 0, .25, 1); }
+.map.waiting { position: relative; z-index: 1; overflow: visible; margin-top: 8px; }
+.ground-tools { position: absolute; z-index: 1; top: 10px; right: 10px; display: grid; gap: 8px; }
+.ground-tools .icon-button { width: 44px; height: 44px; background: var(--card); }
+.ground-note { position: absolute; z-index: 1; top: 10px; left: 10px; max-width: calc(100% - 84px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: var(--card); font-size: 14px; }
+.ground-note:empty { display: none; }
+.credit { position: absolute; z-index: 1; right: 0; bottom: 0; max-width: 100%; margin: 0; padding: 2px 8px; border-top-left-radius: 8px; background: var(--card); font-size: 11px; }
+.placing { position: sticky; top: 64px; z-index: 3; }
+.placing .links-row { margin-top: 10px; }
+/* One line more or less must not move the map away from under the finger. */
+.placing [role=status] { min-height: 3em; }
+.node > .dot { fill: var(--tonal); stroke: var(--outline); stroke-width: 1.5; }
+.node .digit { fill: var(--on-tonal); stroke: none; font-size: 12px; font-weight: 700; }
+.node.silent > .dot { fill: var(--bg); stroke-dasharray: 3 3; }
+.node.silent .digit { fill: var(--quiet); }
+.hub > .dot { fill: var(--main); stroke: none; }
+.hub .waves { fill: none; stroke: var(--on-main); stroke-width: 2.2; stroke-linecap: round; }
+.hub.off > .dot { fill: var(--groove); stroke: var(--outline); stroke-dasharray: 4 4; }
+.hub.off .waves { stroke: var(--quiet); }
+.node.picked > .dot, .map.edit .node[aria-pressed=true] > .dot { stroke: var(--text); stroke-width: 3; }
+.touch { fill: transparent; }
+.map [role=button]:focus { outline: none; }
+.node:focus-visible > .dot { stroke: var(--second); stroke-width: 5; }
+.map .line:focus-visible .link { stroke-width: 7; }
+.sign { pointer-events: none; }
+.sign circle { fill: var(--picked); }
+.sign path { fill: none; stroke: var(--on-picked); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.sheet { max-width: 640px; margin: 0 auto; padding: 14px 16px 10px; background: var(--card); border-radius: 18px 18px 0 0; box-shadow: 0 -4px 24px rgb(0 0 0 / 35%); }
+.sheet .head { margin-bottom: 6px; }
+.sheet .head h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 18px; }
+.sheet .head .icon-button { margin: -8px -8px -8px 0; }
+.sheet .scroller { max-height: min(38dvh, 420px); overflow-y: auto; }
+.sheet .scroller > p { margin-top: 8px; }
+.sheet .rows > div { grid-template-columns: 158px minmax(0, 1fr); min-height: 30px; padding: 2px 0; }
+.sheet .tonal { min-height: 48px; min-width: 0; padding: 0 8px; }
+.sheet .links-row { gap: 8px; }
+.sheet .links-row > * { flex: 1 1 96px; }
+.sheet .tonal .icon { width: 18px; height: 18px; }
+.map-words { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.legend { display: grid; gap: 8px; margin-top: 10px; }
+.legend li { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.legend svg { width: 44px; height: 14px; flex: none; }
+.map-list .stick { background: var(--card); padding: 6px 10px 6px 0; }
+.map-list tbody .stick a { padding: 4px 0 0; }
+.map-list .words { white-space: normal; }
+.map-list small { display: block; font-weight: 400; }
+.map-list h2, .map-words h2 { margin-bottom: 8px; }
+.measuring progress { width: 100%; accent-color: var(--main); }
+.page > .primary { max-width: 420px; margin: 0 auto; }
+.primary:disabled { opacity: .4; }

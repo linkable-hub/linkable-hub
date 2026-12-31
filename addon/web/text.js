@@ -41,6 +41,7 @@ export const STATUS = {
   no_answer: ["No answer", "ask", "", "The bridge listened and heard no answer. The lamp may still work."],
   unheard: ["Asked, not known", "ask", "", "The lamp was asked. No answer came, but the bridge does not say that it listened for one. So this says nothing about the lamp."],
   sent: ["Sent", "sent", "", "Sent. The lamp has not confirmed it."],
+  not_heard: ["Not heard yet", "ask", "", "The bridge has started again and has not heard this lamp since. What is shown is from before."],
   unconfirmed: ["", null, "", "This is what Home Assistant shows. The lamp itself has not said anything about it."],
   unknown: ["", null, "", "Nothing is known about this lamp's state yet."],
 };

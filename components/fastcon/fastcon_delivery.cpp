@@ -16,11 +16,16 @@
 //    Replies are never matched to a command or sequence number.
 // 3. With no confirmation after direct_window the resends go relayed (forward=1). A light that was confirmed only
 //    after that starts relayed next time, until relay_memory has passed (then direct is tried again). RAM only.
-// 4. Resends back off (DeliveryTiming: 1, 2, 4, 8, 16, 32 s, then every minute), then "failed" at give_up. At most
-//    DELIVERY_FAST_MAX lights are in that fast phase at once: others wait in slow mode (a resend a minute) and get a
-//    slot when one frees up. A light whose last DELIVERY_QUIET_MAX queries went unanswered goes to slow mode at once.
+// 4. Resends (DeliveryTiming): often at first (by default 1, 2, 4, ... 32 s), then every minute, then "failed" at
+//    give_up. At most DELIVERY_FAST_MAX lights are in that fast phase at once: others wait in slow mode (a resend a
+//    minute) for a slot. While one waits, a light with a slot gives it up after DELIVERY_SLICE_SENDS sends and waits
+//    itself, so that a few silent lamps don't hold up the others; the light that has used the least of its fast phase
+//    goes next. So every light still gets its whole fast phase, as long as give_up leaves the time (about 20 silent
+//    lights with the defaults).
 //    The power command is resent only if the lamp_set sent it for the light or a reply says the light is off, and
-//    never once a reply showed it on.
+//    never once a reply showed it on. A lamp that never answers gets it at most DELIVERY_POWER_MAX times with each
+//    forward flag: it may be on, and a repeated power command can make it flicker. Later resends carry the state only.
+//    While lamps are being paired the resends wait (delivery_pause_).
 //    A newer command for the light replaces the delivery (latest wins); delivery_cancel drops it.
 // 5. Lights configured as never reading back get no queries: `no_readback_repeats` sends with forward=1, then
 //    "unconfirmed". A light whose deliveries fail DELIVERY_SILENT_HINT times in a row without a single reply gets a
@@ -83,6 +88,13 @@ bool FastconController::delivery_unsent_(uint8_t id) const {
   return this->queue_.unsent_for_light(id);
 }
 
+bool FastconController::light_command_settling(uint8_t id, uint32_t hold_ms) const {
+  for (const auto &d : this->deliveries_)
+    if (d.light == id && d.attempts > 1)
+      return !d.aired || millis() - d.aired_at < hold_ms;
+  return this->light_recently_commanded(id, hold_ms);
+}
+
 bool FastconController::delivery_starts_relayed_(uint8_t id, uint32_t now) {
   for (const auto &m : this->delivery_memory_)
     if (m.light == id)
@@ -141,38 +153,52 @@ void FastconController::delivery_note_last_(uint8_t id, const FastconReportedSta
 }
 
 void FastconController::delivery_start_(uint8_t id, uint8_t kind, const LampState &st, bool forward, bool power,
-                                        uint32_t now, bool from_group) {
+                                        uint32_t now, uint32_t settle_ms) {
   Delivery d;
+  bool own_full = false;  // more of this bridge's states aired than are kept: the lamp may show one of them
   if (power)
     d.power_sent[forward] = 1;  // the first send had it
-  d.power_capped = from_group;
   // Latest wins: a pending delivery for this light is replaced. Its asked state (and the ones it replaced) may still
   // show in a reply until this command is applied: those are "not applied yet", not someone else's change. Only
   // commands whose frames went on air can show; one replaced before it aired (a slider: many calls in a row) cannot.
   // The power command it still owed carries over to a new ON command: until a reply showed the lamp on, it may
   // still be off. An off command never inherits it (that would flash the lamp on before each off resend).
+  const auto take_over = [&](const Delivery &old) {
+    if (this->queue_.light_aired(id) && !before_(this->queue_.light_air_at(id), old.created))
+      d.own[d.own_n++] = old.check;
+    for (uint8_t k = 0; k < old.own_n && d.own_n < DELIVERY_OWN_MAX; k++)
+      d.own[d.own_n++] = old.own[k];
+    own_full = old.own_full || d.own_n >= DELIVERY_OWN_MAX;
+    if (st.on && old.power && !old.seen_on) {  // only an on command owes the power frame; never an off
+      if (!power) {  // the same turn-on: what it has had counts
+        d.power_sent[0] = old.power_sent[0];
+        d.power_sent[1] = old.power_sent[1];
+      }
+      power = true;
+    }
+    if (old.pre_known) {
+      d.pre_known = true;
+      d.pre = old.pre;
+      d.pre_at = old.pre_at;
+    }
+  };
   for (size_t i = 0; i < this->deliveries_.size(); i++)
     if (this->deliveries_[i].light == id) {
-      const Delivery &old = this->deliveries_[i];
-      if (this->queue_.light_aired(id) && !before_(this->queue_.light_air_at(id), old.created))
-        d.own[d.own_n++] = old.check;
-      for (uint8_t k = 0; k < old.own_n && d.own_n < DELIVERY_OWN_MAX; k++)
-        d.own[d.own_n++] = old.own[k];
-      if (st.on && old.power && !old.seen_on) {  // only an on command owes the power frame; never an off
-        if (!power) {  // the same turn-on: what it has had counts
-          d.power_sent[0] = old.power_sent[0];
-          d.power_sent[1] = old.power_sent[1];
-        }
-        power = true;
-      }
-      if (old.pre_known) {
-        d.pre_known = true;
-        d.pre = old.pre;
-        d.pre_at = old.pre_at;
-      }
+      take_over(this->deliveries_[i]);
       this->delivery_finish_(i, "cancelled", "replaced", now);
       break;
     }
+  // A light entity's change: queueCommand has ended the older delivery already.
+  const Replaced &replaced = this->replaced_;
+  if (settle_ms != 0 && replaced.light == id && now - replaced.at < 50) {
+    if (replaced.pending)
+      take_over(replaced.delivery);
+    if (replaced.reported && (!d.pre_known || !before_(replaced.last.at, d.pre_at))) {
+      d.pre_known = true;
+      d.pre = replaced.last.st;
+      d.pre_at = replaced.last.at;
+    }
+  }
   if (this->deliveries_.size() >= DELIVERY_MAX)
     this->delivery_finish_(0, "cancelled", "queue_full", now);  // the oldest has had the most attempts
   d.light = id;
@@ -196,6 +222,11 @@ void FastconController::delivery_start_(uint8_t id, uint8_t kind, const LampStat
     }
   if (d.pre_known && now - d.pre_at > DELIVERY_PRE_MAX_AGE_MS)
     d.pre_known = false;
+  d.own_full = own_full;
+  if (settle_ms != 0 && own_full)
+    d.pre_known = false;
+  d.from_light = d.settling = settle_ms != 0;
+  d.settle_at = now + settle_ms;
   d.power = power;
   d.no_readback = this->delivery_no_readback_of_(id);
   d.started_relayed = forward && !d.no_readback;
@@ -209,6 +240,17 @@ void FastconController::delivery_start_(uint8_t id, uint8_t kind, const LampStat
     d.relay_attempts = 1;
   else
     d.direct_attempts = 1;
+  if (!d.settling)
+    this->delivery_schedule_(d, now);
+  this->deliveries_.push_back(d);
+  if (!d.settling)
+    this->delivery_log_(
+        this->delivery_report_(d, "queued", "pending", d.started_relayed ? "relay_remembered" : "", now));
+}
+
+// After the first send: its question, its place in the fast phase and its next send.
+void FastconController::delivery_schedule_(Delivery &d, uint32_t now) {
+  d.phase_at = now;
   d.query_due = !d.no_readback;
   if (d.no_readback) {
     d.next_at = now + this->delivery_timing_.fast_interval_ms;  // a fixed, short series (no_readback_repeats)
@@ -218,22 +260,28 @@ void FastconController::delivery_start_(uint8_t id, uint8_t kind, const LampStat
       fast += x.fast;
     d.fast = fast < DELIVERY_FAST_MAX;
     d.waiting = !d.fast;
+    d.slice_sends = 1;
     d.next_at = now + (d.fast ? delivery_next_offset(this->delivery_timing_, 0) : this->delivery_timing_.slow_interval_ms);
   }
-  this->deliveries_.push_back(d);
-  this->delivery_log_(this->delivery_report_(d, "queued", "pending", d.started_relayed ? "relay_remembered" : "", now));
 }
 
 void FastconController::delivery_attempt_(Delivery &d, uint32_t now) {
-  if (d.fast && d.quiet_queries >= DELIVERY_QUIET_MAX) {
-    // The light has not answered its last queries: stop the fast phase (frees its slot), next try in slow mode.
+  // A light whose reply just asked for this send gets it first, and lends its slot at the next one.
+  if (d.fast && !d.prompted && d.slice_sends >= DELIVERY_SLICE_SENDS &&
+      std::any_of(this->deliveries_.begin(), this->deliveries_.end(), [](const Delivery &x) { return x.waiting; })) {
+    // Others wait for a slot: they go first. This send comes when it is the light's turn again (delivery_loop_).
     d.fast = false;
+    d.waiting = true;
+    d.fast_used = std::min(now - d.phase_at, delivery_fast_last(this->delivery_timing_));
     d.next_at = now + this->delivery_timing_.slow_interval_ms;
-    ESP_LOGI(TAG, "DELIVERY slow light=%u after %u unanswered queries", d.light, (unsigned) d.quiet_queries);
+    ESP_LOGI(TAG, "DELIVERY wait light=%u after %u sends: others go first", d.light, (unsigned) d.slice_sends);
     return;
   }
+  d.prompted = false;
+  if (d.slice_sends < 255)
+    d.slice_sends++;
   const uint32_t elapsed = now - d.created - d.paused;
-  const bool forward = d.no_readback || d.started_relayed || elapsed >= this->delivery_direct_window_ms_;
+  const bool forward = d.no_readback || d.started_relayed || elapsed - d.paused_ms >= this->delivery_direct_window_ms_;
   if (forward && !d.forward && !d.no_readback && !d.started_relayed)
     d.escalated = true;
   d.forward = forward;
@@ -247,12 +295,12 @@ void FastconController::delivery_attempt_(Delivery &d, uint32_t now) {
     // off, and not once a reply showed it on (a repeated power command can make a lamp that is on flicker).
     DirectScope direct(this, !forward);
     this->delivery_sending_ = true;
+    this->delivery_resending_ = true;
     const uint32_t mark = this->last_order();
     const bool with_power =
-        d.power && !d.seen_on && (!d.power_capped || d.power_sent[forward] < DELIVERY_POWER_MAX);
-    if (with_power && d.power_sent[forward] < 255)
-      d.power_sent[forward]++;
+        d.power && !d.seen_on && d.power_sent[forward] < DELIVERY_POWER_MAX;
     if (with_power) {
+      d.power_sent[forward]++;
       this->set_power_needed(d.light, false);  // before queueCommand: a full queue may set it again
       d.flagged = false;
       this->queueCommand(d.light, this->lamp_frame(d.light, {0x80}), true);
@@ -260,6 +308,7 @@ void FastconController::delivery_attempt_(Delivery &d, uint32_t now) {
     this->queueCommand(d.light, this->lamp_frame(d.light, this->lamp_data_(d.kind, d.want)));
     if (!d.want.on || with_power)
       this->drop_older_power({d.light}, mark);
+    this->delivery_resending_ = false;
     this->delivery_sending_ = false;
   }
   d.last_attempt = now;
@@ -269,8 +318,8 @@ void FastconController::delivery_attempt_(Delivery &d, uint32_t now) {
     d.next_at = now + this->delivery_timing_.fast_interval_ms;
   } else if (d.fast) {
     const uint32_t off = delivery_next_offset(this->delivery_timing_, now - d.phase_at);
-    if (off > delivery_backoff_last(this->delivery_timing_))
-      d.fast = false;  // the backoff is over: slow mode from here, the slot is free
+    if (off > delivery_fast_last(this->delivery_timing_))
+      d.fast = false;  // the fast phase is over: slow mode from here, the slot is free
     d.next_at = d.phase_at + off;
   } else {
     d.next_at = now + this->delivery_timing_.slow_interval_ms;
@@ -279,7 +328,33 @@ void FastconController::delivery_attempt_(Delivery &d, uint32_t now) {
            (unsigned) elapsed, d.fast ? "" : " slow=1");
 }
 
+// Pairing needs the radio more: its requests and replies go out once a second and take turns with everything queued.
+// Resends wait until the session is over, and their times move on with it, so nothing is skipped and the lights go on
+// in the order and at the distances they had. give_up is not moved: the command must not reach a lamp later than that.
+// Lights that never read back keep their short series, which has no give_up. A listen is no pairing session.
+bool FastconController::delivery_pause_(uint32_t now) {
+  if (this->delivery_paused_) {
+    const uint32_t passed = now - this->delivery_paused_at_;
+    for (auto &d : this->deliveries_) {
+      if (d.no_readback)
+        continue;
+      const uint32_t by = std::min(passed, now - d.created);
+      d.next_at += by;
+      d.phase_at += by;
+      d.paused_ms += by;
+    }
+  }
+  const bool pause = this->pairing_ && !this->listen_only_;
+  if (pause != this->delivery_paused_ && !this->deliveries_.empty())
+    ESP_LOGI(TAG, "DELIVERY %s, %u pending", pause ? "paused: resends wait for the pairing to end" : "goes on",
+             (unsigned) this->deliveries_.size());
+  this->delivery_paused_ = pause;
+  this->delivery_paused_at_ = now;
+  return pause;
+}
+
 void FastconController::delivery_loop_(uint32_t now) {
+  const bool paused = this->delivery_pause_(now);
   if (this->deliveries_.empty()) {
     this->delivery_flush_();
     return;
@@ -292,6 +367,18 @@ void FastconController::delivery_loop_(uint32_t now) {
 #endif
   for (size_t i = 0; i < this->deliveries_.size();) {
     Delivery &d = this->deliveries_[i];
+    if (!d.aired && this->queue_.light_aired(d.light) && !before_(this->queue_.light_air_at(d.light), d.created) &&
+        !this->delivery_unsent_(d.light)) {
+      d.aired = true;
+      d.aired_at = this->queue_.light_air_at(d.light);
+    }
+    if (d.settling) {
+      if (before_(now, d.settle_at)) {
+        i++;
+        continue;
+      }
+      this->delivery_settled_(d, now);
+    }
     if (d.no_readback) {
       if (!before_(now, d.next_at)) {
         if (d.attempts >= this->delivery_nrb_repeats_) {
@@ -307,29 +394,33 @@ void FastconController::delivery_loop_(uint32_t now) {
       this->delivery_finish_(i, "failed", d.mismatches > 0 ? "mismatch" : "no_reply", now);
       continue;
     }
-    if (!before_(now, d.next_at))
+    if (!paused && !before_(now, d.next_at))
       this->delivery_attempt_(d, now);
     i++;
   }
 
-  // Free fast slots go to the waiting lights, oldest first; their backoff starts now.
+  // Free fast slots go to the waiting lights: the one that has used the least of its fast phase first, then the oldest.
+  // Its fast phase starts now, or goes on where it stopped, with the send that was due then.
   size_t fast = 0;
   for (const auto &d : this->deliveries_)
     fast += d.fast;
-  for (auto &d : this->deliveries_) {
-    if (fast >= DELIVERY_FAST_MAX)
+  for (; !paused && fast < DELIVERY_FAST_MAX; fast++) {
+    Delivery *d = nullptr;
+    for (auto &x : this->deliveries_)
+      if (x.waiting && (d == nullptr || x.fast_used < d->fast_used))
+        d = &x;
+    if (d == nullptr)
       break;
-    if (!d.waiting)
-      continue;
-    d.waiting = false;
-    d.fast = true;
-    d.phase_at = now;
-    d.next_at = now + delivery_next_offset(this->delivery_timing_, 0);
-    fast++;
+    d->waiting = false;
+    d->fast = true;
+    d->phase_at = now - d->fast_used;
+    d->slice_sends = d->fast_used == 0 ? 1 : 0;
+    d->next_at = d->fast_used == 0 ? now + delivery_next_offset(this->delivery_timing_, 0) : now;
   }
 
   // Read-back queries: one per key and forward flag, for the lights whose last control frame has gone on air,
   // and only once the previous delivery query of that key and flag has no copies left in the queue.
+  const bool rests = this->delivery_rest_(now);
   bool queried = false;
   for (int pass = 0; pass < 2; pass++) {
     const bool forward = pass == 1;
@@ -340,8 +431,8 @@ void FastconController::delivery_loop_(uint32_t now) {
       if (!this->queue_.light_aired(d.light) || before_(this->queue_.light_air_at(d.light), d.sent_at) ||
           this->delivery_unsent_(d.light))
         continue;  // the control frames (power, then state) have not all gone on air once: the query follows them
-      if (this->external_scan_busy_now_() || this->asking_held())
-        continue;  // no reply could be heard (a MELK scan holds the scanner), or asking is held: it waits, not "unanswered"
+      if (rests || this->external_scan_busy_now_() || this->asking_held())
+        continue;  // no reply could be heard (a MELK scan holds the scanner), asking is held, or listening pauses: it waits, not "unanswered"
       const uint8_t kvno = this->light_kvno(d.light);
       auto g = std::find_if(groups.begin(), groups.end(), [kvno](const std::pair<uint8_t, std::vector<int32_t>> &x) {
         return x.first == kvno;
@@ -375,17 +466,14 @@ void FastconController::delivery_loop_(uint32_t now) {
       }
       for (auto &d : this->deliveries_)
         if (d.query_due && d.forward == forward &&
-            std::find(g.second.begin(), g.second.end(), d.light) != g.second.end()) {
+            std::find(g.second.begin(), g.second.end(), d.light) != g.second.end())
           d.query_due = false;
-          if (d.quiet_queries < 255)
-            d.quiet_queries++;
-        }
       queried = true;
     }
   }
   // Listen for the replies: `listen` seconds after each delivery query (a running listen is only extended; real
-  // pairing hears them already). With the backoff and slow mode that is at most ~40 s per light in its fast phase
-  // and `listen` seconds a minute after it.
+  // pairing hears them already). With the defaults that is all of a light's fast phase (a query about every 4 s) and
+  // `listen` seconds a minute after it.
   if (queried && !(this->pairing_ && !this->listen_only_))
     this->listen_for_replies_(static_cast<int32_t>(this->delivery_listen_s_));
   this->delivery_flush_();
@@ -396,7 +484,7 @@ void FastconController::delivery_hold_queries_() {
     if (!this->frame_queued_(q.frame))
       continue;
     for (auto &d : this->deliveries_)
-      if (!d.no_readback && d.forward == q.forward && this->light_kvno(d.light) == q.kvno)
+      if (!d.no_readback && !d.settling && d.forward == q.forward && this->light_kvno(d.light) == q.kvno)
         d.query_due = true;  // delivery_loop_ asks when the hold is over
     const uint32_t target = TARGET_DELIVERY_QUERY_BASE + q.kvno * 2u + (q.forward ? 1u : 0u);
     this->queue_.remove_targets([target](uint32_t t) { return t == target; });
@@ -456,7 +544,6 @@ void FastconController::delivery_reply_(uint16_t light, uint8_t kind, const std:
     // Any reply counts, also from a light that never reads back: it is not a "never" light after all.
     this->delivery_memory_of_(d.light, now).silent = 0;
     d.replies++;
-    d.quiet_queries = 0;
     if (!this->queue_.light_aired(d.light) || before_(this->queue_.light_air_at(d.light), d.created)) {
       // Heard before the command's first frame went on air: the state before the command, not an answer to it.
       if (got.valid) {
@@ -466,6 +553,8 @@ void FastconController::delivery_reply_(uint16_t light, uint8_t kind, const std:
       }
       break;
     }
+    if (d.settling)
+      break;  // the light may still be changing: it is asked when it has settled
     // A lamp repeats a reply for about 2 s. One that says off and is first heard this soon after a power command can be
     // from before it: no reason to think that a lamp believed on is off.
     const bool maybe_old =
@@ -481,7 +570,7 @@ void FastconController::delivery_reply_(uint16_t light, uint8_t kind, const std:
       }
       d.power_sent[0] = d.power_sent[1] = 0;  // not a silent lamp: it says it still needs the power command
       if (d.want.on && !d.power && !maybe_old && d.kind != KIND_DIMMABLE)
-        d.power = d.power_capped = true;  // it was thought to be on, so the lamp_set left the power command out
+        d.power = true;  // it was thought to be on, so the lamp_set left the power command out
     }
     if (got.valid && got.on && d.flagged) {
       this->set_power_needed(d.light, false);  // on after all; one that something else asked for stays
@@ -492,9 +581,14 @@ void FastconController::delivery_reply_(uint16_t light, uint8_t kind, const std:
       break;
     }
     d.mismatches++;
-    bool ours = !got.valid || !d.pre_known || delivery_same_state(d.pre, got);
-    for (uint8_t k = 0; k < d.own_n && !ours; k++)
-      ours = delivery_state_matches(d.own[k], got);
+    const bool ours = delivery_ours_(d, got);
+    if (d.from_light && got.valid && !d.pre_known) {
+      // Nothing was known about the light before. This is taken for the state before the command; if it shows yet another
+      // one later, someone else changed it.
+      d.pre_known = true;
+      d.pre = got;
+      d.pre_at = now;
+    }
     if (!ours) {
       // Neither the asked state nor the one before it (nor an earlier lamp_set of ours): someone else changed the
       // lamp. Resending would undo their change.
@@ -510,8 +604,12 @@ void FastconController::delivery_reply_(uint16_t light, uint8_t kind, const std:
     uint32_t soon = d.last_attempt + this->delivery_timing_.fast_interval_ms;
     if (before_(soon, now))
       soon = now;
-    if (before_(soon, d.next_at)) {
+    const bool sooner = before_(soon, d.next_at);
+    if (sooner)
       d.next_at = soon;
+    // Also when the send is due by then anyway, but would only have lent the slot.
+    if (sooner || (d.fast && !d.prompted && d.slice_sends >= DELIVERY_SLICE_SENDS)) {
+      d.prompted = true;
       d.early++;
     }
     break;
@@ -524,6 +622,7 @@ void FastconController::delivery_reply_(uint16_t light, uint8_t kind, const std:
 void FastconController::delivery_superseded_(const std::vector<uint8_t> &lights) {
   const uint32_t now = millis();
   const bool all = std::find(lights.begin(), lights.end(), static_cast<uint8_t>(0)) != lights.end();
+  this->delivery_remember_(lights, now);
   // Another command of this bridge: what the lamp shows before a reply is no longer known.
   for (size_t i = 0; i < this->delivery_last_.size();) {
     if (all || std::find(lights.begin(), lights.end(), this->delivery_last_[i].light) != lights.end()) {
@@ -548,6 +647,8 @@ void FastconController::delivery_superseded_(const std::vector<uint8_t> &lights)
 void FastconController::delivery_finish_(size_t index, const char *state, const char *reason, uint32_t now) {
   const Delivery d = this->deliveries_[index];
   this->deliveries_.erase(this->deliveries_.begin() + index);
+  if (d.settling)
+    return;  // never reported as queued
   const DeliveryReport r = this->delivery_report_(d, state, state, reason, now);
   const std::string st = state;
   if (st == "confirmed" && !d.no_readback) {
@@ -561,7 +662,7 @@ void FastconController::delivery_finish_(size_t index, const char *state, const 
     }
   } else if (st == "failed") {
     DeliveryMemory &m = this->delivery_memory_of_(d.light, now);
-    if (d.replies == 0 && m.silent < 255)
+    if (d.replies == 0 && d.paused_ms == 0 && m.silent < 255)  // a pause for pairing may have left it few chances
       m.silent++;
     if (m.silent == DELIVERY_SILENT_HINT)
       ESP_LOGW(TAG, "DELIVERY hint light=%u: %u deliveries in a row failed without a single reply. If this lamp never "

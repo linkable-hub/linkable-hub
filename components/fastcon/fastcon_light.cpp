@@ -37,6 +37,11 @@ void FastconLight::set_controller(FastconController *c) {
     c->add_light_entity(this->light_id_);
 }
 
+void FastconLight::set_confirm(bool confirm) {
+  if (confirm && this->controller_ != nullptr)
+    this->controller_->confirm_light(this->light_id_);
+}
+
 void FastconLight::set_light_id(uint8_t id) {
   this->light_id_ = id;
   if (this->controller_ != nullptr && id != 0)
@@ -46,6 +51,7 @@ void FastconLight::set_light_id(uint8_t id) {
 // A write_state() carrying exactly the values just published from a reply is ESPHome applying them; it comes on
 // the next loop, so a match is only trusted this long.
 static const uint32_t REPLY_ECHO_WINDOW_MS = 1000;
+static const uint32_t BLOCKED_LOG_INTERVAL_MS = 5000;  // an effect writes many times a second
 
 void publish_light(light::LightState *state, const light::LightColorValues &values) {
   using light::ColorMode;
@@ -89,8 +95,11 @@ void FastconLight::setup() {
       if (id == this->light_id_)
         this->show_(values);
     });
+  if (this->send_from_ != SendFrom::THIS && this->controller_->lamp_router() != nullptr)
+    this->controller_->lamp_router()->add(this->light_id_, this->send_from_, this);
   if (!this->state_from_replies_)
     return;
+  this->controller_->startup_add_light(this->light_id_);
   this->controller_->set_reply_hold(this->light_id_, this->state_reply_hold_ms_);
   this->controller_->add_on_reply_check_callback(
       [this](uint16_t addr, uint8_t kind, const std::vector<uint8_t> &data, bool strong) {
@@ -147,6 +156,10 @@ void FastconLight::note_command_() {
 }
 
 void FastconLight::start_lamp_effect(const char *preset, uint8_t speed) {
+  if (this->kind_ != 0) {  // all lamp slots list the same effects
+    ESP_LOGW(TAG, "Light %u: not a color lamp, it has no effects", (unsigned) this->light_id_);
+    return;
+  }
   this->lamp_effect_ = preset;
   this->lamp_effect_speed_ = speed;
   this->lamp_effect_sent_ = false;
@@ -173,6 +186,31 @@ void FastconLight::write_lamp_effect_(light::LightState *state) {
   this->note_command_();
 }
 
+// The other bridge may not have sent the last command yet: an answer heard now can be from before it.
+bool FastconLight::command_on_link_() const {
+  return this->controller_ != nullptr && this->controller_->lamp_router() != nullptr &&
+         this->controller_->lamp_router()->busy(this->light_id_);
+}
+
+// ---- after a start (ask_after_start, fastcon_startup.cpp) ----
+
+uint32_t FastconLight::reply_hold_() const {
+  return this->controller_ == nullptr ? this->state_reply_hold_ms_
+                                      : std::max(this->state_reply_hold_ms_, this->controller_->startup_hold());
+}
+
+void FastconLight::heard_after_start_() {
+  if (this->controller_ != nullptr)
+    this->controller_->startup_heard(this->light_id_);
+}
+
+// The state ESPHome restored. Not what this lamp is expected to show if it is asked in a moment: then the entity follows
+// the lamp.
+void FastconLight::restored_shown_(light::LightState *state) {
+  if (!this->state_from_replies_ || !this->controller_->asks_after_start())
+    this->controller_->lamp_shown(this->light_id_, this->light_bytes_(state->current_values));
+}
+
 void FastconLight::on_reply(uint16_t addr, uint8_t kind, const std::vector<uint8_t> &data, bool strong) {
   // Only the RGBW and RGBCW layouts are verified (light.py refuses other types).
   if (!this->state_from_replies_ || this->state_ == nullptr || this->kind_ != 0)
@@ -183,13 +221,19 @@ void FastconLight::on_reply(uint16_t addr, uint8_t kind, const std::vector<uint8
   if (!rep.valid)
     return;
   // Hold: from queueing a command for this light until `hold` after its last copy went on air.
-  if ((this->commanded_ && millis() - this->last_command_at_ < this->state_reply_hold_ms_) ||
-      (this->controller_ != nullptr &&
-       this->controller_->light_recently_commanded(this->light_id_, this->state_reply_hold_ms_))) {
+  const uint32_t hold = this->reply_hold_();
+  // Not for a state that ends the pending command: someone else changed the lamp, and the bridge stops resending.
+  const bool elsewhere = this->controller_ != nullptr && this->controller_->light_changed_elsewhere(this->light_id_, rep);
+  if (!elsewhere && ((this->commanded_ && millis() - this->last_command_at_ < hold) ||
+      (this->controller_ != nullptr && this->controller_->light_recently_commanded(this->light_id_, hold)))) {
     ESP_LOGV(TAG, "Light %u: reply within %u ms of a command, ignored", (unsigned) this->light_id_,
-             (unsigned) this->state_reply_hold_ms_);
+             (unsigned) hold);
     return;
   }
+  // Whatever takes this answer for the lamp's state belongs below this line.
+  if (this->command_on_link_())
+    return;
+  this->heard_after_start_();
 
   // A lamp that runs an effect reports the color it shows at that moment.
   if (this->lamp_effect_ != nullptr && rep.on)
@@ -342,16 +386,37 @@ bool FastconLight::describe(LightEntityReport &out) const {
   const StringRef object_id_ref = this->state_->get_object_id_to(object_id);
   out.name.assign(name_ref.c_str(), name_ref.size());
   out.object_id.assign(object_id_ref.c_str(), object_id_ref.size());
+#ifdef USE_DEVICES
+  out.sub_device = std::to_string(this->state_->get_device_id());
+#endif
   for (uint8_t id : this->lamps_())
     out.light_ids += (out.light_ids.empty() ? "" : ",") + std::to_string(id);
   out.group = this->lamps_().size() > 1;
   return true;
 }
 
+// The frames of a change were just queued: with `confirm: true` the lamp is asked whether it shows it.
+void FastconLight::queued_(const std::vector<uint8_t> &light_bytes, bool with_power) {
+  this->controller_->light_queued(this->light_id_, this->kind_, light_bytes, with_power,
+                                  this->state_ != nullptr && this->state_->get_current_effect_index() != 0);
+}
+
 void FastconLight::write_state(light::LightState *state) {
   this->write_pending_ = false;
+  if (this->light_id_ == 0)
+    return;  // an empty lamp slot: 0 would be every lamp
   if (this->controller_ == nullptr) {
     ESP_LOGW(TAG, "No controller bound; dropping command");
+    return;
+  }
+  // Before anything that sends, on any way. Only the first write goes on: it sends nothing.
+  if (this->blocked_ != nullptr && !this->first_write_) {
+    const bool echo = this->reply_echo_pending_;  // shows a reply: nobody asked for a command
+    this->reply_echo_pending_ = false;
+    if (!echo && (this->blocked_logged_at_ == 0 || millis() - this->blocked_logged_at_ >= BLOCKED_LOG_INTERVAL_MS)) {
+      this->blocked_logged_at_ = millis();
+      ESP_LOGW(TAG, "Light %u: nothing sent, %s", (unsigned) this->light_id_, this->blocked_);
+    }
     return;
   }
   this->controller_->light_board().note(this->light_id_, state->remote_values);  // for the group lights it is in
@@ -370,7 +435,7 @@ void FastconLight::write_state(light::LightState *state) {
       this->lamp_effect_values_ = state->remote_values;
       return;
     }
-    this->controller_->lamp_shown(this->light_id_, this->light_bytes_(state->current_values));
+    this->restored_shown_(state);
     return;
   }
 
@@ -389,10 +454,18 @@ void FastconLight::write_state(light::LightState *state) {
     return;
   }
 
-  auto &values = state->current_values;
+  LampRouter *router = this->controller_->lamp_router();
+  const bool elsewhere = router != nullptr && router->elsewhere(this->light_id_);
+  const bool moving = elsewhere && state->is_transformer_active();
+  const light::LightColorValues values = moving ? light::LightColorValues(state->remote_values) : state->current_values;
   ESP_LOGV(TAG, "Sending %s command for light %u",
            values.get_color_mode() == light::ColorMode::WHITE ? "white-only" : "RGB/color", (unsigned) this->light_id_);
   const std::vector<uint8_t> light_bytes = this->light_bytes_(values);
+
+  const bool was_moving = this->route_moving_;
+  this->route_moving_ = moving;
+  if (elsewhere && was_moving && light_bytes == this->route_data_)
+    return;  // a later step of the same transition
 
   const bool is_on = values.is_on();
 
@@ -406,15 +479,27 @@ void FastconLight::write_state(light::LightState *state) {
   // state_from_replies, a status reply heard in between corrects was_on_ (on_reply).
   const bool power_needed = this->controller_->take_power_needed(static_cast<uint8_t>(this->light_id_));
   const bool with_power = is_on && (!this->was_on_ || power_needed) && this->kind_ != KIND_DIMMABLE;
+  this->set_was_on_(is_on);
+  if (!is_on)
+    this->controller_->set_power_needed(this->light_id_, true);  // lamp_set may still think it is on
+  if (elsewhere) {
+    this->route_data_ = light_bytes;
+    this->note_command_();
+    this->controller_->light_given_elsewhere(this->light_id_);
+    router->send(this->light_id_, light_bytes, with_power, millis());
+    return;
+  }
+  this->queue_(light_bytes, with_power);
+}
+
+void FastconLight::queue_(const std::vector<uint8_t> &light_bytes, bool with_power) {
+  const bool is_on = light_bytes[0] != 0;
   const uint32_t mark = this->controller_->last_order();
   if (with_power) {
     this->controller_->expect_next(light_bytes);
     this->controller_->queueCommand(this->light_id_, this->controller_->lamp_frame(this->light_id_, {0x80}), true);
     ESP_LOGD(TAG, "Light %u ON (power)", (unsigned)this->light_id_);
   }
-  this->set_was_on_(is_on);
-  if (!is_on)
-    this->controller_->set_power_needed(this->light_id_, true);  // lamp_set may still think it is on
 
   // Wrap into inner payload for this light_id
   std::vector<uint8_t> payload = this->controller_->lamp_frame(this->light_id_, light_bytes);
@@ -425,9 +510,22 @@ void FastconLight::write_state(light::LightState *state) {
   if (!is_on || with_power)
     this->controller_->drop_older_power({static_cast<uint8_t>(this->light_id_)}, mark);
   this->note_command_();
+  this->queued_(light_bytes, with_power);
 
   ESP_LOGV(TAG, "Queued state v%s: light_id=%u, payload_len=%d",
            FASTCON_VERSION, (unsigned)this->light_id_, (int)payload.size());
+}
+
+void FastconLight::send_here(const std::vector<uint8_t> &data, bool power, const char *why) {
+  // Once per reason until the other bridge sends again: an effect can bring a command every few milliseconds.
+  if (this->here_why_ != why) {
+    ESP_LOGW(TAG, "Light %u: %s, so this bridge sends its commands", (unsigned) this->light_id_, why);
+    this->here_why_ = why;
+  }
+  this->controller_->take_power_needed(this->light_id_);
+  if (data[0] == 0)
+    this->controller_->set_power_needed(this->light_id_, true);
+  this->queue_(data, power && this->kind_ != KIND_DIMMABLE);
 }
 
 }  // namespace fastcon

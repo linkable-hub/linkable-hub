@@ -9,8 +9,6 @@ export function showsPage({view, now, act}) {
   const top = topBar("Shows");
   const one = s => h("li", null, card({class: `card show ${s.playing ? "playing" : ""}`}, h("div", null, h("h2", null, s.name),
     s.text && h("p", null, s.text),
-    s.flashes && h("p", {class: "caution"}, icon("warn"), "Fast flashing lights. Can trigger seizures in people with photosensitive epilepsy."),
-    s.flashes === null && h("p", {class: "quiet"}, "Flashing: not known yet"),
     !s.usable && h("p", {class: "quiet"}, "Home Assistant says this script is not available."),
     h("p", {class: "quiet"}, s.playing ? `Playing, started ${age(s.startedAt, now) || "at an unknown time"}`
       : s.lastRun ? `Length not known yet. Last run took ${s.lastRun} s.` : "Length not known yet")),

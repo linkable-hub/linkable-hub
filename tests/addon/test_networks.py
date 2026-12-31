@@ -705,6 +705,11 @@ class Pair(unittest.IsolatedAsyncioTestCase):
         hub.tell(f"off|200,{ID1},43169,wait;201,{ID2},0,ok;202,{ID3},0,nofree;")
         self.assertEqual((hub.pairing.used_at(NORTH) & {200, 201, 202}, hub.world.pairing_types(NORTH)), ({200, 201}, {}))
 
+    async def test_a_broken_pairing_sensor_is_skipped(self):
+        hub = self.bridge()
+        hub.tell(f"off|\u00b2,{ID1},43169,ok;200,{ID2},\u00b2,ok;{'9' * 5000},{ID3},1,ok;201,{ID3},43169,ok;")
+        self.assertEqual(hub.world.pairing_types(NORTH), {201: 43169})
+
     async def test_a_removed_lamp_still_ties_its_bridge_to_the_network(self):
         """It is the only lamp that the bridge has paired there. Its number, and those of the lamps beside it, stay taken in every other network."""
         self.bridge(lamps=[Lamp(41, "Imported"), Lamp(42, "Old", device_id=ID1, bridge=NORTH)])

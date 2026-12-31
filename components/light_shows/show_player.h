@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <utility>
 #include <vector>
-#include "flash_guard.h"
 #include "show_format.h"
 
 namespace esphome {
@@ -44,6 +43,7 @@ class ShowPlayer {
   // The selector is repeated this often while the same lamps stay selected: a lamp that missed all the first ones would
   // follow (or, if it was named, miss) every shared command until others are selected.
   static constexpr uint32_t SELECT_AGAIN_MS = 5000;
+  static constexpr uint32_t FAST_CHASE_MS = 200;  // below this a repeat would cost a move
   static constexpr uint32_t STEP_START_MS = 150;  // the first changes of a step don't wait for that
 
   enum class Phase : uint8_t { OFF, DIM, WHITE, RISE, PLAY, OUT, RESTORE };
@@ -94,9 +94,6 @@ class ShowPlayer {
 
   Phase phase() const { return this->phase_; }
   bool running() const { return this->phase_ != Phase::OFF; }
-  uint32_t held() const { return this->held_; }  // how often the flash limit held a change back
-
-  static Light seen(const Data &data, const Light &color);
 
  protected:
   struct Look {
@@ -109,7 +106,6 @@ class ShowPlayer {
     uint8_t copies{0};     // of that
     uint8_t power{0};      // power commands still to send
     uint32_t turn{0};      // the number of its last frame: who waited longest goes first
-    Light color{light_of(LIGHT_MAX, LIGHT_MAX, LIGHT_MAX, 0)};  // the last color it got, for data that only sets the brightness
     bool released{false};
     bool leaving{false};
   };
@@ -125,6 +121,7 @@ class ShowPlayer {
   Data want_(uint8_t index, uint32_t now) const;
   bool settled_(uint32_t now) const;
   bool select_again_(uint32_t now) const;
+  bool can_share_(const std::vector<uint8_t> &group, uint32_t now) const;
   bool same_group_(uint8_t a, uint8_t b) const { return this->group_[a] != 0 && this->group_[a] == this->group_[b]; }
   void make_groups_();
   void make_parts_();
@@ -142,7 +139,6 @@ class ShowPlayer {
   std::vector<State> state_;
   std::vector<Data> before_;
   std::vector<uint8_t> pick_;  // the color each lamp stops at (LAND)
-  FlashGuard guard_;
   Show show_;
   Phase phase_{Phase::OFF};
   uint32_t phase_at_{0};
@@ -160,9 +156,9 @@ class ShowPlayer {
   uint8_t since_copy_{0};  // new values since the last repeated one
   uint8_t selects_{3};
   std::vector<uint8_t> selected_;  // indexes, in the order of their IDs
+  bool select_unused_{false};      // the last selector had no command yet
   uint8_t selects_sent_{0};        // selectors in a row for them, at most selects_
   uint32_t selected_at_{0};        // the last of them
-  uint32_t held_{0};
   // The frame next() showed.
   struct Ready {
     Frame::Kind kind{Frame::LAMP};

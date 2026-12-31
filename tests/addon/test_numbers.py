@@ -2,6 +2,7 @@
 # Copyright (c) 2026 Chris Valentino
 """A lamp number that goes to another lamp, or to none: nothing that was told or asked before may count for the next lamp.
 And the numbers that newer bridge firmware tells count as taken. All lamps, keys and IDs are made up."""
+import copy
 import json
 import unittest
 from dataclasses import replace
@@ -18,7 +19,7 @@ from lampui.networks import Lamp, Removed, Unsure
 
 OLD = Lamp(30, "Old", "rgbw", 43169, ID3, bridge=NORTH)
 RUNS = {"preset": "rg_color", "speed": 50, "at": 5, "look": None}
-TABLES, LIGHT_TABLES = ("reports", "stats", "info"), ("replies", "asked")
+TABLES, LIGHT_TABLES = ("reports", "stats", "info", "earlier"), ("replies", "asked")
 
 
 def remember(hub, number=30, light="light.porch"):
@@ -29,6 +30,7 @@ def remember(hub, number=30, light="light.porch"):
         hub.on_event("esphome.fastcon_lamp_report", report(bridge, number, "confirmed", age_s="1", signal="-50")["data"], 5)
         store["stats"][f"{bridge}/{number}"] = {"rssi": None, "heardAt": 5, "queries": 1, "answered": 1, "rate": 1, "at": 5}
         store["info"][f"{bridge}/{number}"] = {"type": 43169, "version": None, "caps": None, "group": None, "at": 5}
+        store["earlier"][f"{bridge}/{number}"] = 4
     store["replies"][light] = store["asked"][light] = look
     hub.running[light] = RUNS
     hub.asking[light] = 5
@@ -84,7 +86,7 @@ class NewLamp(test_networks.Pair):
                 await self.search()
                 self.join(again=True)
                 await self.reach("done")
-                self.assertEqual(len({x for x in left(hub, 5) if " " in x}), 6 if stays else 0)
+                self.assertEqual(len({x for x in left(hub, 5) if " " in x}), 8 if stays else 0)
                 self.assertEqual(hub.pairing.number_problem(NORTH, hub.networks.get(self.garden), 5) is None, not stays)
 
     async def test_a_lamp_moves_to_another_network_with_its_number(self):
@@ -94,7 +96,7 @@ class NewLamp(test_networks.Pair):
         self.join(again=True)
         remember(hub)                                                            # told while it was being paired
         await self.reach("done")
-        self.assertEqual(len({x for x in left(hub) if " " in x}), 6)
+        self.assertEqual(len({x for x in left(hub) if " " in x}), 8)
 
     async def test_a_pairing_that_failed_forgets_nothing_of_the_old_number(self):
         hub = self.bridge(lamps=[Lamp(5, "Old", "rgbw", 43169, ID1, bridge=NORTH)])
@@ -103,7 +105,7 @@ class NewLamp(test_networks.Pair):
         hub.mode = "refuse"
         self.join(again=True)
         await self.reach("failed")
-        self.assertEqual(len({x for x in left(hub, 5) if " " in x}), 6)
+        self.assertEqual(len({x for x in left(hub, 5) if " " in x}), 8)
 
 
 class Requests(test_addon.Web):
@@ -121,10 +123,10 @@ class Requests(test_addon.Web):
                 remember(self.hub)
                 remember(self.hub, 10, "light.oak_10")
                 others = left(self.hub, 10, "light.oak_10")
-                self.assertEqual(len(others), 10)
+                self.assertEqual(len(others), 12)
                 if not doubt:
                     await self.post(client, "networks/remove", {"network": self.garden, "numbers": [30]})
-                self.assertEqual(len(left(self.hub)), 10)                        # it still has the number
+                self.assertEqual(len(left(self.hub)), 12)                        # it still has the number
                 answer = await self.post(client, "networks/free", {"network": self.garden, "numbers": [30], "doubt": doubt})
                 self.assertEqual((answer.status, left(self.hub)), (200, set()))
                 self.assertEqual(left(self.hub, 10, "light.oak_10"), others)
@@ -163,7 +165,7 @@ class Requests(test_addon.Web):
                         del self.hub.store["numbers"]["light.porch"]
                     self.assertEqual(await self.free(client), {"why": "nobody", "names": []} if away else None)
                     self.assertFalse({x for x in left(self.hub) if " " in x})
-                    self.assertEqual(len(left(self.hub, 3, "light.oak_1")), 10)
+                    self.assertEqual(len(left(self.hub, 3, "light.oak_1")), 12)
                     self.hub.world = there
                     self.hub.store["numbers"].pop("light.porch", None)
                     self.assertIsNone(self.problem())
@@ -185,7 +187,7 @@ class Requests(test_addon.Web):
                     self.hub.networks.add("Terrace", None, **{how: {"lamps": [other], "removed": {30: Removed(other, 5)}, "unsure": {30: Unsure(ID1, theirs)}}[how]})
                     remember(self.hub)
                     self.assertEqual(await self.free(client), {"why": "network", "names": ["Terrace"]})
-                    self.assertEqual(len(left(self.hub)), 10)
+                    self.assertEqual(len(left(self.hub)), 12)
 
     async def test_another_network_that_these_bridges_do_not_use(self):
         client = await self.begin(OLD)
@@ -222,7 +224,7 @@ class Requests(test_addon.Web):
         client = await self.begin(OLD, unsure={30: Unsure(ID1, NORTH)})
         remember(self.hub)
         await self.free(client, doubt=True)
-        self.assertEqual(len(left(self.hub)), 10)
+        self.assertEqual(len(left(self.hub)), 12)
         self.assertEqual(self.hub.networks.get(self.garden).unsure, {})
 
     async def test_a_lamp_whose_number_is_in_doubt_too(self):
@@ -242,7 +244,7 @@ class Requests(test_addon.Web):
                     del self.hub.store["numbers"]["light.porch"]
                 mark = self.hub.network_mark(self.garden)
                 self.assertEqual((await self.post(client, "networks/delete", {"network": self.garden, "mark": mark})).status, 200)
-                self.assertEqual(len({x for x in left(self.hub) if " " in x}), 6 if light else 0)
+                self.assertEqual(len({x for x in left(self.hub) if " " in x}), 8 if light else 0)
                 self.assertEqual("running" in left(self.hub), True)
 
     async def test_a_network_is_deleted_and_another_has_the_number(self):
@@ -251,7 +253,7 @@ class Requests(test_addon.Web):
         remember(self.hub)
         del self.hub.store["numbers"]["light.porch"]
         await self.post(client, "networks/delete", {"network": self.garden, "mark": self.hub.network_mark(self.garden)})
-        self.assertEqual(len({x for x in left(self.hub) if " " in x}), 6)
+        self.assertEqual(len({x for x in left(self.hub) if " " in x}), 8)
 
     def own(self, number=30, network=None):
         """A light of this computer's Bluetooth comes into Home Assistant."""
@@ -329,7 +331,7 @@ class Requests(test_addon.Web):
         remember(self.hub)
         same = {"lamp": "light.porch", "number": 30, "kind": "lamp"}
         await self.post(client, "lamp", same)
-        self.assertEqual(len(left(self.hub)), 10)
+        self.assertEqual(len(left(self.hub)), 12)
         await self.post(client, "lamp", {**same, "number": 31})
         self.assertEqual({t for t in left(self.hub) if " " not in t}, set())
         self.assertIn(f"reports {NORTH}", left(self.hub))                        # that is about lamp 30, whatever this light is
@@ -342,7 +344,7 @@ class Requests(test_addon.Web):
                 read = await (await self.post(client, "import/read", {"text": export(devices=[{"addr": 3, "name": "Porch", "type": 43050, "did": ID2}]), "password": None})).json()
                 answer = await self.post(client, "import/save", {"ticket": read["ticket"], "network": 0, "target": self.garden, "name": "", "lights": [], "take": [3]})
                 self.assertEqual((answer.status, self.hub.networks.get(self.garden).lamp(3).name), (200, "Porch"))
-                self.assertEqual(len(left(self.hub, 3)), 0 if gone else 10)
+                self.assertEqual(len(left(self.hub, 3)), 0 if gone else 12)
 
     async def bring(self, before, new, take=True, **reserved):
         """An import of lamp 3 over what is saved there. Returns how much is still known."""
@@ -367,19 +369,19 @@ class Requests(test_addon.Web):
                     continue
                 with self.subTest(text, how=how):
                     left_over = await self.bring([before], new) if how == "lamps" else await self.bring([], new, removed={3: Removed(before, 5)})
-                    self.assertEqual(left_over, 0 if gone else 10)
+                    self.assertEqual(left_over, 0 if gone else 12)
         with self.subTest("the user keeps the old one"):
-            self.assertEqual(await self.bring([shed()], porch, take=False), 10)
+            self.assertEqual(await self.bring([shed()], porch, take=False), 12)
 
     async def test_an_import_puts_a_removed_lamp_back(self):
         old = Lamp(3, "Shed", "rgbcw", 43050, ID2, bridge=NORTH)
-        self.assertEqual(await self.bring([], {"name": "Porch", "did": ID2}, removed={3: Removed(old, 5)}), 10)
+        self.assertEqual(await self.bring([], {"name": "Porch", "did": ID2}, removed={3: Removed(old, 5)}), 12)
         self.assertEqual(await self.bring([], {"name": "Porch", "did": ID1}, removed={3: Removed(old, 5)}), 0)
 
     async def test_an_import_on_a_number_in_doubt(self):
         for device_id, gone in ((ID2, False), (ID1, True), (None, True)):
             with self.subTest(device_id=device_id):
-                self.assertEqual(await self.bring([], {"name": "Porch", "did": ID2}, unsure={3: Unsure(device_id, NORTH)}), 0 if gone else 10)
+                self.assertEqual(await self.bring([], {"name": "Porch", "did": ID2}, unsure={3: Unsure(device_id, NORTH)}), 0 if gone else 12)
 
     def test_newer_ids_of_the_lights(self):
         """Home Assistant's newer IDs hold the name of a light and not its object ID. The same is known with both."""
@@ -399,6 +401,78 @@ class Requests(test_addon.Web):
         before = known()
         self.assertTrue(any(number for number, _, _ in before.values()) and any(members for _, _, members in before.values()))
         self.assertEqual(known(rename), before)
+
+    # Made-up lights with Home Assistant's newer IDs: (entity ID, ID, device, name in the registry)
+    MAC = "02:00:00:00:00:01"
+
+    def lights(self, *rows, more=()):
+        """A hub with these lights only, on the North bridge and its made-up sub-device "Porch box"."""
+        raw = copy.deepcopy(test_addon.FIXTURE)
+        row = next(r for r in raw["entities"] if r["entity_id"] == "light.oak_1")
+        raw["devices"].append({"id": "dev-box", "name": "Porch box", "name_by_user": None, "area_id": "drive", "via_device_id": NORTH})
+        raw["devices"].append({"id": "dev-far", "name": "Not of a bridge", "name_by_user": None, "area_id": None, "via_device_id": "dev-hub"})
+        raw["entities"] = [r for r in raw["entities"] if not r["entity_id"].startswith("light.")] + [
+            {**row, "entity_id": f"light.{entity}", "unique_id": unique, "device_id": device, "original_name": name, "area_id": None, **extra} for entity, unique, device, name, extra in rows]
+        raw["settings"], raw["events"] = {**raw["settings"], "numbers": {}, "kinds": {}}, []
+        return test_addon.hubs.FixtureHub(test_addon.Store(), raw, "garden")
+
+    @staticmethod
+    def tell(hub, number, name, object_id, **more):
+        hub.on_event("esphome.fastcon_light_entity", {"device_id": NORTH, "name": name, "object_id": object_id, "group": "false", "light_ids": str(number), **more}, 5)
+
+    def numbers_of(self, hub):
+        return {i.partition(".")[2]: hub.world.number(i, hub.store) for i in hub.world.lamps}
+
+    def test_a_name_and_an_object_id_alike(self):
+        """The object ID of one light is the name of another. The order in which the bridge tells them must not matter."""
+        rows = [("one", f"{self.MAC}/0/light/Garden Light", NORTH, "Garden Light", {}), ("two", f"{self.MAC}/0/light/garden_light", NORTH, "garden_light", {})]
+        for order in (1, -1):
+            hub = self.lights(*rows)
+            for number, name, object_id in [(1, "Garden Light", "garden_light"), (2, "garden_light", "garden_light_2")][::order]:
+                self.tell(hub, number, name, object_id)
+            self.assertEqual(self.numbers_of(hub), {"one": 1, "two": 2})
+
+    def test_a_light_without_a_name(self):
+        """name: None. It has the name of its device, and nothing at the end of its ID."""
+        hub = self.lights(("bare", f"{self.MAC}/0/light/", NORTH, None, {}), ("box", f"{self.MAC}/77/light/", "dev-box", None, {}))
+        self.assertEqual(self.numbers_of(hub), {"bare": None, "box": None})
+        self.tell(hub, 5, "BLE Bridge North", "ble_bridge_north", sub_device="0")
+        self.tell(hub, 6, "Porch box", "porch_box", sub_device="77")
+        self.assertEqual(self.numbers_of(hub), {"bare": 5, "box": 6})
+
+    def test_lights_on_sub_devices(self):
+        rows = [("main", f"{self.MAC}/0/light/Light", NORTH, "Light", {}), ("sub", f"{self.MAC}/77/light/Light", "dev-box", "Light", {}),
+                ("lone", f"{self.MAC}/77/light/Lone", "dev-box", "Lone", {}), ("far", f"{self.MAC}/9/light/Far", "dev-far", "Far", {})]
+        hub = self.lights(*rows)
+        self.assertEqual(set(self.numbers_of(hub)), {"main", "sub", "lone"})
+        view = {l["id"]: l for l in hub.view()["lamps"]}
+        self.assertEqual((view["light.sub"]["bridge"], view["light.sub"]["areaId"], view["light.main"]["areaId"]), ("North bridge", "drive", "shed"))
+        # Firmware that does not say the sub-device: of two with one name nobody knows which is meant.
+        for number, name in ((1, "Light"), (2, "Light"), (3, "Lone")):
+            self.tell(hub, number, name, name.lower())
+        self.assertEqual(self.numbers_of(hub), {"main": None, "sub": None, "lone": 3})
+        for number, name, sub in ((1, "Light", "0"), (2, "Light", "77"), (3, "Lone", "77")):
+            self.tell(hub, number, name, name.lower(), sub_device=sub)
+        self.assertEqual(self.numbers_of(hub), {"main": 1, "sub": 2, "lone": 3})
+        # The older IDs of Home Assistant.
+        hub = self.lights(("main", "020000000001-light-light", NORTH, "Light", {}), ("sub", "020000000001-light-light@77", "dev-box", "Light", {}))
+        for number, sub in ((1, "0"), (2, "77")):
+            self.tell(hub, number, "Light", "light", sub_device=sub)
+        self.assertEqual(self.numbers_of(hub), {"main": 1, "sub": 2})
+
+    def test_a_renamed_light_leaves_nothing_behind(self):
+        """In the store, so the old name can be given to another lamp. What an older version of the add-on saved counts until the bridge has told it anew."""
+        hub = self.lights(("new", f"{self.MAC}/0/light/New", NORTH, "New", {}), ("off", f"{self.MAC}/0/light/Off", NORTH, "Off", {"disabled_by": "user"}))
+        entry = {"group": False, "lights": [4]}
+        hub.store["entities"].update({f"{NORTH}/New": entry, "dev-away/Old": entry})
+        self.assertEqual(self.numbers_of(hub), {"new": 4})
+        for number, name in ((5, "Old"), (5, "New"), (6, "Off")):
+            self.tell(hub, number, name, name.lower(), sub_device="0")
+        hub.store.dirty = False
+        hub._forget_old_names()
+        self.assertEqual(self.numbers_of(hub), {"new": 5})
+        self.assertEqual(set(hub.store["entities"]), {f"{NORTH}/New", f"{NORTH}/name/0/New", f"{NORTH}/name/0/Off", "dev-away/Old"})
+        self.assertTrue(hub.store.dirty)
 
     def test_a_light_whose_number_the_bridge_tells(self):
         """The import matches it by that number and never stores a number for it."""

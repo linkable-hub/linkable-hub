@@ -23,7 +23,7 @@ NEAR_COLOR = 4               # of 255: the same as the bridge (components/fastco
 MAX_RUN_S = 180              # longer than any show: such a gap is a restart of Home Assistant, not a show
 
 # Names the packages of this repo give to a bridge's own entities.
-BRIDGE_SENSORS = {"FastCon pairing", "FastCon key ring", "Bridge link"}
+BRIDGE_SENSORS = {"FastCon pairing", "FastCon pairing offers", "FastCon key ring", "Bridge link"}
 CUT_OFF = "..."              # the end of a list of silent lamps that is too long for Home Assistant
 # Each end of a bridge link has one action the other end does not have.
 LINK_ROLES = {"primary": "bridge_link_query", "secondary": "bridge_link_wifi_pause"}
@@ -39,20 +39,19 @@ TYPE_CLASSES = {
 }
 TYPE_TEXT = {number: text for text, numbers in TYPE_CLASSES.items() for number in numbers}
 
-# key: (number for lamp_show_pick, name, description or None, flashes fast)
+# key: (number for lamp_show_pick, name, description or None)
 SHOWS = {
-    "main": (0, "Main show", "The long one: gradients, running lights and a strobe.", True),
-    "breathing": (1, "Breathing", "The lamps fade down and up.", False),
-    "chases": (2, "Chases", "Running lights go from lamp to lamp.", False),
-    "laps": (3, "Laps", "Light goes round from the first lamp to the last.", False),
-    "gradients": (4, "Gradients", "Colors flow from lamp to lamp.", False),
-    "dice": (5, "Dice roll", None, False),
-    "colors": (6, "Colors", None, False),
-    "flashes": (7, "Flashes", None, True),
-    "rainbows": (8, "Rainbows", "Every lamp runs through the rainbow.", False),
+    "main": (0, "Main show", "The long one: gradients, running lights and more."),
+    "breathing": (1, "Breathing", "The lamps fade down and up."),
+    "chases": (2, "Chases", "Running lights go from lamp to lamp."),
+    "laps": (3, "Laps", "Light goes round from the first lamp to the last."),
+    "gradients": (4, "Gradients", "Colors flow from lamp to lamp."),
+    "dice": (5, "Dice roll", None),
+    "colors": (6, "Colors", None),
+    "flashes": (7, "Flashes", None),
+    "rainbows": (8, "Rainbows", "Every lamp runs through the rainbow."),
 }
 assert max(s[0] for s in SHOWS.values()) == SHOWS_MAX
-FLASH_WORDS = re.compile(r"flash|strobe|disco", re.I)
 
 
 BLUETOOTH = "linkable_hub_bluetooth"     # start of the unique IDs of the lights that bluetooth_lamps.py makes
@@ -76,13 +75,23 @@ def millis(iso):
         return None
 
 
-def light_key(unique_id):
-    """What names a light within its bridge, from the unique ID that Home Assistant's ESPHome integration gives it: the name in the
-    newer form MAC/sub-device/light/NAME (it also turns the older IDs into this one), else the object ID in MAC-light-OBJECT_ID. "": neither."""
+def light_ref(unique_id):
+    """What names a light within its bridge, from the unique ID that Home Assistant's ESPHome integration gives it, as (form, sub-device, text): "name" with the
+    name in the newer form MAC/sub-device/light/NAME (it also turns the older IDs into this one; a light without a name of its own has none there), "id" with the
+    object ID in MAC-light-OBJECT_ID, on a sub-device with @SUB-DEVICE at the end. Sub-device "0" is the bridge itself. None: neither."""
     if not isinstance(unique_id, str):
-        return ""
+        return None
     parts = unique_id.split("/", 3)
-    return parts[3] if len(parts) == 4 and parts[2] == "light" else unique_id.partition("-light-")[2]
+    if len(parts) == 4 and parts[2] == "light":
+        return "name", parts[1], parts[3]
+    found = re.fullmatch(r"(.+?)(?:@(\d+))?", unique_id.partition("-light-")[2], re.A | re.S)
+    return ("id", found[2] or "0", found[1]) if found else None
+
+
+def told_key(device_id, form, sub, text):
+    """Where the store keeps what a bridge told of a light. A name and an object ID can be the same text for two lights, and so can the names on two sub-devices.
+    sub: "" if the firmware does not say it."""
+    return f"{device_id}/{form}/{sub}/{text}"
 
 
 def number_or_none(text):
@@ -98,6 +107,12 @@ def triple(text):
     parts = str(text or "").split("/")
     values = [number_or_none(p) for p in parts]
     return [round(v) for v in values] if len(values) == 3 and None not in values else None
+
+
+def answered_of(text):
+    """"4/6" (answers/questions) or None."""
+    found = re.fullmatch(r"(\d{1,9})/(\d{1,9})", str(text or ""), re.A)
+    return [int(found[1]), int(found[2])] if found and int(found[1]) <= int(found[2]) else None
 
 
 def text_or_none(value, limit=200):
@@ -183,6 +198,7 @@ class World:
         self.unable = set()          # (bridge, lamp number): it does not have the key that this lamp is on; the hub keeps this
         self.changes = {}            # entity id -> when we saw it change; the hub keeps this
         self.listed = {}             # device id -> {name: since when its list of silent lamps has it, 0: not known}; the hub keeps this
+        self.refs = {}               # device id -> what names each of its lights, see light_ref()
         self._read(devices, entities, prefixes or {})
         for entity_id, entity in self.lamps.items():
             self.lights_of.setdefault(entity["device_id"], []).append(entity_id)
@@ -203,10 +219,21 @@ class World:
                     self.prefix[key] = prefix
         self._read_bluetooth(devices, entities)
         self.free_prefixes = sorted(found - set(self.prefix.values()))
+        known = {device["id"]: device for device in devices}
+        for row in entities:                                     # also those that are switched off in Home Assistant
+            if row.get("platform") == "esphome" and row["entity_id"].startswith("light.") and row.get("device_id") in known:
+                device = known[row["device_id"]]
+                bridge = device["id"] if device["id"] in self.bridges else device.get("via_device_id")
+                if bridge in self.bridges and (ref := self._ref(row, device)):
+                    self.refs.setdefault(bridge, []).append(ref)
         for entity in esphome:
+            light = entity["entity_id"].startswith("light.")
+            if light and entity["device_id"] not in self.bridges and (known.get(entity["device_id"]) or {}).get("via_device_id") in self.bridges:
+                device = known[entity["device_id"]]              # a sub-device of the bridge (ESPHome's devices:): the light is the bridge's all the same
+                entity = {**entity, "device_id": device["via_device_id"], "sub_device": device}
             if entity["device_id"] not in self.bridges:
                 continue
-            if entity["entity_id"].startswith("light."):
+            if light:
                 self.lamps[entity["entity_id"]] = entity
             else:
                 self.sensors[entity["device_id"]][entity.get("original_name")] = entity["entity_id"]
@@ -229,8 +256,30 @@ class World:
     def reported(self, entity_id, store):
         """{"group": bool, "lights": [numbers]} as the bridge told it (esphome.fastcon_light_entity), or None."""
         entity = self.lamps[entity_id]
-        own = light_key(entity.get("unique_id"))
-        return store["entities"].get(f"{entity['device_id']}/{own}") if own else None
+        bridge = entity["device_id"]
+        ref = self._ref(entity, entity.get("sub_device") or self.bridges.get(bridge) or {})
+        return next((told for key in self._told_keys(bridge, ref) if (told := store["entities"].get(key))), None) if ref else None
+
+    @staticmethod
+    def _ref(entity, device):
+        """light_ref() of a light. One without a name of its own (name: None) has that of its device, and the bridge tells it so."""
+        ref = light_ref(entity.get("unique_id"))
+        return ref and ((*ref[:2], text) if (text := ref[2] or device.get("name")) else None)
+
+    def _told_keys(self, bridge, ref):
+        """The keys for this light in the store, the surest first. Older firmware does not say on which sub-device a light is, and an older version of the
+        add-on kept names and object IDs together: both count only if just one light can be meant."""
+        form, _, text = ref
+        yield told_key(bridge, *ref)
+        rest = [r for r in self.refs.get(bridge, ()) if r[2] == text]
+        if len(rest) <= 1:
+            yield told_key(bridge, form, "", text)
+            yield f"{bridge}/{text}"
+
+    def forgotten(self, store):
+        """The keys in the store of lights that these bridges do not have any more, for example under a name from before."""
+        kept = {key for bridge, refs in self.refs.items() for ref in refs for key in self._told_keys(bridge, ref)}
+        return [key for key in store["entities"] if key.partition("/")[0] in self.refs and key not in kept]
 
     def reported_number(self, entity_id, store):
         told = self.reported(entity_id, store)
@@ -505,7 +554,7 @@ class World:
     def _pairing_entries(self, device_id):
         """[(lamp number, device type, state)] from the pairing sensor. The lamps' device IDs in it are dropped right here."""
         entries = [e.split(",") for e in (self._sensor(device_id, "FastCon pairing")[0] or "").partition("|")[2].split(";")]
-        return [(int(p[0]), int(p[2]), p[3]) for p in entries if len(p) == 4 and p[0].isdigit() and p[2].isdigit()]
+        return [(int(p[0]), int(p[2]), p[3]) for p in entries if len(p) == 4 and re.fullmatch(r"\d{1,5}", p[0], re.A) and re.fullmatch(r"\d{1,5}", p[2], re.A)]
 
     def pairing_types(self, device_id):
         """Lamp number -> device type of the lamps that have joined, where the type is known."""
@@ -549,7 +598,13 @@ class World:
         value, state = self._sensor(device_id, "Lamps not answering")
         if value in (None, "none", "bridge link down"):
             return set(), None
-        return set(value.split(", ")), millis(state.get("last_changed"))
+        since, names = millis(state.get("last_changed")), set()
+        # A name can have a comma itself.
+        for name in sorted({n for i, light in self.lamps.items() if light["device_id"] in self.network(device_id) and ", " in (n := self._own_name(i) or "")}, key=len, reverse=True):
+            if f", {name}, " in f", {value}, ":
+                names.add(name)
+                value = f", {value}, ".replace(f", {name}, ", ", ").strip(", ")
+        return names | {n for n in value.split(", ") if n}, since
 
     def look_at_list(self, device_id):
         """Notes since when each lamp is in the list. The sensor's own time is of its last change, which may be about another lamp."""
@@ -596,7 +651,7 @@ class World:
             # Only the primary has this list, and it names the lamps that the other bridge got no answer from.
             names, changed = self.silent_names(owner)
             own = [i for i in lights if self.lamps[i]["device_id"] == owner] or lights
-            name = next((n for n in [*(self.lamps[i].get("original_name") for i in own), *(f"light {n}" for n in lights.values() if n)] if n in names), None)
+            name = next((n for n in [*(self._own_name(i) for i in own), *(f"light {n}" for n in lights.values() if n)] if n in names), None)
             ear = self.partner(owner)                            # None: linked to one that we can't tell
             # Heard after the list was made: it is about to change.
             if name and not (heard.get(ear, 0) > (changed or 0) and now - heard[ear] < HEARD_LATELY_MS):
@@ -629,7 +684,7 @@ class World:
         entity = self.lamps[entity_id]
         if entity.get("area_id") in self.areas:
             return entity["area_id"], True
-        area = self.bridges[entity["device_id"]].get("area_id")
+        area = (entity.get("sub_device") or self.bridges[entity["device_id"]]).get("area_id")
         return (area if area in self.areas else None), False
 
     # -- effects that run in the lamps ---------------------------------------------------------------------------------
@@ -655,13 +710,13 @@ class World:
         state = self.states.get(entity_id) or {"state": None, "attributes": {}}
         own = state["attributes"].get("effect")
         if state["state"] == "on" and isinstance(own, str) and own and own not in effects.NO_EFFECT:
-            return {"name": own[:100], "at": None, "fast": bool(effects.FLASHING.search(own)) or None}
+            return {"name": own[:100], "at": None}
         started = running.get(entity_id)
         if not started:
             return None
         shown, before = self.look(entity_id), started["look"]
         changed = bool(shown and before and same_look(before, shown) is False and (millis(state.get("last_updated")) or 0) > started["at"] + SETTLE_MS)
-        return {"name": effects.PRESETS[started["preset"]][0], "at": started["at"], "fast": effects.fast(started["preset"], started["speed"]), "changed": changed}
+        return {"name": effects.PRESETS[started["preset"]][0], "at": started["at"], "changed": changed}
 
     # -- one lamp ------------------------------------------------------------------------------------------------------
 
@@ -694,13 +749,13 @@ class World:
             "areaId": area, "areaOwn": own_area, "typedNumber": store["numbers"].get(entity_id), "typedKind": store["kinds"].get(entity_id),
             "toldNumber": self.reported_number(entity_id, store), "toldKind": ("group" if told["group"] else "lamp") if told else None,
             "members": self.members(entity_id, store), "effectBy": self.effect_way(entity_id, store),
-            "effects": [{"name": n, "fast": bool(effects.FLASHING.search(n)) or None} for n in self.own_effects(entity_id) if n not in effects.NO_EFFECT],
+            "effects": [{"name": n} for n in self.own_effects(entity_id) if n not in effects.NO_EFFECT],
             "effect": self.effect_now(entity_id, running or {}),
             "reach": self._reach(device_id, state), "modes": self.modes(entity_id),
             "shown": shown, "shownAt": shown_at, "asked": asked, "said": said,
             "status": self._status(shown, shown_at, asked, said, heard_at, silent_at, question, now,
                                    self._verdict([r for r in reports if r["at"] >= (asked["at"] if asked else 0)]), judges, listens=entity_id in self.bluetooth),
-            "silentAt": silent_at, "heardAt": heard_at, "rssi": max((b["signal"] for b in bridges if b["signal"] is not None), default=None),
+            "silentAt": silent_at, "missed": self._missed({entity_id: number}, store), "heardAt": heard_at, "rssi": max((b["signal"] for b in bridges if b["signal"] is not None), default=None),
             "signals": bridges, "about": self._about(network, number, store), "askProblem": self.ask_problem(entity_id, store),
         }
 
@@ -761,7 +816,7 @@ class World:
             "network": next((views[w]["network"] for w in ways if views[w]["network"]), None), "reach": views[used]["reach"],
             "modes": views[used]["modes"] if views[used]["modes"]["known"] else next((v["modes"] for v in views.values() if v["modes"]["known"]), lamp["modes"]),
             "effectBy": views[can]["effectBy"], "effects": views[can]["effects"], "effect": effect,
-            "shown": shown, "shownAt": shown_at, "shownBy": shown_by, "asked": asked, "said": answer, "status": status, "silentAt": silent_at, "heardAt": heard_at,
+            "shown": shown, "shownAt": shown_at, "shownBy": shown_by, "asked": asked, "said": answer, "status": status, "silentAt": silent_at, "missed": self._missed(number, store), "heardAt": heard_at,
             "rssi": signals[used] and signals[used]["signal"], "about": about, "askProblem": None if any(v["askProblem"] is None for v in views.values()) else lamp["askProblem"],
             "signals": [s for w in ways for s in views[w]["signals"] if s["bridge"] not in {self.bridge_name(d) for d in device.values()}] if any(number.values()) else [],
             "used": used, "pinned": max((w for w in ways if w in store["pins"]), key=store["pins"].get, default=None),
@@ -793,7 +848,7 @@ class World:
             "areaId": None, "areaOwn": False, "typedNumber": None, "typedKind": None, "toldNumber": None, "toldKind": None, "members": None,
             "effectBy": None, "effects": [], "effect": None, "ways": [], "used": entity_id, "pinned": None, "shownBy": "light", "notSame": [],
             "modes": {"known": False, "brightness": False, "color": False, "white": False, "warm": None, "mixedWhite": False},
-            "shown": None, "shownAt": None, "asked": None, "said": None, "status": "unknown", "silentAt": None, "heardAt": None,
+            "shown": None, "shownAt": None, "asked": None, "said": None, "status": "unknown", "silentAt": None, "missed": None, "heardAt": None,
             "rssi": None, "signals": [], "askProblem": "number",
             "about": {"type": None, "typeText": None, "version": None, "caps": None, "group": None, "at": None}}
 
@@ -818,6 +873,22 @@ class World:
         heard_at: when it last heard the lamp."""
         since, at = (store["stats"].get(f"{device_id}/{number}") or {}).get("silent") or (0, None)
         return at if (heard_at or 0) < since else None
+
+    def _missed(self, lights, store):
+        """How many questions in a row got no answer, by the counts of all bridges of this lamp. None: not known, or a bridge says by itself that the lamp is silent."""
+        total = 0
+        for bridge, number in {(b, n) for i, n in lights.items() if n for b in self.network(self.lamps[i]["device_id"])}:
+            missed = (store["stats"].get(f"{bridge}/{number}") or {}).get("missed", 0)
+            if missed is None or (store["reports"].get(f"{bridge}/{number}") or {}).get("verdict") == "no_answer":
+                return None
+            total += missed
+        silent = {name for i in lights for b in self.network(self.lamps[i]["device_id"]) for name in self.silent_names(b)[0]}
+        return None if silent & {name for i, n in lights.items() for name in (self._own_name(i), f"light {n}")} else total
+
+    def _own_name(self, entity_id):
+        """The light's name in the firmware. One without a name of its own has that of its device."""
+        light = self.lamps[entity_id]
+        return light.get("original_name") or (light.get("sub_device") or self.bridges.get(light["device_id"]) or {}).get("name")
 
     @staticmethod
     def _verdict(reports):
@@ -859,6 +930,9 @@ class World:
         if report and shown and (shown_at or 0) <= report["at"] + settle and report["at"] >= (asked["at"] if asked else 0):
             if report["verdict"] in ("confirmed", "different") or report["verdict"] == "asking" and now - report["at"] < ASK_WINDOW_MS:
                 return report["verdict"]
+            # The bridge has started again since it last heard the lamp, and nothing was sent to it: what is shown is from before.
+            if report["verdict"] == "unknown" and report.get("known") is False and (heard_at or 0) <= report["at"]:
+                return "not_heard"
             if report["verdict"] == "no_answer":
                 silent_at = max(silent_at or 0, report["at"])
         elif not judges and asked and answer and answer["at"] >= asked["at"] and (same := same_look(asked, answer)) is not None:
@@ -916,7 +990,6 @@ class World:
         found = []
         for entity_id, key in self.show_scripts().items():
             state = self.states[entity_id]
-            # Whoever wrote a script knows what it does. Its entity ID alone says nothing about flashing lights.
             title = text_or_none(state["attributes"].get("friendly_name")) or entity_id
             known = self.script_texts.get(entity_id.removeprefix("script."))
             text = text_or_none(known.get("description"), 300) if isinstance(known, dict) else None
@@ -925,7 +998,6 @@ class World:
             found.append({
                 "id": entity_id, "key": key, "script": entity_id, "text": text,
                 "name": title, "usable": self._usable(entity_id),
-                "flashes": True if FLASH_WORDS.search(f"{title} {text or ''}") else None,
                 "playing": state["state"] == "on", "startedAt": started if state["state"] == "on" else None,
                 "lastRun": round(run) if run and 3 <= run <= MAX_RUN_S else None,
             })
@@ -934,8 +1006,8 @@ class World:
             return sorted(found, key=lambda s: (order.index(s["key"]) if s["key"] in order else 99, s["name"].lower()))
         if not self.show_bridge():
             return []
-        return [{"id": f"pick:{key}", "key": key, "script": None, "text": text, "name": name, "flashes": flashes, "usable": True,
-                 "playing": None, "startedAt": None, "lastRun": None} for key, (_, name, text, flashes) in SHOWS.items()]
+        return [{"id": f"pick:{key}", "key": key, "script": None, "text": text, "name": name, "usable": True,
+                 "playing": None, "startedAt": None, "lastRun": None} for key, (_, name, text) in SHOWS.items()]
 
     # -- all of it -----------------------------------------------------------------------------------------------------
 
@@ -960,7 +1032,7 @@ class World:
             "areas": sorted({self.areas[a] for a, _ in map(self.area, lamps) if a}),
             "allAreas": sorted(({"id": i, "name": name} for i, name in self.areas.items()), key=lambda a: a["name"].lower()),
             "reports": any(f"{p}_fastcon_lamp_report" in self.services for p in self.prefix.values()),
-            "presets": effects.presets(), "speedMax": effects.SPEED_MAX, "fastFrom": effects.FAST_FROM,
+            "presets": effects.presets(), "speedMax": effects.SPEED_MAX,
             "shows": [{k: v for k, v in s.items() if k != "script"} for s in shows],
             "showsBy": None if not shows else "scripts" if shows[0]["script"] else "bridge",
             "canStop": bool(self.stop_script() or self.stop_actions() or self.show_scripts()),

@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Chris Valentino
+"""What a bridge does with a lamp that offers itself for pairing (its pairing mode), and the lamps that wait for an answer.
+
+The bridge decides and pairs (components/fastcon/fastcon_pairing_mode.cpp); this shows it and passes on what the user says. As in
+pairing.py the page gets handles and the last four characters of a device ID, never the whole one.
+"""
+import re
+import secrets
+
+from .calls import Call
+from .pairing import Problem, kind_text
+
+SENSOR = "FastCon pairing offers"
+MODE, ACCEPT, IGNORE = "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore"
+WAITING = ("ask", "unsure", "failed")
+
+
+def report(there, bridge):
+    """{"mode", "after": the mode that follows a timed run or None, "lamps": [(number, device ID, type, signal, state, reason)]} or None."""
+    mode, bar, rest = (there._sensor(bridge, SENSOR)[0] or "").partition("|")
+    found = re.fullmatch(r"(?:(timed):)?(never|ask|auto)", mode)
+    if not bar or not found:
+        return None
+    lamps = []
+    for entry in rest.split(";"):
+        e = re.fullmatch(r"(\d{1,3}),([0-9a-f]{12}),(\d{1,5}),(-?\d{1,3}),(ask|pairing|paired|unsure|failed),([a-z_]*)", entry, re.A)
+        if e:
+            lamps.append((int(e[1]), e[2], int(e[3]), int(e[4]), e[5], e[6]))
+    return {"mode": "timed" if found[1] else found[2], "after": found[2] if found[1] else None, "lamps": lamps}
+
+
+class Offers:
+    def __init__(self, hub):
+        self.hub = hub
+        self.permit = None       # for the allow-list: (action name prefix, device ID) that may be answered right now
+        self.handles = {}        # (bridge, device ID) -> handle
+
+    def able(self, bridge):
+        there = self.hub.there()
+        prefix = there.prefix.get(bridge)
+        return bridge in there.bridges and there.online(bridge) is True and all(f"{prefix}_{a}" in there.services for a in (MODE, ACCEPT, IGNORE))
+
+    async def _call(self, bridge, action, **data):
+        prefix = self.hub.there().prefix[bridge]
+        self.permit = (prefix, data["lamp"]) if "lamp" in data else None
+        try:
+            await self.hub.call(Call("esphome", f"{prefix}_{action}", data))
+        finally:
+            self.permit = None
+
+    async def set_mode(self, bridge, mode, minutes):
+        if not self.able(bridge) or report(self.hub.there(), bridge) is None:
+            raise Problem("This bridge has no pairing mode, or it is offline.")
+        if mode not in ("never", "ask", "auto") or minutes and mode != "auto":
+            raise Problem("Choose a pairing mode.")
+        await self._call(bridge, MODE, mode=mode, minutes=minutes)
+
+    def _find(self, bridge, handle):
+        found = report(self.hub.there(), bridge) if self.able(bridge) else None
+        device_id = next((d for (b, d), h in self.handles.items() if b == bridge and h == handle), None)
+        lamp = next((l for l in found["lamps"] if l[1] == device_id and l[4] in WAITING), None) if found else None
+        if lamp is None:
+            raise Problem("This lamp is not waiting any more. Look again.")
+        return lamp
+
+    async def accept(self, bridge, handle, number, name):
+        own, device_id = self._find(bridge, handle)[:2]
+        if number != own and number in self.hub.pairing.used_at(bridge):
+            raise Problem(f"Number {number} is in use on this bridge. Choose a free number.")
+        await self._call(bridge, ACCEPT, lamp=device_id, light_id=number, name=name)
+
+    async def ignore(self, bridge, handle):
+        await self._call(bridge, IGNORE, lamp=self._find(bridge, handle)[1])
+
+    def view(self):
+        """[{"bridge", "name", "able", "mode", "after", "lamps": [...]}] of the bridges that have pairing modes."""
+        there, out, seen = self.hub.there(), [], set()
+        for b in there.bridges:
+            if there.own_radio(b) or SENSOR not in there.sensors[b]:
+                continue
+            found = report(there, b)
+            lamps = []
+            for number, device_id, kind, signal, state, reason in found["lamps"] if found else []:
+                key = (b, device_id)
+                seen.add(key)
+                handle = self.handles.setdefault(key, secrets.token_hex(4))
+                lamps.append({"handle": handle, "end": device_id[-4:], "type": kind, "typeText": kind_text(kind), "number": number or None,
+                              "signal": signal, "state": state, "reason": reason, "waits": state in WAITING})
+            out.append({"bridge": b, "name": there.bridge_name(b), "able": self.able(b), "mode": found and found["mode"], "after": found and found["after"],
+                        "used": sorted(self.hub.pairing.used_at(b)), "lamps": lamps})
+        self.handles = {k: h for k, h in self.handles.items() if k in seen}
+        return out

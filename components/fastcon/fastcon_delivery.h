@@ -16,42 +16,62 @@
 namespace esphome {
 namespace fastcon {
 
-// Timing (all configurable; these are the defaults). Times are measured from the start of the fast phase (the
-// lamp_set, or the moment a waiting light got a fast slot): resends back off, at fast_interval x 1, 2, 4, 8, ... as
-// long as that is at most fast_phase; after that (and for a light in slow mode) every slow_interval. The delivery
-// fails give_up after the lamp_set. With the defaults: resends at 1, 2, 4, 8, 16, 32 s, then 92, 152 s, failed at
-// 180 s. give_up is kept short on purpose: a lamp that was off the mains gets the old command when it comes back
-// (and answers) only within give_up of the lamp_set; a longer give_up widens that window.
+// Timing (all configurable; these are the defaults). A command that is not confirmed is sent again often at first,
+// then rarely, and has failed give_up after the lamp_set.
+// - Fast phase: at fast_interval x 1, 2, 4, 8, ... until the gap between two sends reaches fast_max_gap, then every
+//   fast_max_gap, up to fast_phase. These times count while the light holds a fast slot: from the lamp_set, or from the
+//   moment it got one; when it lends the slot to another light, they stop until it is its turn again.
+// - After that, and while it waits for a slot: every slow_interval.
+// With the defaults, for one light: resends at 1, 2, 4, 8, 16, 32, 92 and 152 s, failed at 180 s. With fast_max_gap 4 s,
+// fast_phase 60 s and give_up 5 min: at 1, 2, 4, 8, 12, 16, ... 60, 120, 180 and 240 s.
+//
+// The price of give_up: a lamp that was off the mains gets the old command when it comes back within give_up of the
+// lamp_set, so up to 3 minutes after it with the defaults. A longer give_up makes that window longer.
 struct DeliveryTiming {
   uint32_t fast_interval_ms{1000};
   uint32_t fast_phase_ms{32000};
   uint32_t slow_interval_ms{60000};
   uint32_t give_up_ms{180000};
+  uint32_t fast_max_gap_ms{600000};
 };
 
-// The last backoff point: the largest fast_interval x 2^k that is at most fast_phase (fast_interval if none is).
-inline uint32_t delivery_backoff_last(const DeliveryTiming &t) {
-  const uint32_t fast = t.fast_interval_ms == 0 ? 1 : t.fast_interval_ms;
-  uint32_t last = fast;
-  while (static_cast<uint64_t>(last) * 2 <= t.fast_phase_ms)
-    last *= 2;
-  return last;
+// The fast phase: the first resend, and the first one from which the gap stays the same (`steady`).
+struct DeliveryBackoff {
+  uint32_t first, steady, gap;
+};
+inline DeliveryBackoff delivery_backoff(const DeliveryTiming &t) {
+  DeliveryBackoff b{};
+  b.first = t.fast_interval_ms == 0 ? 1 : t.fast_interval_ms;
+  b.gap = t.fast_max_gap_ms < b.first ? b.first : t.fast_max_gap_ms;
+  b.steady = b.first;
+  while (b.steady < b.gap && static_cast<uint64_t>(b.steady) * 2 <= t.fast_phase_ms)
+    b.steady *= 2;
+  return b;
 }
 
-// The time (ms after the start of the fast phase) of the first scheduled attempt strictly after `elapsed`: the next
-// backoff point, or after the last one the slow grid (last backoff point + k x slow_interval). Never below 1 ms past
-// elapsed. A result above delivery_backoff_last() means the light has left the fast phase.
+// The last resend of the fast phase: at most fast_phase (fast_interval if that is longer).
+inline uint32_t delivery_fast_last(const DeliveryTiming &t) {
+  const DeliveryBackoff b = delivery_backoff(t);
+  if (b.steady < b.gap || b.steady >= t.fast_phase_ms)
+    return b.steady;
+  return b.steady + (t.fast_phase_ms - b.steady) / b.gap * b.gap;
+}
+
+// The time (ms into the fast phase) of the first scheduled attempt strictly after `elapsed`: the next one of the fast
+// phase, or after the last one the slow grid (last + k x slow_interval). A result above delivery_fast_last() means the
+// light has left the fast phase.
 inline uint32_t delivery_next_offset(const DeliveryTiming &t, uint32_t elapsed) {
-  const uint32_t fast = t.fast_interval_ms == 0 ? 1 : t.fast_interval_ms;
   const uint32_t slow = t.slow_interval_ms == 0 ? 1 : t.slow_interval_ms;
-  const uint32_t last = delivery_backoff_last(t);
-  if (elapsed < last) {
-    uint32_t next = fast;
-    while (next <= elapsed)
-      next *= 2;
-    return next;
-  }
-  return last + ((elapsed - last) / slow + 1) * slow;
+  const uint32_t last = delivery_fast_last(t);
+  if (elapsed >= last)
+    return last + ((elapsed - last) / slow + 1) * slow;
+  const DeliveryBackoff b = delivery_backoff(t);
+  if (elapsed >= b.steady)
+    return b.steady + ((elapsed - b.steady) / b.gap + 1) * b.gap;
+  uint32_t next = b.first;
+  while (next <= elapsed)
+    next *= 2;
+  return next;
 }
 
 // Tolerances of the reply check. Brightness is compared on the lamp's 7-bit scale (what it reports), colour bytes
