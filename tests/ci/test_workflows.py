@@ -3,6 +3,7 @@
 # Copyright (c) 2026 Chris Valentino
 """The host tests run in parts on GitHub. Together the parts have to be every test, and the checks that the branch rules wait
 for have to exist under their names."""
+import os
 import pathlib
 import re
 import subprocess
@@ -47,6 +48,12 @@ class Workflows(unittest.TestCase):
         self.assertLessEqual({"secrets", "licenses", "host-tests", "compile-pr"}, set(CI))
         self.assertEqual(set(CI["host-tests"]["needs"]), {"host-tests-part", "browser-tests"})
         self.assertEqual(CI["host-tests"]["if"], "always()")
+
+    def test_scripts_may_be_run(self):
+        """A workflow starts them by their path, so git has to know them as executable."""
+        for path in FILES:
+            for script in re.findall(r"run: *((?:tests|scripts)/\S+\.sh)", path.read_text(encoding="utf-8")):
+                self.assertTrue(os.access(ROOT / script, os.X_OK), f"{path.name} starts {script}: git update-index --chmod=+x {script}")
 
     def test_actions_are_pinned(self):
         for path in FILES:
