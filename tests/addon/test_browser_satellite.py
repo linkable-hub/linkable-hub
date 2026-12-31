@@ -412,6 +412,18 @@ class Satellite(unittest.TestCase):
         page.wait_for_timeout(1500)
         self.assertEqual(self.sent("map/spot"), [])
 
+    def test_the_map_stays_under_the_finger_without_a_home(self):
+        first = next(iter(METERS))
+        self.home(places={first: METERS[first]}, zone=None)
+        page = self.open()
+        page.get_by_role("button", name="Place lamps").click()
+        self.ready(page)
+        at = self.middle(page)
+        page.mouse.click(at[0] - 60, at[1] - 40)
+        expect(page.get_by_text("2 of 3 placed.")).to_be_visible()
+        self.assertEqual(self.middle(page), at)
+        expect(page.get_by_text("Home Assistant doesn't say where your home is.")).to_be_visible()
+
     def test_no_pictures(self):
         self.home()
         for how, text in (("away", "No pictures come from tiles.example."), ("none", "tiles.example has no picture of this area."), ("flat", "tiles.example has no picture of this area.")):

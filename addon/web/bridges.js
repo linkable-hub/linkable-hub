@@ -13,7 +13,7 @@ export function bridgesPage(ctx) {
     h("div", {class: "head"}, h("div", null, h("h2", null, b.name), h("p", null, count(b.lamps, "light"))),
       h("span", {class: `pill ${b.online ? "good" : b.online === null ? "none" : "bad"}`}, b.online ? "Online" : b.online === null ? "Not known yet" : "Offline")),
     !b.bluetooth && rows([["Last report", age(b.reportAt, now)], ["Wi-Fi signal", b.wifi === null ? null : `${b.wifi} dBm`], ["ESPHome version", b.esphome],
-      ["Bridge firmware version", null], ["Built", day(b.built)], ["Board", b.model]]),
+      ["Bridge firmware version", null], ["Firmware built on", day(b.built)], ["Board", b.model]]),
     b.link ? h("div", {class: "part"}, h("h3", null, b.link.to ? `Link to ${b.link.to}` : "Link to another bridge"),
       !b.link.to && h("p", {class: "quiet"}, "The bridge does not say which one. The add-on keeps their lamps apart."),
       h("p", {class: "line"}, h("span", {class: `pill ${b.link.up ? "good" : b.link.up === null ? "none" : "bad"}`},

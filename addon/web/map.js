@@ -377,7 +377,7 @@ function bridgePanel({view, now}, bridge, lamps) {
   return [bridge.online === false && h("p", {class: "caution"}, icon("warn"), "This bridge is offline. Its lines show old numbers."),
     rows([["Heard so far", count(heard, "lamp")], bridge.online !== false && !only && ["Hears best", count(best, "lamp")],
       only && bridge.link && [`Link to ${bridge.link.to || "another bridge"}`, bridge.link.up === null ? null : bridge.link.up ? "Connected" : "Not connected"], only && bridge.link && ["Link signal", bridge.link.rssi === null ? null : `${bridge.link.rssi} dBm`], !bridge.bluetooth && ["Wi-Fi signal", bridge.wifi === null ? null : `${bridge.wifi} dBm`], ["Last report", age(bridge.reportAt, now)],
-      !bridge.bluetooth && ["Board", bridge.model], !bridge.bluetooth && ["ESPHome version", bridge.esphome], !bridge.bluetooth && ["Built", day(bridge.built)]]),
+      !bridge.bluetooth && ["Board", bridge.model], !bridge.bluetooth && ["ESPHome version", bridge.esphome], !bridge.bluetooth && ["Firmware built on", day(bridge.built)]]),
     bridge.link && !view.map.links.some(l => l.ends.some(e => e.bridge === bridge.id)) && h("p", {class: "quiet"}, "It has a link to another bridge, but does not say to which one. So the map has no line for it.")];
 }
 

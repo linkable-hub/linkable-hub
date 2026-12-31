@@ -591,7 +591,7 @@ class Browser(unittest.TestCase):
     def test_bridges(self):
         page = self.open("#/bridges")
         north = page.locator(".bridge", has_text="North bridge").first
-        for text in ("Online", "-58 dBm", "2026.12.2", "Connected", "-71 dBm", "Not known yet"):
+        for text in ("Online", "-58 dBm", "2026.12.2", "Connected", "-71 dBm", "Not known yet", "Firmware built on"):
             expect(north.get_by_text(text).first).to_be_visible()
 
     def test_keyboard_only(self):

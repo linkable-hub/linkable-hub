@@ -317,7 +317,7 @@ export function groundBar(render) {
   const {home: start} = context.view.map.satellite, placed = group.filter(t => t.spot).length, left = things.filter(t => !t.spot).length;
   return h("div", {class: "card placing"}, h("h2", null, first ? "Place your bridges" : left ? "Place your lamps" : "Correct the places"),
     h("p", {role: "status"}, one ? `Tap where ${one.name} is.${one.spot ? "" : ` ${placed} of ${group.length} placed.`}` : left ? `${left} left without a place. Tap one below, then its place.` : "Everything has its place. Drag to correct it."),
-    !spots().length && !start && h("p", {class: "quiet"}, "Home Assistant doesn't say where your home is. Move the map there and zoom in."),
+    !start && left > 0 && h("p", {class: "quiet"}, "Home Assistant doesn't say where your home is. Move the map there and zoom in."),
     start && h("p", {class: "quiet"}, "Where your home is comes from your Home Assistant settings."),
     h("div", {class: "links-row"}, one && !one.spot && h("button", {type: "button", class: "tonal", k: "later", onclick: () => { later.add(one.id); picked = null; render(); }}, "Skip"),
       one?.spot && h("button", {type: "button", class: "tonal", k: "take-off", onclick: () => { picked = null; put(one.id, null); }}, "Take it off the map"),
