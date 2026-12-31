@@ -71,5 +71,6 @@ The code is [backup.py](../addon/lampui/backup.py).
 
 - `saved` and `networks` are the add-on's own files `saved.json` and `networks.json`, described by [store.py](../addon/lampui/store.py) and
   [networks.py](../addon/lampui/networks.py). There is never a key change or a pairing in it.
-- When it is read, each entry of `saved` is checked as at the add-on's start, and one that makes no sense is left out. If `networks` or `picture` is wrong, the whole file is refused.
+  A newer `version`, of the file or of `networks`, is refused with the advice to update the add-on.
+- When it is read, each entry of `saved` is checked as at the add-on's start, and one that makes no sense is left out, also an ID over 600 characters or a text over 255. A table with more than 5,000 entries is refused, and the add-on writes none. If `networks` or `picture` is wrong, the whole file is refused.
 - With a password it looks like the export with one, with `linkable-hub-backup/1` as the additional data.

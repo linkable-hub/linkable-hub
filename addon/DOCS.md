@@ -50,8 +50,11 @@ The page shows and commands only the bridges you added, and their lamps.
 - **A bridge that comes later** is under "Bridges found" on the Bridges page. Press Add, or Add all.
 - **Remove from this page** is in a bridge's details. What you set for its lamps is kept for when you add it again.
 - Nothing changes in Home Assistant, on the bridge or on a lamp. A removed bridge keeps working, also in your automations.
-- A bridge linked to one that isn't added can't pair a lamp: the add-on couldn't tell which numbers are free. Before you
-  [change the key](#change-the-key), add every bridge that has it. The add-on doesn't give the new key to one that isn't added.
+- A bridge that is linked to one that isn't added, or may be, can't pair a lamp: the add-on couldn't tell which numbers are free.
+- Only an added bridge gets a new key. While you [change the key](#change-the-key), the page names the bridges that aren't added, and says so when a lamp
+  of that network was paired there. Add such a bridge first. You can't take a bridge off the page until the change is over.
+- With more than two linked bridges, the add-on can't tell which ones belong together, added or not. It then treats each one alone, so
+  a lamp that two of them reach is there twice. You can say "These are the same lamp".
 
 ## Backup and start over
 
@@ -63,15 +66,19 @@ Open Bridges, "Backup and start over". It empties the page, so that you can add 
    The networks and their keys stay, unless you take away the tick.
 3. **Add your bridges.** Lights, groups and areas come back from Home Assistant.
 4. **Restore a backup** (on the Bridges page) brings back what only you can tell: the order, lamp numbers and kinds you typed, answers about the
-   same lamp, chosen bridges, the map with its picture, and networks that are missing.
+   same lamp, which of its lights the add-on uses, the map with its picture, and networks that are missing. If the map service was on, it is
+   turned on again; the page names its server first.
 
+- What a bridge has saved itself stays there: it isn't emptied, and the backup doesn't have it.
 - Nothing is removed from Home Assistant or a bridge, no bridge is flashed, and no lamp gets a command. An effect or a show that runs goes on, but the page forgets
   that the add-on started the effect.
 - Not while you change a key or pair a lamp.
 - Restore shows what is in the file first. It replaces what you set for the same lights since; the rest stays. A saved network stays as it is now.
-  Two lights of one bridge never get the same number: then the typed one is left out, and the page says how many.
+  Two lights of one bridge never get the same number: then the typed one is left out, and the page says how many. If you restore before you add a bridge,
+  this is checked when you add it, and when it tells its numbers a moment later.
 - Signals and what lamps told are in the file but aren't restored: the bridges tell it again.
 - The events for the [support bundle](#support-bundle) aren't in the file, and starting over keeps them.
+- If you go back to an older version of the add-on, it shows all bridges again and forgets which ones you had removed.
 - With the option `bluetooth` the networks have to stay if they have lamps, because they make those lights in Home Assistant.
 
 The format is described in [NETWORKS_FILE.md](../docs/NETWORKS_FILE.md#the-full-backup). Not tried with a real Home Assistant yet, nor in its phone app, which may not save files.
