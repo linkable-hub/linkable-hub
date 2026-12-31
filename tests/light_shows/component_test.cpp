@@ -461,6 +461,43 @@ static void test_delivery_waits_for_two_shows() {
   CHECK(reports.size() == 1 && reports[0].state == "failed" && reports[0].elapsed_ms < 181000, "but after 180 s");
 }
 
+// A show that starts right after pairing: the time between two loop passes is held back once, not by both.
+static void test_delivery_waits_for_pairing_and_a_show() {
+  auto lamps = new_lamps();
+  Bridge b(lamps, true);
+  b.boot(); b.light_up();
+  b.c.delivery_cancel({});
+  b.c.start_pairing({200}, 60, "", "", false);
+  b.run(100);
+  b.c.lamp_set({17}, true, 255, 255, 0, 0, -1, -1);
+  b.run(1600);
+  g_now += 16;
+  b.c.stop_pairing();
+  CHECK(b.shows.start("long"), "starts");
+  b.run(3000);
+  b.shows.stop();
+  CHECK(b.run_out(4000) && b.c.delivery_pending() == 1, "stops");
+  auto &d = b.c.deliveries_[0];
+  CHECK(d.attempts == 1 && d.paused + d.paused_ms == b.c.show_ended_at_ - d.created, "%u + %u of %u ms", d.paused, d.paused_ms,
+        b.c.show_ended_at_ - d.created);
+  b.run(1100);
+  CHECK(d.attempts == 2 && !d.forward, "its first resend is direct (%d)", (int) d.attempts);
+  b.c.delivery_cancel({});
+  // The show ends a little after the time that the loop pass counts with.
+  CHECK(b.shows.start("long"), "starts again");
+  b.c.lamp_set({17}, true, 255, 255, 0, 0, -1, -1);
+  b.run(1000);
+  const uint32_t pass = g_now;
+  g_now += 3;
+  b.c.show_end();
+  b.c.delivery_loop_(pass);
+  CHECK(b.c.delivery_pending() == 1, "it has not failed");
+  auto &e = b.c.deliveries_[0];
+  e.paused_ms = 5000;  // more than its age: never as if it were 49 days old
+  b.c.delivery_attempt_(e, pass);
+  CHECK(!e.forward, "nor is it sent relayed");
+}
+
 // A lamp_set over a linked bridge: it sends the command, this one stops its own (components/bridge_link).
 static void test_linked_bridge() {
   auto lamps = new_lamps();
@@ -1112,6 +1149,7 @@ int main() {
   test_timers();
   test_delivery_waits();
   test_delivery_waits_for_two_shows();
+  test_delivery_waits_for_pairing_and_a_show();
   test_linked_bridge();
   test_queue_first();
   test_fast_loop();

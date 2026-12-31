@@ -378,6 +378,78 @@ static void test_send_from() {
   CHECK(b.shown().size() == 2 && !router.elsewhere(5) && router.elsewhere(6));
 }
 
+// The same when pairing gives a lamp a number: the choice goes with the lamp, and nobody finds one of another lamp.
+static void test_send_from_and_pairing() {
+  std::unique_ptr<LampRouter> router;
+  Bridge::Config cfg;
+  auto start = [&] {
+    router.reset(new LampRouter);
+    cfg.router = router.get();
+    return std::unique_ptr<Bridge>(new Bridge(cfg));
+  };
+  auto stored = [](int id) { for (auto &f : g_flash()) if (f.second.size() == 260) return (int) f.second[4 + id]; return -1; };
+  // A bridge with lamp A on 5 and B on 6, and the choice "other" for one of them.
+  auto with = [&](int chosen) {
+    wipe();
+    auto b = start();
+    pair(*b, 5, A_HEX, A, RGBW);
+    pair(*b, 6, B_HEX, B, RGBW);
+    CHECK(b->save());
+    b = start();
+    b->c.send_from(chosen, "other");
+    CHECK(router->elsewhere(chosen));
+    return b;
+  };
+  auto restart = [&](std::unique_ptr<Bridge> &b) {
+    CHECK(b->save());
+    b->c.on_shutdown();
+    b = start();
+  };
+  {  // another lamp takes the number: the default at once, and after a restart
+    auto b = with(6);
+    pair(*b, 6, "cc0000000003", C, RGBW, true);
+    CHECK(b->slots.lamps().size() == 2 && b->slots.lamps()[1].did == C && !router->elsewhere(6));
+    restart(b);
+    CHECK(router->has(6) && !router->elsewhere(6));
+  }
+  {  // a lamp moves to a free number and takes its choice along; the next one on its old number starts without
+    auto b = with(6);
+    pair(*b, 9, B_HEX, B, RGBW);
+    CHECK(!router->elsewhere(6) && stored(9) != 2);  // no light with that number yet, and not written yet
+    restart(b);
+    CHECK(router->elsewhere(9) && stored(9) == 2 && stored(6) == 0);
+    pair(*b, 6, "cc0000000003", C, RGBW);
+    restart(b);
+    CHECK(router->has(6) && !router->elsewhere(6) && router->elsewhere(9));
+  }
+  for (int chosen : {5, 6}) {  // a lamp of the list takes the number of another one: its own choice counts
+    auto b = with(chosen);
+    pair(*b, 6, A_HEX, A, RGBW, true);
+    CHECK(b->slots.lamps().size() == 1 && router->elsewhere(6) == (chosen == 5) && !router->elsewhere(5));
+    restart(b);
+    CHECK(router->elsewhere(6) == (chosen == 5) && stored(5) == 0);
+  }
+  {  // the number is taken, but the new lamp gets no light
+    auto b = with(6);
+    b->slots.add_group_lamp(6, static_cast<uint8_t>(LampKind::RGBW));
+    pair(*b, 6, "cc0000000003", C, RGBCW, true);
+    CHECK(b->slots.lamps().size() == 1 && b->said("light 6"));
+    b->c.on_shutdown();
+    CHECK(stored(6) == 0);
+  }
+  {  // left from a light that was in the YAML
+    auto b = with(5);
+    b->c.on_shutdown();
+    for (auto &f : g_flash())
+      if (f.second.size() == 260) f.second[4 + 8] = f.second[4 + 9] = CHOICE_OTHER;
+    b = start();
+    CHECK(b->slots.add_lamp(8, "New", "rgbw", 0));
+    pair(*b, 9, "cc0000000003", C, RGBW);
+    restart(b);
+    CHECK(router->has(8) && !router->elsewhere(8) && router->has(9) && !router->elsewhere(9) && router->elsewhere(5));
+  }
+}
+
 static void test_full_list_length() {
   wipe();
   Bridge::Config cfg;
@@ -1227,6 +1299,7 @@ int main() {
   test_identity();
   test_refusals();
   test_send_from();
+  test_send_from_and_pairing();
   test_full_list_length();
   test_flash();
   test_load_checks();

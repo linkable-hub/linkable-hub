@@ -57,6 +57,12 @@ static const uint8_t KIND_DIMMABLE = 2;
 
 static bool before_(uint32_t a, uint32_t b) { return static_cast<int32_t>(a - b) < 0; }
 
+// A show may have ended a little after the time that the loop pass counts with: 0 then, not 49 days.
+uint32_t FastconController::delivery_age_(const Delivery &d, uint32_t now) {
+  const uint32_t all = elapsed(now, d.created);
+  return all - std::min(all, d.paused);
+}
+
 static std::vector<uint8_t> delivery_ids_(const std::vector<int32_t> &light_ids) {
   std::vector<uint8_t> ids;
   for (int32_t id : light_ids)
@@ -115,7 +121,7 @@ DeliveryReport FastconController::delivery_report_(const Delivery &d, const char
   r.relay_attempts = d.relay_attempts;
   r.forward = d.forward;
   r.no_readback = d.no_readback;
-  r.elapsed_ms = static_cast<int32_t>(elapsed(now, d.created) - d.paused);
+  r.elapsed_ms = static_cast<int32_t>(delivery_age_(d, now));
   r.replies = d.replies;
   r.mismatches = d.mismatches;
   return r;
@@ -281,8 +287,8 @@ void FastconController::delivery_attempt_(Delivery &d, uint32_t now) {
   d.prompted = false;
   if (d.slice_sends < 255)
     d.slice_sends++;
-  const uint32_t age = elapsed(now, d.created) - d.paused;
-  const bool forward = d.no_readback || d.started_relayed || age - d.paused_ms >= this->delivery_direct_window_ms_;
+  const uint32_t age = delivery_age_(d, now);
+  const bool forward = d.no_readback || d.started_relayed || age - std::min(age, d.paused_ms) >= this->delivery_direct_window_ms_;
   if (forward && !d.forward && !d.no_readback && !d.started_relayed)
     d.escalated = true;
   d.forward = forward;
@@ -391,7 +397,7 @@ void FastconController::delivery_loop_(uint32_t now) {
       i++;
       continue;
     }
-    if (elapsed(now, d.created) - d.paused >= this->delivery_timing_.give_up_ms) {
+    if (delivery_age_(d, now) >= this->delivery_timing_.give_up_ms) {
       this->delivery_finish_(i, "failed", d.mismatches > 0 ? "mismatch" : "no_reply", now);
       continue;
     }
@@ -598,7 +604,7 @@ void FastconController::delivery_reply_(uint16_t light, uint8_t kind, const std:
     }
     const bool early = !d.no_readback && d.early < DELIVERY_EARLY_MAX;
     ESP_LOGI(TAG, "DELIVERY mismatch light=%u n=%u elapsed_ms=%u (not applied yet: %s)", d.light, d.attempts,
-             (unsigned) (elapsed(now, d.created) - d.paused), early ? "resending" : "resend on schedule");
+             (unsigned) delivery_age_(d, now), early ? "resending" : "resend on schedule");
     if (!early)
       break;
     // Not applied yet: the next resend comes now, but never closer than fast_interval after the last one.

@@ -229,7 +229,9 @@ Host tests only, not tried on real bridges yet. Easiest in the add-on: open the 
   action changes nothing, and the log says why. Group lights have no choice of their own: each lamp in it follows its own light.
 - **The answer** is an [`esphome.fastcon_light_entity`](protocols/fastcon.md#esphomefastcon_light_entity) event with the choice as it is
   then in `send_from`. These events also come after every connect.
-- Removing a lamp from a [lamp slot](protocols/fastcon.md#lamp-slots) removes its choice.
+- **In a [lamp slot](protocols/fastcon.md#lamp-slots)** the choice belongs to the lamp: it goes along when the lamp gets another number, and a lamp that is added
+  or takes over a number starts without one. For a light in the YAML it stays with the number.
+- **A new mesh key** doesn't change it. The other bridge needs that key too, set as above, or its commands don't reach the lamp.
 
 ## Home Assistant
 

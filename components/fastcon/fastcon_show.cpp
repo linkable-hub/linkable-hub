@@ -34,8 +34,11 @@ bool FastconController::show_begin(const std::vector<uint8_t> &ids, const char *
   this->show_lights_.reset();
   for (uint8_t id : ids)
     this->show_lights_.set(id);
-  if (!this->show_running_)
+  if (!this->show_running_) {
     this->show_began_at_ = millis();
+    // Pairing has just ended, maybe: what it held back counts until here, and show_end() counts from here.
+    this->delivery_pause_(this->show_began_at_);
+  }
   this->show_running_ = true;
   // Until the lamps get back what they showed, nothing is expected of them: what they show is the show.
   if (LampReports *reports = this->reports_table_())

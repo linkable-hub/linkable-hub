@@ -468,6 +468,19 @@ static void test_choose_with_a_command_under_way() {
 }
 
 // A newer command from here ended the one on the link and brought the power command. Nothing is left of it.
+// Only "on" over the link shows that the lamp is on. After an "off" the light isn't told so, then or later.
+static void test_choose_with_an_off_under_way() {
+  Rig t;
+  t.r.send(7, OFF, false, 1000);
+  t.r.choose(7, CHOICE_THIS, 1010);
+  t.r.result(7, 101, "sent", 1100);
+  CHECK(t.light.told == std::vector<bool>{true});
+  t.r.choose(7, CHOICE_OTHER, 1200);
+  t.r.send(7, RED, true, 2000);
+  t.r.result(7, 102, "sent", 2100);
+  CHECK(t.light.sent == 2 && t.light.told == std::vector<bool>{true});
+}
+
 static void test_choose_then_a_command_from_here() {
   Rig t;
   t.r.send(7, RED, true, 1000);
@@ -483,6 +496,7 @@ static void test_choose_then_a_command_from_here() {
 int main() {
   test_choose();
   test_choose_with_a_command_under_way();
+  test_choose_with_an_off_under_way();
   test_choose_then_a_command_from_here();
   test_modes();
   test_normal();

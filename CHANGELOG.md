@@ -92,6 +92,8 @@ Experimental features that live on unreleased branches are listed once they reac
   at once.
 - **FastCon with `delivery:`: a lamp command given from inside another event could count as failed at once,** for example from an
   automation that runs when a lamp is identified. The lamp still got it once, but no resends.
+- **FastCon with `delivery:`: a light show at the wrong moment could make a command fail at once.** It happened when a show began or ended
+  just as the command was sent or right after pairing: its age was counted as 49 days. Now a show and pairing take no time from a command.
 - **FastCon: a light could stay wrong after a restart if an action commanded its lamp first.** `fastcon_lamp_set` and other actions
   don't change the light in Home Assistant, but the bridge took the lamp's state as known and no longer asked. Now it still asks.
 

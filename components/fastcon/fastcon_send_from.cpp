@@ -81,6 +81,16 @@ void FastconController::send_from(int32_t light_id, const std::string &from) {
   }
 }
 
+void FastconController::send_from_move(uint8_t from, uint8_t to) {
+  if (!this->send_from_load_())
+    return;
+  const uint8_t choice = from == to ? CHOICE_DEFAULT : this->send_from_->choice[from];
+  for (uint8_t id : {from, to}) {
+    this->send_from_set_(id, id == to ? choice : CHOICE_DEFAULT);
+    this->lamp_router_->choose(id, this->send_from_->choice[id], millis());  // the light of this number, until the restart
+  }
+}
+
 void FastconController::send_from_save_() {
   this->send_from_unsaved_ = !(this->send_from_pref_.save(this->send_from_.get()) && global_preferences->sync());
   if (this->send_from_unsaved_) {

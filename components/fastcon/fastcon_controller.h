@@ -739,7 +739,9 @@ namespace esphome
             // restart. Answers with a light entity event, also when it refuses (fastcon_send_from.cpp).
             void send_from(int32_t light_id, const std::string &from);
             void send_from_restore(uint8_t light_id);  // for a light that has just joined the router
-            void send_from_forget(uint8_t light_id) { this->send_from_set_(light_id, CHOICE_DEFAULT); }  // it was removed
+            // A choice belongs to the lamp, not to its number (fastcon_lamp_slots.cpp). Both count at once and are stored.
+            void send_from_forget(uint8_t light_id) { this->send_from_move(light_id, light_id); }  // its lamp is gone
+            void send_from_move(uint8_t from, uint8_t to);  // the lamp has a new number; the old one is free again
             // Called once per light ID per loop pass when a command for it is queued (0 = a group or whole-mesh
             // command, i.e. possibly every light). Status queries and pairing packets are not commands.
             void add_on_light_commanded_callback(std::function<void(uint8_t)> &&cb)
@@ -1432,6 +1434,7 @@ namespace esphome
             bool delivery_paused_{false};     // resends wait for a pairing session
             uint32_t delivery_paused_at_{0};  // up to when their times have been moved on
             bool delivery_pause_(uint32_t now);
+            static uint32_t delivery_age_(const Delivery &d, uint32_t now);  // since the command, without light shows
             DeliveryTiming delivery_timing_;
             uint32_t delivery_direct_window_ms_{3000};
             uint32_t delivery_relay_memory_ms_{3600000};

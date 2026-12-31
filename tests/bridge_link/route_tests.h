@@ -383,6 +383,57 @@ static void test_send_from_in_a_transition() {
   }
 }
 
+// A new transition after the change goes out from the bridge chosen now, step by step; only the old one's end stays there.
+static void test_send_from_then_a_new_transition() {
+  g_flash().clear();
+  SendOther o;
+  Bridges b(true, true, 0, true);
+  b.primary.readback_on_ = false;
+  b.run(3000);
+  set21(b, true, 0.1f);
+  b.run(3000);
+  light::LightColorValues target = b.state21.current_values;
+  target.brightness = 0.9f;
+  b.state21.remote_values.target = target;
+  b.state21.transforming = true;
+  set21(b, true, 0.2f);
+  b.run(500);
+  b.stack.cur = 0;
+  b.primary_fc.send_from(21, "this");
+  target.brightness = 0.4f;
+  b.state21.remote_values.target = target;
+  const size_t here = lamp_frames(b, 0).size();
+  for (int i = 1; i <= 5; i++) {
+    set21(b, true, 0.2f + 0.04f * i);
+    b.run(1000);
+  }
+  CHECK(different(lamp_frames(b, 0), here) >= 5);
+}
+
+// The secondary believes the lamp is on, from a command of its own. A power command that this bridge still had in its queue
+// when the other one was chosen goes out over the link instead.
+static void test_send_from_with_the_power_command_unsent() {
+  g_flash().clear();
+  Bridges b(true, true, 0, true);
+  b.primary.readback_on_ = false;
+  b.run(3000);
+  b.stack.cur = 1;
+  b.secondary_fc.lamp_set({21}, true, 200, -1, -1, -1, -1, -1);
+  b.run(3000);
+  b.stack.cur = 0;
+  for (int id = 100; id < 130; id++)
+    b.primary_fc.lamp_set({id}, true, 200, -1, -1, -1, -1, -1);
+  b.light21.set_was_on_(false);
+  set21(b, true, 0.5f);
+  CHECK(b.primary_fc.power_unsent(21));
+  b.primary_fc.send_from(21, "other");
+  const size_t n = lamp_frames(b, 1).size();
+  set21(b, true, 0.6f);
+  CHECK(!queued(b.primary_fc, 21));
+  b.run(3000);
+  CHECK(different(lamp_frames(b, 1), n) == 2);  // power, values
+}
+
 static int stored21() {
   for (auto &f : g_flash())
     if (f.second.size() == 260)
@@ -401,8 +452,12 @@ static void test_send_from_is_kept() {
     b.primary_fc.send_from(23, "other");
     b.primary_fc.send_from(21, "this");
     b.primary_fc.send_from(21, "other");
-    CHECK(stored21() == -1);
-    b.run(6000);
+    b.run(4900);
+    b.primary_fc.send_from(23, "this");
+    b.primary_fc.send_from(23, "other");
+    b.run(4900);
+    CHECK(stored21() == -1);  // 5 s after the last one
+    b.run(300);
     CHECK(stored21() == 2 && g_flash_saves() == saves + 1);  // one write for all of them
     b.primary_fc.send_from(21, "other");
     b.run(6000);
@@ -450,8 +505,10 @@ static void test_send_from_is_kept() {
   }
   {  // a record of another layout: as if there were none
     for (auto &f : g_flash())
-      if (f.second.size() == 260)
+      if (f.second.size() == 260) {
+        f.second[4 + 21] = 2;
         f.second[0] = 9;
+      }
     Bridges b(true, true, 0, true);
     CHECK(!b.primary.router_.elsewhere(21));
   }
@@ -506,6 +563,8 @@ static void route_tests() {
   test_send_from_in_the_middle();
   test_send_from_then_a_newer_command();
   test_send_from_in_a_transition();
+  test_send_from_then_a_new_transition();
+  test_send_from_with_the_power_command_unsent();
   test_send_from_is_kept();
   test_send_from_refusals();
   test_route_same_frames();
