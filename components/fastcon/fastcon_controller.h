@@ -735,8 +735,12 @@ namespace esphome
             {
                 light_commanded_callbacks_.add(std::move(cb));
             }
-            // The other bridge was given a command for this light, not from its entity (the bridge link's lamp_set).
-            void light_given_elsewhere(uint8_t id) { light_commanded_callbacks_.call(id); }
+            // A new command for this light went to the other bridge instead: from its own entity or the link's lamp_set.
+            void add_on_light_given_elsewhere_callback(std::function<void(uint8_t)> &&cb)
+            {
+                light_given_elsewhere_callbacks_.add(std::move(cb));
+            }
+            void light_given_elsewhere(uint8_t id) { light_given_elsewhere_callbacks_.call(id); }
             bool in_show(uint8_t id) const
             {
 #ifdef USE_LIGHT_SHOWS
@@ -965,6 +969,7 @@ namespace esphome
             // Which lights the packets queued now command (see CommandScope); 0 = every light.
             CallbackManager<void(uint8_t)> light_commanded_callbacks_;
             CallbackManager<void(uint8_t)> light_state_replaced_callbacks_;
+            CallbackManager<void(uint8_t)> light_given_elsewhere_callbacks_;
             CommandQueue::Lights power_needed_{};
             bool settings_command_{false};  // the frame being queued changes a lamp's settings, not its light
             bool identify_sending_{false};  // the frames being queued are an identify job's own

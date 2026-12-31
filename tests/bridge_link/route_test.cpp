@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Chris Valentino
 // fastcon_route.h alone: which bridge a light's command goes to, what waits, what falls back.
 #include <algorithm>
+#include <map>
+#include <memory>
 #include <string>
 #include "fastcon_route.h"
 #include "check.h"
@@ -204,39 +206,141 @@ struct NarrowLink : LampLink {
   }
 };
 
-// Fast steps for more lamps than the link has places (an effect on a group light): every lamp gets its turn.
-static void test_more_lamps_than_places() {
-  for (uint32_t step : {16u, 50u, 100u, 250u}) {
-    NarrowLink link;
-    LampRouter r;
-    std::vector<std::unique_ptr<Light>> lights;
+// `n` lamps on a narrow link.
+struct Crowd {
+  NarrowLink link;
+  LampRouter r;
+  std::vector<std::unique_ptr<Light>> lights;
+  explicit Crowd(int n) {
     r.set_link(&link);
-    for (int i = 1; i <= 12; i++) {
+    for (int i = 1; i <= n; i++) {
       lights.push_back(std::make_unique<Light>());
       lights.back()->router = &r;
       r.add(i, SendFrom::OTHER, lights.back().get());
     }
-    for (uint32_t t = 0; t < 20000; t += 2) {
-      link.now = 1000 + t;
-      if (t % step == 0)
-        for (int i = 1; i <= 12; i++)
-          r.send(i, {0xff, (uint8_t) t, 1, 2, 0, 0}, false, link.now);
-      r.loop(link.now);
-      while (!link.open.empty() && link.now - link.open.front().at >= 300) {  // on air after 300 ms
-        const auto o = link.open.front();
-        link.open.erase(link.open.begin());
-        r.result(o.light, o.id, "sent", link.now);
-      }
-    }
-    int least = 1000, most = 0;
-    for (int i = 1; i <= 12; i++) {
-      least = std::min(least, link.taken[i]);
-      most = std::max(most, link.taken[i]);
-      CHECK(lights[i - 1]->here.empty());
-    }
-    CHECK(least >= 20 && most * 4 <= least * 5);
-    CHECK(link.asked_when_full < 1200);  // not every lamp again and again
   }
+  void send(int i, const Bytes &data) { r.send(i, data, false, link.now); }
+  void finish_oldest() {
+    const auto o = link.open.front();
+    link.open.erase(link.open.begin());
+    aired[o.light]++;
+    r.result(o.light, o.id, "sent", link.now);
+  }
+  std::map<int, int> aired;
+};
+
+// Fast steps for more lamps than the link has places (an effect on a group light): every lamp gets its turn, whatever
+// the order of the components in the main loop. The other bridge sends a command every 46 ms, the oldest one first; a
+// newer command for a lamp goes to the end of its queue.
+static void test_more_lamps_than_places() {
+  for (uint32_t start : {1000u, 0xffffffffu - 9000u})  // the clock also wraps
+    for (int n : {9, 12, 20})
+      for (uint32_t pass : {2u, 16u})
+        for (uint32_t step : {pass, 48u, 96u, 256u})
+          for (const std::string order : {"slr", "rsl", "rls"}) {  // s = send, l = the router's loop, r = results
+            Crowd c(n);
+            uint32_t air = 0;
+            for (uint32_t t = 0; t < 20000; t += pass) {
+              c.link.now = start + t;
+              for (char what : order) {
+                if (what == 's' && t % step == 0)
+                  for (int i = 1; i <= n; i++)
+                    c.send(i, {0xff, (uint8_t) t, 1, 2, 0, 0});
+                if (what == 'l')
+                  c.r.loop(c.link.now);
+                if (what == 'r' && t - air >= 46 && !c.link.open.empty())
+                  air = t, c.finish_oldest();
+              }
+            }
+            int least = 1000, most = 0, here = 0;
+            for (int i = 1; i <= n; i++) {
+              least = std::min(least, c.aired[i]);
+              most = std::max(most, c.aired[i]);
+              here += c.lights[i - 1]->here.size();
+            }
+            if (least * 3 < most * 2 || least < 12 || here != 0)
+              printf("  %d lamps, pass %u, step %u, %s: %d..%d, %d from here\n", n, pass, step, order.c_str(), least, most, here);
+            CHECK(least * 3 >= most * 2 && least >= 12);
+            CHECK(here == 0);
+            CHECK(c.link.asked_when_full < 1000);  // not every lamp again and again
+          }
+}
+
+// The link finishes nothing for a while: a lamp that has a place there still gets a newer command across soon, one
+// without a place is sent from here after 10 s, and a lamp with a place whose commands never go on air as well.
+static void test_places_that_stay_taken() {
+  Crowd c(12);
+  c.link.now = 1000;
+  for (int i = 1; i <= 12; i++)
+    c.send(i, RED);
+  CHECK(c.link.open.size() == 8);
+  c.link.now = 1500;
+  c.send(1, OFF);
+  int after = 0;
+  for (; c.link.now < 10900; c.link.now += 10) {
+    c.r.loop(c.link.now);
+    if (after == 0 && c.link.taken[1] == 2)
+      after = c.link.now - 1500;
+  }
+  CHECK(after > 0 && after <= 1500);
+  for (auto &l : c.lights)
+    CHECK(l->here.empty());
+  c.send(2, BLUE);
+  c.link.now = 11100;
+  c.r.loop(c.link.now);
+  for (int i = 9; i <= 12; i++)
+    CHECK(c.lights[i - 1]->here.size() == 1);
+}
+
+// Steps without end, and the lamp's place is never finished: it falls back after 10 s although it renews its place.
+static void test_renewing_does_not_put_off_the_fallback() {
+  Crowd c(9);
+  for (c.link.now = 1000; c.link.now < 11500; c.link.now += 16) {
+    for (int i = 1; i <= 9; i++)
+      c.send(i, {0xff, (uint8_t) c.link.now, 1, 2, 0, 0});
+    c.r.loop(c.link.now);
+  }
+  CHECK(c.lights[0]->here.size() == 1 && c.lights[8]->here.size() == 1);
+}
+
+// A free place is given out in the next loop, not at the next try.
+static void test_free_place_is_used_at_once() {
+  Crowd c(9);
+  c.link.now = 1000;
+  for (int i = 1; i <= 9; i++)
+    c.send(i, RED);
+  c.link.now = 1010;
+  c.finish_oldest();
+  c.r.loop(1011);
+  CHECK(c.link.taken[9] == 1);
+}
+
+// After the link was down there is nothing left of "no place".
+static void test_full_link_goes_down() {
+  Crowd c(9);
+  c.link.now = 1000;
+  for (int i = 1; i <= 9; i++)
+    c.send(i, RED);
+  c.r.link_down(1010);
+  CHECK(c.lights[8]->here.size() == 1);
+  c.link.open.clear();
+  c.link.now = 1020;
+  c.send(9, BLUE);
+  CHECK(c.link.taken[9] == 1);
+}
+
+// Owed since the link went down; the 10 s for a place count from when it is back.
+static void test_owed_waits_from_link_up() {
+  Rig t;
+  t.link.answer = LampLink::Taken::DOWN;
+  t.r.send(7, RED, true, 1000);
+  t.link.answer = LampLink::Taken::BUSY;
+  t.r.link_up(30000);
+  t.r.loop(30300);
+  CHECK(t.light.here.size() == 1 && t.r.busy(7));
+  t.link.answer = LampLink::Taken::YES;
+  t.r.loop(30600);
+  CHECK(t.link.got.size() == 1);
 }
 
 // Newer commands all the time don't put off sending from here when the link has no place for 10 s.
@@ -259,6 +363,11 @@ int main() {
   test_busy_link();
   test_group_power();
   test_more_lamps_than_places();
+  test_places_that_stay_taken();
+  test_renewing_does_not_put_off_the_fallback();
+  test_free_place_is_used_at_once();
+  test_full_link_goes_down();
+  test_owed_waits_from_link_up();
   test_busy_link_with_newer_commands();
   printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed != 0;

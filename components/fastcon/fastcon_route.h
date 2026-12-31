@@ -11,8 +11,10 @@
 // copy lands last, the lamp shows the newest state.
 //
 // The link holds a few open commands only. When it is full, the lamps get the next free place in the order in which they
-// began to wait, and a lamp that has a place does not renew its command first: with fast steps for many lamps (an effect
-// on a group light) each of them gets its turn.
+// began to wait. Until then a lamp that has a place keeps the command it holds there and renews it only now and then: a
+// newer one would send it to the end of the other bridge's queue. So with fast steps for many lamps (an effect on a
+// group light) each of them gets its turn.
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -47,6 +49,7 @@ class LampRouter {
  public:
   static constexpr uint32_t GAP_MS = 200;         // between two commands for one lamp over the link: the newest one goes
   static constexpr uint32_t PLACE_MS = 10000;     // no place on the link for this long: sent from here
+  static constexpr uint32_t RENEW_MS = 1500;      // a lamp with a place, while others wait for one; doubles each time
   static constexpr uint32_t OWED_MS = 60000;      // link back within this: a command it missed goes over it as well
 
   void set_link(LampLink *link) { this->link_ = link; }
@@ -86,6 +89,11 @@ class LampRouter {
     return l != nullptr && l->used && l->id == id;
   }
   // A copy of the command the link holds is being queued here: not a newer one, so the link must not drop it.
+  // The command being queued here is one that the link could not take or deliver, not a newer one.
+  bool falling_back(uint8_t light) const {
+    const Lamp *l = this->find_(light);
+    return l != nullptr && l->falling;
+  }
   bool same_command(uint8_t light) const {
     const Lamp *l = this->find_(light);
     return l != nullptr && l->copying;
@@ -101,10 +109,15 @@ class LampRouter {
     l->data = std::move(data);
     l->owed = false;
     l->since = now;
-    if (!l->waiting)
+    if (!l->waiting) {
       l->waits_from = now;
+      if (!l->open)
+        l->unsent_from = now;
+    }
+    const bool others = this->others_wait_(l);
     l->waiting = true;
-    if (!this->full_ && due_(*l, now))
+    // With others waiting for a place, loop() gives the turns.
+    if (!others && (l->open || !this->full_) && due_(*l, now))
       this->offer_(*l, now);
   }
   // For a group light: whether the power command is needed is what the lamp's own entity knows.
@@ -131,6 +144,8 @@ class LampRouter {
     this->full_ = false;  // its place is free: loop() gives it to the lamp that has waited longest
     if (strcmp(result, "sent") == 0) {
       l->open = l->unsure = false;
+      l->unsent_from = now;
+      l->renewals = 0;
       l->client->sent_elsewhere();
       return;
     }
@@ -151,7 +166,7 @@ class LampRouter {
       if (l->owed && l->other && now - l->since < OWED_MS) {
         l->owed = false;
         l->power = l->data[0] != 0;
-        l->waits_from = now;
+        l->waits_from = l->unsent_from = now;
         l->waiting = true;
         if (!this->full_)
           this->offer_(*l, now);
@@ -170,18 +185,27 @@ class LampRouter {
   void loop(uint32_t now) {
     if (this->full_ && now - this->full_at_ >= GAP_MS)
       this->full_ = false;  // another command may have had the place: ask again
+    for (auto &l : this->lamps_)
+      if (l->waiting && l->open && due_(*l, now)) {
+        const bool others = this->others_wait_(l.get());
+        if (others && now - l->sent_at < std::min(RENEW_MS << std::min<uint8_t>(l->renewals, 8), PLACE_MS))
+          continue;
+        if (others && l->renewals < 8)
+          l->renewals++;
+        this->offer_(*l, now);
+      }
     // No more rounds than lamps: a handler of a command may give a newer one.
     for (size_t i = 0; i < this->lamps_.size() && !this->full_; i++) {
       Lamp *first = nullptr;
       for (auto &l : this->lamps_)
-        if (l->waiting && due_(*l, now) && (first == nullptr || before_(*l, *first, now)))
+        if (l->waiting && !l->open && due_(*l, now) && (first == nullptr || before_(*l, *first, now)))
           first = l.get();
       if (first == nullptr)
         break;
       this->offer_(*first, now);
     }
     for (auto &l : this->lamps_)
-      if (l->waiting && now - l->waits_from >= PLACE_MS)
+      if (l->waiting && now - l->unsent_from >= PLACE_MS && (!l->open || this->others_wait_(l.get())))
         this->here_(*l, "the bridge link is busy", false, now);
     for (auto &l : this->lamps_)
       if (l->owed && now - l->since >= OWED_MS)
@@ -199,7 +223,9 @@ class LampRouter {
     bool power{false};
     uint32_t since{0};
     bool waiting{false};  // not handed to the link yet
-    uint32_t waits_from{0};  // since then, whatever newer commands came
+    uint32_t waits_from{0};   // since then, whatever newer commands came
+    uint32_t unsent_from{0};  // since then nothing for it was put on air by the other bridge
+    uint8_t renewals{0};      // of its place while others waited, since then
     bool owed{false};     // sent from here only, as the link was down
     // The last one handed to the link.
     bool used{false}, open{false}, accepted{false}, copied{false};  // copied: it went out from here as well
@@ -220,6 +246,13 @@ class LampRouter {
     if (a.waits_from != b.waits_from)
       return now - a.waits_from > now - b.waits_from;
     return a.turn < b.turn;
+  }
+  // Another lamp needs a place on the link.
+  bool others_wait_(const Lamp *l) const {
+    for (const auto &o : this->lamps_)
+      if (o.get() != l && o->waiting && !o->open)
+        return true;
+    return false;
   }
   static bool due_(const Lamp &l, uint32_t now) { return !l.sent_any || now - l.sent_at >= GAP_MS; }
   void offer_(Lamp &l, uint32_t now) {
@@ -244,6 +277,7 @@ class LampRouter {
   // copy: the link still holds this command.
   void here_(Lamp &l, const char *why, bool copy, uint32_t now) {
     l.waiting = false;
+    l.unsent_from = now;
     l.copied = copy;
     // A lamp set to `other` may be out of reach of this bridge: once the link is back it gets the command that way too.
     l.owed = !copy && l.mode == SendFrom::OTHER;

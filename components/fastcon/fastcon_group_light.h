@@ -54,7 +54,6 @@ class FastconGroupLight : public FastconLight {
   bool repeat_{false};         // the command that ended an effect goes out a second time, at repeat_at_
   uint32_t repeat_at_{0};
   light::LightColorValues repeat_values_{};
-  bool sending_{false};       // the commands being queued are this entity's own
   bool applying_{false};      // publishing what the lamps show: no change to send
   std::string problem_;       // why the last command went out one lamp at a time, as logged
 };

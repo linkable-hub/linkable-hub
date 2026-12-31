@@ -32,9 +32,10 @@ void FastconGroupLight::set_controller(FastconController *c) {
   this->controller_ = c;
   if (c != nullptr) {
     c->add_light([this](LightEntityReport &r) { return this->describe(r); });
-    // Both: the first is called for every command, the second also for a lamp a show or the bridge link commanded.
+    // Every command from here, lamps that a show gave back, and commands for the other bridge.
     c->add_on_light_state_replaced_callback([this](uint8_t id) { this->lamp_commanded_(id); });
     c->add_on_light_commanded_callback([this](uint8_t id) { this->lamp_commanded_(id); });
+    c->add_on_light_given_elsewhere_callback([this](uint8_t id) { this->lamp_commanded_(id); });
   }
   this->watch_();
 }
@@ -46,8 +47,11 @@ void FastconGroupLight::set_light_ids(const std::vector<uint8_t> &ids) {
 
 // Commands that are no light entity's (lamp_set, a show, ...) are not on the light board. id 0: any lamp.
 void FastconGroupLight::lamp_commanded_(uint8_t id) {
-  if (!this->repeat_ || this->sending_ || this->controller_->command_is_resend())
+  if (!this->repeat_ || this->controller_->command_is_resend())
     return;
+  const LampRouter *router = this->controller_->lamp_router();
+  if (router != nullptr && router->falling_back(id))
+    return;  // this entity's own command, or one that was noticed when it was given
   if (id == 0 || std::find(this->light_ids_.begin(), this->light_ids_.end(), id) != this->light_ids_.end())
     this->repeat_ = false;
 }
@@ -134,7 +138,6 @@ void FastconGroupLight::send_(const light::LightColorValues &values) {
   }
   if (ids.empty())
     return;
-  this->sending_ = true;
   // Lamps whose own light sends from the other bridge (send_from) get their own command, over the link.
   std::vector<uint8_t> here = ids;
   if (LampRouter *router = this->controller_->lamp_router()) {
@@ -152,7 +155,6 @@ void FastconGroupLight::send_(const light::LightColorValues &values) {
   const uint8_t stored = here.size() == this->light_ids_.size() ? this->stored_group_ : 0;
   if (!here.empty())
     this->controller_->group_light_set(here, this->kind_, this->type_code_, values, this->supports_cwww_, stored);
-  this->sending_ = false;
   const uint32_t effect = this->state_ == nullptr ? 0 : this->state_->get_current_effect_index();
   const bool next_step = effect != 0 && effect == this->shown_effect_;
   // A lamp that misses the command ending an effect would stay at one of its steps: that command is sent twice.

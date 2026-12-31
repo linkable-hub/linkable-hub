@@ -1684,7 +1684,7 @@ static void test_a_relayed_command_ends_the_primary_own() {
   Bridges b;
   b.run(3000);
   std::vector<int> told;  // a group light must not send an older command again after it
-  b.primary_fc.add_on_light_commanded_callback([&told](uint8_t id) { told.push_back(id); });
+  b.primary_fc.add_on_light_given_elsewhere_callback([&told](uint8_t id) { told.push_back(id); });
   b.stack.cur = 0;
   b.primary_fc.lamp_set({21, 23}, true, 200, -1, -1, -1, -1, -1);
   CHECK(b.primary_fc.queue_.slots_.size() == 2);
@@ -1693,7 +1693,7 @@ static void test_a_relayed_command_ends_the_primary_own() {
   for (auto &s : b.primary_fc.queue_.slots_)
     left += s.submissions.size();
   CHECK(left == 1);
-  CHECK(told.size() == 3 && told.back() == 21);
+  CHECK(told == std::vector<int>({21}));
 }
 
 // The primary's own delivery manager sends a command again every few seconds. The lamp is asked about all the same.

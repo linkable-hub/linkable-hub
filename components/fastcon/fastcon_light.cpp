@@ -485,6 +485,7 @@ void FastconLight::write_state(light::LightState *state) {
   if (elsewhere) {
     this->route_data_ = light_bytes;
     this->note_command_();
+    this->controller_->light_given_elsewhere(this->light_id_);
     router->send(this->light_id_, light_bytes, with_power, millis());
     return;
   }
