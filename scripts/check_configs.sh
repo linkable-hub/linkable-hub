@@ -56,6 +56,7 @@ light:
   light_id: 1
   name: "Garden light"
   light_type: rgbw
+  lamp_effects: true
 - platform: fastcon
   light_ids: [1, 2, 3]
   name: "Garden lights"
@@ -120,6 +121,22 @@ group "a lamp in two stored groups" "A lamp stores only one group" "[1, 3]" "  s
   light_ids: [3, 4]
   stored_group: 3
   name: \"More garden lights\""
+refused "an unknown lamp effect" "Unknown value 'disco'" <<'Y'
+- platform: fastcon
+  light_id: 1
+  name: "Garden light"
+  effects:
+  - fastcon:
+      preset: disco
+Y
+refused "lamp effects on a white lamp" "Lamp effects need a color lamp, not light_type cct" <<'Y'
+- platform: fastcon
+  light_id: 1
+  light_type: cct
+  lamp_effects: true
+  name: "Garden light"
+Y
+group "lamp effects on a group light" "effects are not supported on a light with light_ids" "[1, 3]" "  lamp_effects: true"
 refused "state_from_replies on an rgb light" "only supported for light_type rgbw and rgbcw" <<'Y'
 - platform: fastcon
   light_id: 1

@@ -165,6 +165,9 @@ namespace esphome
             // submissions from other owners sharing the target are kept and sent once, in order.
             // `required` marks packets that must reach the lamps even if a newer submission arrives
             // before they were sent once (power-on transitions, group selectors).
+            // Starts an effect the lamp runs itself (a cmd::preset_steps() name) in the light's own place in the queue, so
+            // it replaces a color still waiting there, and a later color replaces it.
+            bool light_effect(uint8_t light_id, const char *preset, uint8_t speed);
             void queueCommand(uint32_t target, const std::vector<uint8_t> &data, bool required = false,
                               uint32_t owner = 0);
 

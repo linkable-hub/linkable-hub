@@ -1280,6 +1280,54 @@ queries of actions too. Its lamps are `unknown` meanwhile, and afterwards what t
 - With `delivery:` alone, an answer in the first 3 seconds confirms the delivery but not the report. Turn on `readback:`
   too.
 
+## Lamp effects in the light
+
+**Flashing light can cause seizures in people with photosensitive epilepsy.** The effects run in the lamp, so the bridge
+can't limit how fast they change, and a higher `speed` may make a jump flash too. If anyone who can see the lamps is sensitive
+to it, don't use the flashes and jumps.
+
+Lamps have effects that they run by themselves; the bridge only sends the start command. With `lamp_effects: true` they are in
+the light's effect list in Home Assistant:
+
+```yaml
+light:
+- platform: fastcon
+  light_id: 1
+  name: "Garden light"
+  lamp_effects: true        # 17 effects: all but the four flashes
+```
+
+To choose only some, or to set a name or speed, list them instead. Both together also work: `lamp_effects` then adds the
+presets that aren't listed. The flashes (`r_jump`, `g_jump`, `b_jump`, `rgb_white_jump`) are only there if you list them.
+
+```yaml
+  effects:
+  - fastcon:
+      name: "Party"
+      preset: full_color    # the names the fastcon_effect action uses
+      speed: 90             # 1..101, default 60
+```
+
+- **What ends an effect:** another brightness, color or white, the effect "None", or turning the light off. Choosing
+  exactly the color the light already had changes nothing.
+- **After a restart of the bridge** with a `restore_mode` that keeps the state, the light still shows the effect and sends
+  nothing. The next color or brightness ends it as usual.
+- **Always at full brightness** on the lamps this was tried on (types 43050 and 43169): the effect command has no brightness.
+- **`state_from_replies`:** while an effect runs, the lamp reports the color it shows at that moment. The light ignores those
+  replies; only a lamp that reports off turns the light off.
+- **A light show or an action** (such as `fastcon_lamp_set`) that gives the lamp a color ends the effect in the lamp, but Home
+  Assistant keeps showing it in the list. Choose the effect again, or "None". A group light's command ends it in both.
+- Only for the light types `rgbw`, `rgbcw` and `rgb`, and not for group lights.
+- `lamp_effects: true` takes about 0.5 KB of memory per light (measured with 21 lights and all 21 effects: 10 KB in all).
+
+On two RGBW lamps (type 43169) every effect except the four flashes was started from the effect list, and the lamps' own
+answers showed its colors. A color, a new brightness, "None" and off each ended an effect.
+
+Checked on one RGBCW lamp (type 43050) with `state_from_replies` on: Rainbow, a fade and a jump started from the effect list, and
+a color, a new brightness, "None" and off each ended them. With the `fastcon_effect` action: the effect also turned on a lamp that was off. The power-on
+command didn't end it, a white command did. Turned off and on again with only the power commands, the lamp went on with the
+effect. That's why the light always sends its color after switching on.
+
 ## Lamp clocks (opt-in)
 
 Lamps run the timers set in the BRMesh app on their own clock. Checked on one lamp (type 43169, firmware build 56): the

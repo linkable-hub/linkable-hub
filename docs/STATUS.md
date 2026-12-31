@@ -17,7 +17,8 @@
 | Confirm a command and resend it (`delivery:`, opt-in) | 0.1.0 | 0.1.0 | works | more tries for lamps that don't answer (0.1.x); use it for lights with one lamp too | 0.2.0 |
 | One command for several lamps (action) | 0.1.0 | 0.1.0 | works, but lamps sometimes miss a command | | |
 | Set the lamps' clocks (opt-in) | 0.1.0 | 0.1.0 | checked on one RGBCW lamp after a power cut | | |
-| Effects the lamp runs by itself (actions) | 0.1.0 | 0.1.0 | rainbow, a two-color fade and flashing tried; the other presets not yet | effects in the light entity | 0.3.0 |
+| Effects the lamp runs by itself (actions) | 0.1.0 | 0.1.0 | rainbow, a two-color fade and flashing tried; the other presets not yet | | |
+| Those effects in the light's effect list (`lamp_effects: true`) | - | - | 17 of 21 started on two RGBW lamps, three on an RGBCW lamp; the four flashes not yet | try them on more lamps | |
 | Light shows: scenes with animations, played by the bridge (opt-in) | 0.1.0 | 0.1.0 | experimental; one show tried on one lamp ([more](SHOWS.md)) | try them on more lamps | |
 | Timers stored in the lamps (actions) | 0.1.0 | 0.1.0 | works on one RGBCW lamp (3 slots); not for lamps with the older timer list | tries on more lamps | |
 | Home Assistant add-on: lamps, groups, effects, shows and bridges on one page | 0.1.0 | 0.1.0 | experimental ([more](../addon/DOCS.md)) | more people trying it | |
