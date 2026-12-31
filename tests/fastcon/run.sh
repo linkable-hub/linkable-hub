@@ -52,6 +52,9 @@ build_run group_light "" "$SRC/fastcon_light.cpp" "$SRC/fastcon_group_light.cpp"
 # Lamp reports and this bridge's own readback.
 echo "-- lamp_report"
 build_run lamp_report "" "$SRC/fastcon_light.cpp" "$SRC/fastcon_group_light.cpp"
+# Lamp effects in the light's effect list: started once, ended by a color, never mixed with the light's own commands.
+echo "-- effect"
+build_run effect "" "$SRC/fastcon_light.cpp"
 # The command queue alone (no controller).
 echo "-- queue"
 (ulimit -v 16000000; g++ $FLAGS "$here/queue_test.cpp" "$SRC/fastcon_queue.cpp" -o "$OUT/queue" && timeout -k 5 60 "$OUT/queue")

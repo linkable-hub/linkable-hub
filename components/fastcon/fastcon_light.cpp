@@ -146,6 +146,33 @@ void FastconLight::note_command_() {
   this->last_command_at_ = millis();
 }
 
+void FastconLight::start_lamp_effect(const char *preset, uint8_t speed) {
+  this->lamp_effect_ = preset;
+  this->lamp_effect_speed_ = speed;
+  this->lamp_effect_sent_ = false;
+  if (this->controller_ != nullptr)
+    this->controller_->light_board().changed(this->light_id_);  // newer than a group light's command still waiting
+}
+
+void FastconLight::write_lamp_effect_(light::LightState *state) {
+  const light::LightColorValues target = state->remote_values;
+  if (this->lamp_effect_sent_) {
+    // A new brightness, color or white while the effect runs: the lamp can't do both, so the effect ends here as it does
+    // in the lamp. The next write sends the light's values.
+    if (!same_light(target, this->lamp_effect_values_))
+      publish_light(state, target);
+    return;
+  }
+  this->lamp_effect_sent_ = true;
+  this->lamp_effect_values_ = target;
+  if (!this->controller_->light_effect(this->light_id_, this->lamp_effect_, this->lamp_effect_speed_))
+    return;
+  // The effect also turns the lamp on.
+  this->set_was_on_(true);
+  this->controller_->take_power_needed(this->light_id_);
+  this->note_command_();
+}
+
 void FastconLight::on_reply(uint16_t addr, uint8_t kind, const std::vector<uint8_t> &data, bool strong) {
   // Only the RGBW and RGBCW layouts are verified (light.py refuses other types).
   if (!this->state_from_replies_ || this->state_ == nullptr || this->kind_ != 0)
@@ -163,6 +190,10 @@ void FastconLight::on_reply(uint16_t addr, uint8_t kind, const std::vector<uint8
              (unsigned) this->state_reply_hold_ms_);
     return;
   }
+
+  // A lamp that runs an effect reports the color it shows at that moment.
+  if (this->lamp_effect_ != nullptr && rep.on)
+    return;
 
   // The user changed the entity in this same loop pass and ESPHome has not called write_state yet: that command wins.
   // Before a transition's first step only the entity's target differs; is_transformer_active() follows a loop later.
@@ -345,6 +376,11 @@ void FastconLight::write_state(light::LightState *state) {
       this->set_was_on_(state->current_values.is_on());
       return;
     }
+  }
+
+  if (this->lamp_effect_ != nullptr && state->current_values.is_on()) {
+    this->write_lamp_effect_(state);
+    return;
   }
 
   auto &values = state->current_values;

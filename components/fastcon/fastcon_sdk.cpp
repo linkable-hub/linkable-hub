@@ -201,6 +201,23 @@ void FastconController::effect(const std::vector<int32_t> &light_ids, const std:
     this->send_sdk_(cmd::scene_effect(id, static_cast<uint8_t>(speed), steps, jump));
 }
 
+bool FastconController::light_effect(uint8_t light_id, const char *preset, uint8_t speed) {
+  std::vector<uint8_t> steps;
+  bool jump = false;
+  if (!cmd::preset_steps(preset, steps, jump))
+    return false;
+  const cmd::Inner inner = cmd::scene_effect(light_id, speed, steps, jump);
+  if (!inner.ok) {
+    ESP_LOGW(TAG, "%s refused: %s", inner.name, inner.error.c_str());
+    return false;
+  }
+  std::vector<uint8_t> padded = inner.bytes;
+  padded.resize(cmd::OLD_MAX, 0);
+  ESP_LOGD(TAG, "Light %u effect %s speed %u", (unsigned) light_id, preset, (unsigned) speed);
+  this->queueCommand(light_id, this->short_frame_(5, light_id, padded, true));
+  return true;
+}
+
 void FastconController::effect_group(int32_t group, const std::string &preset, const std::string &steps_hex,
                                      int32_t speed, bool jump) {
   std::vector<uint8_t> steps;

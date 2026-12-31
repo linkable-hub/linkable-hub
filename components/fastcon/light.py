@@ -12,7 +12,8 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 import esphome.final_validate as fv
 from esphome.components import light
-from esphome.const import CONF_COLOR_INTERLOCK, CONF_EFFECTS, CONF_LIGHT, CONF_LIGHT_ID, CONF_OUTPUT_ID, CONF_PLATFORM
+from esphome.components.light.effects import register_monochromatic_effect
+from esphome.const import CONF_COLOR_INTERLOCK, CONF_EFFECTS, CONF_LIGHT, CONF_LIGHT_ID, CONF_NAME, CONF_OUTPUT_ID, CONF_PLATFORM, CONF_SPEED
 from .fastcon_controller import CONF_TYPE_CODE, FastconController
 
 # New config key to toggle RGBCW capability per-entity
@@ -69,6 +70,78 @@ CONF_CONTROLLER_ID = "controller_id"
 fastcon_ns = cg.esphome_ns.namespace("fastcon")
 FastconLight = fastcon_ns.class_("FastconLight", light.LightOutput, cg.Component)
 FastconGroupLight = fastcon_ns.class_("FastconGroupLight", FastconLight)
+FastconLampEffect = fastcon_ns.class_("FastconLampEffect", light.types.LightEffect)
+
+# Effects the lamp runs itself: an entry `fastcon:` in `effects:`, or all of them with `lamp_effects: true`.
+CONF_LAMP_EFFECTS = "lamp_effects"
+CONF_PRESET = "preset"
+EFFECT_KEY = "fastcon"
+EFFECT_LIGHT_TYPES = ("rgbw", "rgbcw", "rgb")
+# Names of cmd::preset_steps() (fastcon_commands.cpp) and how the light's effect list shows them.
+LAMP_EFFECTS = {
+    "full_color": "Rainbow",
+    "jump_full_color": "Rainbow jump",
+    "pr_color": "Purple and red fade",
+    "gb_color": "Green and blue fade",
+    "yr_color": "Yellow and red fade",
+    "rg_color": "Red and green fade",
+    "bw_color": "Blue and white fade",
+    "gw_color": "Green and white fade",
+    "rw_color": "Red and white fade",
+    "rgb_jump": "Red, green and blue jump",
+    "yg_jump": "Yellow and green jump",
+    "pg_jump": "Purple and green jump",
+    "pb_jump": "Purple and blue jump",
+    "yp_jump": "Yellow and purple jump",
+    "rg_jump": "Red and green jump",
+    "rb_jump": "Red and blue jump",
+    "gb_jump": "Green and blue jump",
+    "r_jump": "Red flash",
+    "g_jump": "Green flash",
+    "b_jump": "Blue flash",
+    "rgb_white_jump": "White flash",
+}
+
+
+DEFAULT_EFFECT_NAME = "Lamp effect"
+
+
+def _preset_name(config):
+    if config[CONF_NAME] == DEFAULT_EFFECT_NAME:
+        return {**config, CONF_NAME: LAMP_EFFECTS[config[CONF_PRESET]]}
+    return config
+
+
+@register_monochromatic_effect(
+    EFFECT_KEY,
+    FastconLampEffect,
+    DEFAULT_EFFECT_NAME,
+    {
+        cv.Required(CONF_PRESET): cv.one_of(*LAMP_EFFECTS, lower=True),
+        cv.Optional(CONF_SPEED, default=60): cv.int_range(min=1, max=101),
+    },
+    _preset_name,
+)
+async def lamp_effect_to_code(config, effect_id):
+    return cg.new_Pvariable(effect_id, config[CONF_NAME], config[CONF_PRESET], config[CONF_SPEED])
+
+
+def _add_lamp_effects(config):
+    """lamp_effects: true lists every lamp effect that `effects:` doesn't have yet."""
+    if not isinstance(config, dict) or not cv.boolean(config.get(CONF_LAMP_EFFECTS, False)):
+        return config
+    effects = list(config.get(CONF_EFFECTS) or [])
+    own = [e[EFFECT_KEY] or {} for e in effects if isinstance(e, dict) and EFFECT_KEY in e]
+    listed = {e.get(CONF_PRESET) for e in own}
+    effects += [{EFFECT_KEY: {CONF_PRESET: p, CONF_NAME: n}} for p, n in LAMP_EFFECTS.items() if p not in listed]
+    return {**config, CONF_EFFECTS: effects}
+
+
+def _check_lamp_effects(config):
+    if config[CONF_LIGHT_TYPE] not in EFFECT_LIGHT_TYPES and any(EFFECT_KEY in e for e in config.get(CONF_EFFECTS, [])):
+        raise cv.Invalid(f"Lamp effects need a color lamp, not light_type {config[CONF_LIGHT_TYPE]}")
+    return config
+
 
 
 def _group_ids(value):
@@ -104,6 +177,7 @@ LAMP_LIGHT_SCHEMA = cv.All(
                 f"{CONF_TYPE_CODE} is for a light with {CONF_LIGHT_IDS}; a single lamp does not need it"
             ),
             cv.Optional(CONF_STORED_GROUP): cv.invalid(f"{CONF_STORED_GROUP} is for a light with {CONF_LIGHT_IDS}"),
+            cv.Optional(CONF_LAMP_EFFECTS, default=False): cv.boolean,
             cv.Optional(CONF_STATE_FROM_REPLIES, default=False): cv.boolean,
             cv.Optional(CONF_STATE_REPLY_HOLD, default="3s"): cv.All(
                 cv.positive_time_period_milliseconds,
@@ -112,6 +186,7 @@ LAMP_LIGHT_SCHEMA = cv.All(
         }
     ),
     _check_state_from_replies,
+    _check_lamp_effects,
 )
 
 _ONLY_ONE_LAMP = cv.invalid(
@@ -125,6 +200,7 @@ GROUP_LIGHT_SCHEMA = BASE_SCHEMA.extend(
         cv.Optional(CONF_STORED_GROUP): cv.int_range(min=1, max=252),
         cv.Optional(CONF_STATE_FROM_REPLIES): _ONLY_ONE_LAMP,
         cv.Optional(CONF_STATE_REPLY_HOLD): _ONLY_ONE_LAMP,
+        cv.Optional(CONF_LAMP_EFFECTS): cv.invalid(f"effects are not supported on a light with {CONF_LIGHT_IDS}"),
         cv.Optional(CONF_EFFECTS): cv.invalid(f"effects are not supported on a light with {CONF_LIGHT_IDS}"),
     }
 )
@@ -135,7 +211,7 @@ def CONFIG_SCHEMA(config):
         if CONF_LIGHT_ID in config:
             raise cv.Invalid(f"Use either {CONF_LIGHT_ID} (one lamp) or {CONF_LIGHT_IDS} (a group), not both")
         return GROUP_LIGHT_SCHEMA(config)
-    return LAMP_LIGHT_SCHEMA(config)
+    return LAMP_LIGHT_SCHEMA(_add_lamp_effects(config))
 
 
 def _supports_cwww(config):

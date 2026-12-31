@@ -59,6 +59,11 @@ class FastconLight : public Component, public light::LightOutput {
   // For the lamp reports: this entity and its lamps. False if Home Assistant has no such entity (internal).
   bool describe(LightEntityReport &out) const;
 
+  // An effect the lamp runs itself was chosen for this light, or ended (fastcon_lamp_effect.h). `preset`: a name of
+  // cmd::preset_steps(). The command goes out with the write_state that follows.
+  void start_lamp_effect(const char *preset, uint8_t speed);
+  void stop_lamp_effect() { this->lamp_effect_ = nullptr; }
+
   // A decoded lamp reply (the controller's reply check callback; public for tests).
   void on_reply(uint16_t addr, uint8_t kind, const std::vector<uint8_t> &data, bool strong);
 
@@ -68,6 +73,12 @@ class FastconLight : public Component, public light::LightOutput {
   std::vector<uint8_t> light_bytes_(const light::LightColorValues &values) const;
   FastconController *controller_{nullptr};
   uint8_t light_id_{0};
+  // The running lamp effect (nullptr: none), whether its command was sent, and the light's values at that moment.
+  void write_lamp_effect_(light::LightState *state);
+  const char *lamp_effect_{nullptr};
+  uint8_t lamp_effect_speed_{0};
+  bool lamp_effect_sent_{false};
+  light::LightColorValues lamp_effect_values_{};
   bool supports_cwww_{false};
   bool color_interlock_{false};
   bool first_write_{true};
