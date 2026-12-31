@@ -182,6 +182,72 @@ static void test_group_power() {
   CHECK(t.link.got.size() == 2 && t.link.got[0].second && !t.link.got[1].second);
 }
 
+// A link with 8 places, as the real one: a newer command for a lamp takes its own place, any other needs a free one.
+struct NarrowLink : LampLink {
+  struct Open { uint8_t light; uint32_t id, at; };
+  std::vector<Open> open;
+  std::vector<int> taken = std::vector<int>(256);
+  uint32_t next{0}, now{0};
+  int asked_when_full{0};
+  Taken send_lamp(uint8_t light, const Bytes &, bool, uint32_t &id) override {
+    auto own = std::find_if(open.begin(), open.end(), [&](const Open &o) { return o.light == light; });
+    if (own != open.end())
+      open.erase(own);
+    else if (open.size() >= 8) {
+      asked_when_full++;
+      return Taken::BUSY;
+    }
+    id = ++next;
+    open.push_back({light, id, now});
+    taken[light]++;
+    return Taken::YES;
+  }
+};
+
+// Fast steps for more lamps than the link has places (an effect on a group light): every lamp gets its turn.
+static void test_more_lamps_than_places() {
+  for (uint32_t step : {16u, 50u, 100u, 250u}) {
+    NarrowLink link;
+    LampRouter r;
+    std::vector<std::unique_ptr<Light>> lights;
+    r.set_link(&link);
+    for (int i = 1; i <= 12; i++) {
+      lights.push_back(std::make_unique<Light>());
+      lights.back()->router = &r;
+      r.add(i, SendFrom::OTHER, lights.back().get());
+    }
+    for (uint32_t t = 0; t < 20000; t += 2) {
+      link.now = 1000 + t;
+      if (t % step == 0)
+        for (int i = 1; i <= 12; i++)
+          r.send(i, {0xff, (uint8_t) t, 1, 2, 0, 0}, false, link.now);
+      r.loop(link.now);
+      while (!link.open.empty() && link.now - link.open.front().at >= 300) {  // on air after 300 ms
+        const auto o = link.open.front();
+        link.open.erase(link.open.begin());
+        r.result(o.light, o.id, "sent", link.now);
+      }
+    }
+    int least = 1000, most = 0;
+    for (int i = 1; i <= 12; i++) {
+      least = std::min(least, link.taken[i]);
+      most = std::max(most, link.taken[i]);
+      CHECK(lights[i - 1]->here.empty());
+    }
+    CHECK(least >= 20 && most * 4 <= least * 5);
+    CHECK(link.asked_when_full < 1200);  // not every lamp again and again
+  }
+}
+
+// Newer commands all the time don't put off sending from here when the link has no place for 10 s.
+static void test_busy_link_with_newer_commands() {
+  Rig t;
+  t.link.answer = LampLink::Taken::BUSY;
+  for (uint32_t now = 1000; now < 11300; now += 100)
+    t.r.send(7, now % 200 ? RED : BLUE, false, now), t.r.loop(now);
+  CHECK(t.light.here.size() == 1);
+}
+
 int main() {
   test_modes();
   test_normal();
@@ -192,6 +258,8 @@ int main() {
   test_refused_and_no_answer();
   test_busy_link();
   test_group_power();
+  test_more_lamps_than_places();
+  test_busy_link_with_newer_commands();
   printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed != 0;
 }

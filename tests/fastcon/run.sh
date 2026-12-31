@@ -50,6 +50,8 @@ build_run state "" "$SRC/fastcon_light.cpp"
 # Group lights: one command for several lamps, and the entities that agree with it.
 echo "-- group_light"
 build_run group_light "" "$SRC/fastcon_light.cpp" "$SRC/fastcon_group_light.cpp"
+echo "-- group_light, with light shows"
+build_run group_light "-DUSE_LIGHT_SHOWS" "$SRC/fastcon_light.cpp" "$SRC/fastcon_group_light.cpp" "$SRC/fastcon_show.cpp"
 # Lamp reports and this bridge's own readback.
 echo "-- lamp_report"
 build_run lamp_report "" "$SRC/fastcon_light.cpp" "$SRC/fastcon_group_light.cpp"

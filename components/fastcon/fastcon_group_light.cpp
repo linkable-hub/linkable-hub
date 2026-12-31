@@ -30,14 +30,26 @@ static const char *const TAG = "fastcon.group";
 
 void FastconGroupLight::set_controller(FastconController *c) {
   this->controller_ = c;
-  if (c != nullptr)
+  if (c != nullptr) {
     c->add_light([this](LightEntityReport &r) { return this->describe(r); });
+    // Both: the first is called for every command, the second also for a lamp a show or the bridge link commanded.
+    c->add_on_light_state_replaced_callback([this](uint8_t id) { this->lamp_commanded_(id); });
+    c->add_on_light_commanded_callback([this](uint8_t id) { this->lamp_commanded_(id); });
+  }
   this->watch_();
 }
 
 void FastconGroupLight::set_light_ids(const std::vector<uint8_t> &ids) {
   this->light_ids_ = ids;
   this->watch_();
+}
+
+// Commands that are no light entity's (lamp_set, a show, ...) are not on the light board. id 0: any lamp.
+void FastconGroupLight::lamp_commanded_(uint8_t id) {
+  if (!this->repeat_ || this->sending_ || this->controller_->command_is_resend())
+    return;
+  if (id == 0 || std::find(this->light_ids_.begin(), this->light_ids_.end(), id) != this->light_ids_.end())
+    this->repeat_ = false;
 }
 
 void FastconGroupLight::watch_() {
@@ -122,6 +134,7 @@ void FastconGroupLight::send_(const light::LightColorValues &values) {
   }
   if (ids.empty())
     return;
+  this->sending_ = true;
   // Lamps whose own light sends from the other bridge (send_from) get their own command, over the link.
   std::vector<uint8_t> here = ids;
   if (LampRouter *router = this->controller_->lamp_router()) {
@@ -139,11 +152,13 @@ void FastconGroupLight::send_(const light::LightColorValues &values) {
   const uint8_t stored = here.size() == this->light_ids_.size() ? this->stored_group_ : 0;
   if (!here.empty())
     this->controller_->group_light_set(here, this->kind_, this->type_code_, values, this->supports_cwww_, stored);
+  this->sending_ = false;
   const uint32_t effect = this->state_ == nullptr ? 0 : this->state_->get_current_effect_index();
   const bool next_step = effect != 0 && effect == this->shown_effect_;
   // A lamp that misses the command ending an effect would stay at one of its steps: that command is sent twice.
   this->repeat_ = effect == 0 && this->shown_effect_ != 0;
   this->repeat_at_ = millis() + 600;
+  this->repeat_values_ = values;  // sent_ follows what the lamps report until then
   this->shown_effect_ = effect;
   for (uint8_t id : ids) {
     if (board.newer_than(id, order)) {
@@ -185,9 +200,11 @@ void FastconGroupLight::loop() {
     this->repeat_ = false;
     bool newer = false;  // a lamp was changed since: leave it all as it is
     for (uint8_t id : this->light_ids_)
-      newer |= this->controller_->light_board().newer_than(id, this->sent_order_);
-    if (!newer)
+      newer |= this->controller_->light_board().newer_than(id, this->sent_order_) || this->controller_->in_show(id);
+    if (!newer) {
+      this->sent_ = this->repeat_values_;
       this->send_(this->sent_);
+    }
   }
   const uint32_t version = this->controller_->light_board().version();
   if (version == this->seen_version_ && !this->reread_)

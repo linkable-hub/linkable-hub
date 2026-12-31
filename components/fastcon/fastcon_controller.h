@@ -735,6 +735,16 @@ namespace esphome
             {
                 light_commanded_callbacks_.add(std::move(cb));
             }
+            // The other bridge was given a command for this light, not from its entity (the bridge link's lamp_set).
+            void light_given_elsewhere(uint8_t id) { light_commanded_callbacks_.call(id); }
+            bool in_show(uint8_t id) const
+            {
+#ifdef USE_LIGHT_SHOWS
+                return show_running_ && show_lights_[id];
+#else
+                return false;
+#endif
+            }
             // For the handlers of the two callbacks above: this is the delivery manager sending the light's last command
             // again, not a new one.
             bool command_is_resend() const { return notifying_resend_; }

@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 #include "esphome/core/component.h"
 #include "esphome/components/light/light_color_values.h"
@@ -53,7 +54,10 @@ class FastconLight : public Component, public light::LightOutput, public RouteCl
   // send_from: which of two linked bridges sends this light's commands (fastcon_route.h).
   void set_send_from(SendFrom v) { send_from_ = v; }
   void send_here(const std::vector<uint8_t> &data, bool power, const char *why) override;
-  void sent_elsewhere() override { this->note_command_(); }
+  void sent_elsewhere() override {
+    this->here_why_.clear();
+    this->note_command_();
+  }
   bool lamp_on() const override { return this->was_on_; }
 
   void setup() override;
@@ -86,6 +90,7 @@ class FastconLight : public Component, public light::LightOutput, public RouteCl
   void queue_(const std::vector<uint8_t> &data, bool power);  // from this bridge
   FastconController *controller_{nullptr};
   SendFrom send_from_{SendFrom::THIS};
+  std::string here_why_;  // the last reason logged for sending from here instead
   // The other bridge gets a transition's end at once, not its steps: one is under way, and what was sent for it.
   bool route_moving_{false};
   std::vector<uint8_t> route_data_;

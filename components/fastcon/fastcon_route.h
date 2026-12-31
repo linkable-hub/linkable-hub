@@ -9,6 +9,10 @@
 // Order: a newer command always ends the older one on both sides (the link's own replace and cancel, and the queue
 // here). A command that also goes out from here because the link did not take it in time is the same one, so whichever
 // copy lands last, the lamp shows the newest state.
+//
+// The link holds a few open commands only. When it is full, the lamps get the next free place in the order in which they
+// began to wait, and a lamp that has a place does not renew its command first: with fast steps for many lamps (an effect
+// on a group light) each of them gets its turn.
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -97,8 +101,10 @@ class LampRouter {
     l->data = std::move(data);
     l->owed = false;
     l->since = now;
+    if (!l->waiting)
+      l->waits_from = now;
     l->waiting = true;
-    if (!l->sent_any || now - l->sent_at >= GAP_MS)
+    if (!this->full_ && due_(*l, now))
       this->offer_(*l, now);
   }
   // For a group light: whether the power command is needed is what the lamp's own entity knows.
@@ -122,6 +128,7 @@ class LampRouter {
       l->accepted = true;
       return;
     }
+    this->full_ = false;  // its place is free: loop() gives it to the lamp that has waited longest
     if (strcmp(result, "sent") == 0) {
       l->open = l->unsure = false;
       l->client->sent_elsewhere();
@@ -144,11 +151,14 @@ class LampRouter {
       if (l->owed && l->other && now - l->since < OWED_MS) {
         l->owed = false;
         l->power = l->data[0] != 0;
+        l->waits_from = now;
         l->waiting = true;
-        this->offer_(*l, now);
+        if (!this->full_)
+          this->offer_(*l, now);
       }
   }
   void link_down(uint32_t now) {
+    this->full_ = false;
     for (auto &l : this->lamps_) {
       if (l->waiting)
         this->here_(*l, "the bridge link is down", false, now);
@@ -158,9 +168,21 @@ class LampRouter {
     }
   }
   void loop(uint32_t now) {
+    if (this->full_ && now - this->full_at_ >= GAP_MS)
+      this->full_ = false;  // another command may have had the place: ask again
+    // No more rounds than lamps: a handler of a command may give a newer one.
+    for (size_t i = 0; i < this->lamps_.size() && !this->full_; i++) {
+      Lamp *first = nullptr;
+      for (auto &l : this->lamps_)
+        if (l->waiting && due_(*l, now) && (first == nullptr || before_(*l, *first, now)))
+          first = l.get();
+      if (first == nullptr)
+        break;
+      this->offer_(*first, now);
+    }
     for (auto &l : this->lamps_)
-      if (l->waiting && now - l->sent_at >= GAP_MS)
-        this->offer_(*l, now);
+      if (l->waiting && now - l->waits_from >= PLACE_MS)
+        this->here_(*l, "the bridge link is busy", false, now);
     for (auto &l : this->lamps_)
       if (l->owed && now - l->since >= OWED_MS)
         l->owed = false;
@@ -177,11 +199,13 @@ class LampRouter {
     bool power{false};
     uint32_t since{0};
     bool waiting{false};  // not handed to the link yet
+    uint32_t waits_from{0};  // since then, whatever newer commands came
     bool owed{false};     // sent from here only, as the link was down
     // The last one handed to the link.
     bool used{false}, open{false}, accepted{false}, copied{false};  // copied: it went out from here as well
     uint32_t id{0}, sent_at{0};
     bool sent_any{false};
+    uint32_t turn{0};    // in which order the link took the lamps' last commands
     bool unsure{false};  // no word yet that it went on air, so the lamp may still be off
     bool sending{false}, falling{false}, copying{false};
   };
@@ -191,6 +215,13 @@ class LampRouter {
         return l.get();
     return nullptr;
   }
+  // Which of two waiting lamps goes first; began at the same time: the one whose last turn is longer ago.
+  static bool before_(const Lamp &a, const Lamp &b, uint32_t now) {
+    if (a.waits_from != b.waits_from)
+      return now - a.waits_from > now - b.waits_from;
+    return a.turn < b.turn;
+  }
+  static bool due_(const Lamp &l, uint32_t now) { return !l.sent_any || now - l.sent_at >= GAP_MS; }
   void offer_(Lamp &l, uint32_t now) {
     uint32_t id = 0;
     l.sending = true;
@@ -202,12 +233,12 @@ class LampRouter {
       l.waiting = l.accepted = l.copied = false;
       l.id = id;
       l.sent_at = now;
+      l.turn = ++this->turns_;
     } else if (taken == LampLink::Taken::DOWN) {
       this->here_(l, "the bridge link is down", false, now);
-    } else if (now - l.since >= PLACE_MS) {
-      this->here_(l, "the bridge link is busy", false, now);
     } else {
-      l.sent_at = now;  // tried again after GAP_MS
+      this->full_ = true;  // asked again after GAP_MS, or as soon as a place is free
+      this->full_at_ = now;
     }
   }
   // copy: the link still holds this command.
@@ -225,6 +256,9 @@ class LampRouter {
     l.falling = l.copying = false;
   }
   LampLink *link_{nullptr};
+  bool full_{false};  // no place on the link when last asked, at full_at_
+  uint32_t full_at_{0};
+  uint32_t turns_{0};
   std::vector<std::unique_ptr<Lamp>> lamps_;
 };
 

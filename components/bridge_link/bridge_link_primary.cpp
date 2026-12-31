@@ -494,6 +494,8 @@ void BridgeLinkPrimary::lamp_set(int light, bool on, int brightness, int red, in
     if (why == nullptr) {
       this->router_.commanded(l.light);
       this->lamp_given_(l, now);
+      if (this->fastcon_ != nullptr)
+        this->fastcon_->light_given_elsewhere(l.light);
     }
 #endif
   }

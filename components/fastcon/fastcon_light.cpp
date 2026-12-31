@@ -516,7 +516,11 @@ void FastconLight::queue_(const std::vector<uint8_t> &light_bytes, bool with_pow
 }
 
 void FastconLight::send_here(const std::vector<uint8_t> &data, bool power, const char *why) {
-  ESP_LOGW(TAG, "Light %u: %s, so this bridge sends the command", (unsigned) this->light_id_, why);
+  // Once per reason until the other bridge sends again: an effect can bring a command every few milliseconds.
+  if (this->here_why_ != why) {
+    ESP_LOGW(TAG, "Light %u: %s, so this bridge sends its commands", (unsigned) this->light_id_, why);
+    this->here_why_ = why;
+  }
   this->controller_->take_power_needed(this->light_id_);
   if (data[0] == 0)
     this->controller_->set_power_needed(this->light_id_, true);
