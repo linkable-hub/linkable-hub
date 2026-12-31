@@ -97,6 +97,8 @@ LOCAL_PATH_ALLOWED = re.compile(r'^(/home/(user|runner|you|username)|/Users/(you
 EMAIL = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
 EMAIL_OK = re.compile(r'(@users\.noreply\.github\.com|^noreply@github\.com|^noreply@anthropic\.com|@example\.(com|org|net)|'
                       r'^git@github\.com)$', re.IGNORECASE)
+# Commits that were already public when somebody noticed. Only their author and committer are let through, nothing else.
+KNOWN_COMMITS = {'060ca6f1b361b4bd1e1c24fca82b7ba4506ef3d5'}
 
 # ESPHome YAML: secrets come from !secret; literal values are allowed only in the example secrets file and only as
 # the published placeholders.
@@ -347,7 +349,7 @@ def scan_history(sc, rev_range):
         sha, author, committer, body = rec.split('\x1f', 3)
         c = sha[:10]
         for who, addr in (('author', author), ('committer', committer)):
-            if not EMAIL_OK.search(addr):
+            if not EMAIL_OK.search(addr) and sha not in KNOWN_COMMITS:
                 sc.out.append(f'commit {c}: {who} email is not a noreply address')
         for i, line in enumerate(lines(body), 1):
             sc.line(f'commit {c} message', i, line, yaml_like=False)

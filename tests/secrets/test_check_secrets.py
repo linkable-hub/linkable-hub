@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Chris Valentino
 """Each rule in scripts/check_secrets.py catches its case and lets the placeholders through."""
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -303,5 +304,26 @@ expect('ssid from a secret passes', {'b.yaml': 'wifi:\n  ssid: !secret wifi_ssid
 expect('placeholder Wi-Fi name passes', {'examples/secrets.example.yaml': 'wifi_ssid: "MyWifi"\n'}, False)
 code, out, err = run({'photo.dat': '\udcff\udcfe'})  # bytes ff fe: not UTF-8
 check('a file it cannot read is named', code == 0 and 'photo.dat: not a text file' in err, f'exit {code}\n{err}')
+
+# A known commit: its addresses pass, its message is still read, and another commit's address is still found.
+spec = importlib.util.spec_from_file_location('check_secrets', SCRIPT)
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+
+
+class Found:
+    def __init__(self):
+        self.out, self.read = [], []
+
+    def line(self, where, *_, **__):
+        self.read.append(where)
+
+
+known, other, found = next(iter(tool.KNOWN_COMMITS)), 'f' * 40, Found()
+records = ''.join(f'\x1e{sha}\x1falice@gmail.com\x1fnoreply@github.com\x1fmessage\n' for sha in (known, other))
+tool.git = lambda *args: records if '--format=%x1e%H%x1f%ae%x1f%ce%x1f%B' in args else ''
+tool.scan_history(found, '')
+check('only the known commit passes', found.out == [f'commit {other[:10]}: author email is not a noreply address'], str(found.out))
+check('its message is still read', f'commit {known[:10]} message' in found.read, str(found.read))
 print('secret check tests: ' + ('all ok' if fails == 0 else f'{fails} failed'))
 sys.exit(1 if fails else 0)
