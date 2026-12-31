@@ -49,6 +49,20 @@ static void test_after_a_command() {
   CHECK(t.next().empty());
 }
 
+// The clock goes on while a loop pass runs: a question asked from a callback is a little later than the pass.
+static void test_later_than_the_pass() {
+  R t;
+  t.r.commanded(9, t.now);
+  t.now += 5000;
+  for (int i = 0; i < Readback::SILENT; i++) {
+    CHECK((t.ask() == Ids{9}));
+    if (i == Readback::SILENT - 1)
+      CHECK(!t.r.silent(9, t.now - 1));  // it can still be answered
+    t.now += Readback::RETRY_MS;
+  }
+  CHECK(t.r.silent(9, t.now));
+}
+
 static void test_retries_then_gives_up() {
   R t;
   t.r.commanded(11, t.now);
@@ -385,6 +399,7 @@ static void test_asked_again_after_a_resend() {
 
 int main() {
   RUN(test_after_a_command);
+  RUN(test_later_than_the_pass);
   RUN(test_retries_then_gives_up);
   RUN(test_old_answers_do_not_count);
   RUN(test_resends_are_no_commands);
