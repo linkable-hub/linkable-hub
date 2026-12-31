@@ -421,11 +421,11 @@ Open Bridges, "Get help". Without a connection to Home Assistant, the page has "
 3. Download it as one `.txt` file, or copy it if it is short enough (up to 100,000 characters).
 4. Write what happened in your post. Do not put keys or passwords there.
 
-**What is in it:** versions of the add-on, Home Assistant and ESPHome, the bridges' chips, signal, which actions the bridges offer, how many networks are saved
+**What is in it:** versions of the add-on, Home Assistant, ESPHome and the bridges' LinkaBLE Hub firmware, the bridges' chips, signal, which actions the bridges offer, how many networks are saved
 and whether they have a key, one line per lamp, and the events: commands, effects and their result, state changes, answers and signal, bridges that
 went offline, errors, and the add-on's own log.
-The file shows when lamps were switched, so it can tell when somebody was at home. All times are UTC. The bridges do not tell their firmware
-version; add it yourself if you know it.
+The file shows when lamps were switched, so it can tell when somebody was at home. All times are UTC. A bridge that
+is offline or has older firmware does not tell its firmware version; add it yourself if you know it.
 
 **What is left out:** keys, passwords, the Wi-Fi name, Bluetooth and network addresses, device IDs, rooms, user names, and the names of lamps, bridges,
 networks, groups and shows. A lamp is "Lamp 7", its number at its bridge.

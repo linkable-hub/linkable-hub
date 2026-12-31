@@ -225,6 +225,15 @@ for f in *.yaml; do
   echo "== $f"
   config "$f" || { cat "$tmp/out.txt"; exit 1; }
 done
+echo "== the version of LinkaBLE Hub: once for both protocols, and gone if you say so"
+sensors() { config "$1" || { cat "$tmp/out.txt"; exit 1; }; grep -c "name: LinkaBLE firmware" "$tmp/out.txt" || true; }
+[ "$(sensors all-packages.yaml)" = 1 ] || { echo "not one version sensor for both protocols" >&2; exit 1; }
+for f in fastcon-basic elk-bledom-basic; do
+  [ "$(sensors $f.yaml)" = 1 ] || { echo "no version sensor in $f.yaml" >&2; exit 1; }
+  { cat $f.yaml; echo "linkable_firmware: !remove"; } > no-version.yaml
+  [ "$(sensors no-version.yaml)" = 0 ] || { echo "$f.yaml: linkable_firmware: !remove leaves the version sensor" >&2; exit 1; }
+done
+rm no-version.yaml
 echo "== group light, and your own on_client_connected beside the package's: what reaches the firmware"
 { sed -e '/^light:/q' -e '/^api:/a\  on_client_connected:\n  - logger.log: "Mine too"' fastcon-basic.yaml; cat <<'Y'; } > groups.yaml
 - platform: fastcon
@@ -253,10 +262,11 @@ fastcon:
 Y
 (ulimit -v 16000000; timeout -k 5 300 "$E" compile --only-generate groups.yaml > "$tmp/out.txt" 2>&1) || { cat "$tmp/out.txt"; exit 1; }
 main=$(find "$tmp/examples/.esphome" -name main.cpp)
+version=$(sed -n 's/^#define FASTCON_VERSION "\(.*\)"$/\1/p' "$here/components/fastcon/version.h")
 for want in 'set_light_ids({1, 104})' 'set_light_ids({2, 4})' 'set_type_code(43169)' 'set_type_code(0)' \
             'set_type_code(43168)' 'set_group_selects(5)' 'set_stored_group(7)' 'Mine too' \
             'set_confirm(true)' 'set_delivery_timing(1000, 32000, 60000, 180000, 600000)' \
-            'fastcon_controller->announce()'; do
+            'fastcon_controller->announce()' "FirmwareVersion(\"$version\")"; do
   grep -qF "$want" "$main" || { echo "not in main.cpp: $want" >&2; exit 1; }
 done
 # The package's own script.execute; 2026.10.1 writes it as an action object, 2026.12.2 as a call

@@ -16,6 +16,9 @@ Experimental features that live on unreleased branches are listed once they reac
   `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
 
 ### Added
+- **A bridge tells its firmware version. Not tried on a real bridge yet.** The FastCon and ELK-BLEDOM packages add a diagnostic sensor, "LinkaBLE firmware".
+  The add-on compares it with its own version, knows when a new key or a paired lamp still waits for a new flash, and puts the version
+  into the support bundle. A bridge has the sensor after its next flash. To leave it out: `linkable_firmware: !remove`.
 - **New lamps without reflashing (`lamp_slots:`, off by default). Not tried on a real lamp or ESP32 yet.** The firmware
   keeps room for up to 32 lamps, 20 in the package `packages/fastcon_lamp_slots.yaml`. Pair a lamp, and its light shows up in
   Home Assistant after one automatic restart of the bridge. Actions add, rename, list and remove lamps. Needs ESPHome 2026.10 or

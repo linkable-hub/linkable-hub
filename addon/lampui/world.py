@@ -9,7 +9,7 @@ import logging
 import re
 from datetime import datetime
 
-from . import effects, twins
+from . import effects, order, twins, version
 from .calls import SHOWS_MAX, Allowed
 
 LOG = logging.getLogger("lampui.world")
@@ -23,7 +23,8 @@ NEAR_COLOR = 4               # of 255: the same as the bridge (components/fastco
 MAX_RUN_S = 180              # longer than any show: such a gap is a restart of Home Assistant, not a show
 
 # Names the packages of this repo give to a bridge's own entities.
-BRIDGE_SENSORS = {"FastCon pairing", "FastCon pairing offers", "FastCon key ring", "Bridge link"}
+FIRMWARE = "LinkaBLE firmware"
+BRIDGE_SENSORS = {"FastCon pairing", "FastCon pairing offers", "FastCon key ring", "Bridge link", FIRMWARE}
 CUT_OFF = "..."              # the end of a list of silent lamps that is too long for Home Assistant
 # Each end of a bridge link has one action the other end does not have.
 LINK_ROLES = {"primary": "bridge_link_query", "secondary": "bridge_link_wifi_pause"}
@@ -198,6 +199,7 @@ class World:
         self.unable = set()          # (bridge, lamp number): it does not have the key that this lamp is on; the hub keeps this
         self.changes = {}            # entity id -> when we saw it change; the hub keeps this
         self.listed = {}             # device id -> {name: since when its list of silent lamps has it, 0: not known}; the hub keeps this
+        self.disabled = set()        # bridges with a light that is switched off in Home Assistant
         self.refs = {}               # device id -> what names each of its lights, see light_ref()
         self._read(devices, entities, prefixes or {})
         for entity_id, entity in self.lamps.items():
@@ -224,6 +226,8 @@ class World:
             if row.get("platform") == "esphome" and row["entity_id"].startswith("light.") and row.get("device_id") in known:
                 device = known[row["device_id"]]
                 bridge = device["id"] if device["id"] in self.bridges else device.get("via_device_id")
+                if bridge in self.bridges and row.get("disabled_by"):
+                    self.disabled.add(bridge)
                 if bridge in self.bridges and (ref := self._ref(row, device)):
                     self.refs.setdefault(bridge, []).append(ref)
         for entity in esphome:
@@ -497,11 +501,21 @@ class World:
             "id": device_id, "name": self.bridge_name(device_id), "online": self.online(device_id),
             "reportAt": max((r for r in reports if r), default=None),
             "model": text_or_none(device.get("model")), "esphome": software[1] if software else None,
-            "built": self._built(software[2] if software else None), "wifi": self._wifi(device_id), "link": link,
+            "built": self._built(software[2] if software else None),
+            "firmware": None if own_radio else self.firmware(self._sensor(device_id, FIRMWARE)[0]), "wifi": self._wifi(device_id), "link": link,
             "lamps": sum(l["device_id"] == device_id for l in self.lamps.values()),
             "actions": "bluetooth" if own_radio else self.prefix.get(device_id), "bluetooth": own_radio,
             "freeActions": [] if own_radio or device_id in self.prefix else self.free_prefixes,
         }
+
+    @staticmethod
+    def firmware(said=None):
+        """The bridge's version of LinkaBLE Hub, next to the add-on's own: both come from one release. waiting: the hub adds that.
+        A bridge that is offline, older than this sensor or without it says nothing, and then nobody knows."""
+        newest, theirs = version(), order(said)
+        ours = order(newest)
+        state = "unknown" if theirs is None or ours is None else "update" if theirs < ours else "newer" if theirs > ours else "current"
+        return {"version": said if theirs else None, "newest": newest, "state": state, "waiting": []}
 
     @staticmethod
     def _built(text):
@@ -1049,7 +1063,7 @@ class World:
             LOG.warning("data of one lamp or bridge cannot be read: %s", type(err).__name__)
             return blank(name)
 
-    @staticmethod
-    def _blank_bridge(device_id):
+    @classmethod
+    def _blank_bridge(cls, device_id):
         return {"id": device_id, "name": "Bridge", "online": None, "reportAt": None, "model": None, "esphome": None, "built": None,
-                "wifi": None, "link": None, "lamps": 0, "actions": None, "bluetooth": False, "freeActions": []}
+                "firmware": cls.firmware(), "wifi": None, "link": None, "lamps": 0, "actions": None, "bluetooth": False, "freeActions": []}

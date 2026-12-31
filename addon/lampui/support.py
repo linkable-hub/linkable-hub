@@ -31,6 +31,7 @@ MAX_WAITING, WAIT_S = 3, 3600    # previews that can still be downloaded
 CHIPS = ("ESP32-C61", "ESP32-C2", "ESP32-C3", "ESP32-C5", "ESP32-C6", "ESP32-H2", "ESP32-P4", "ESP32-S2", "ESP32-S3", "ESP8266", "ESP32")      # the last one is in the others
 MACHINES = ("x86_64", "aarch64", "armv7l", "amd64", "arm64")
 RESULTS = {"ok": "ok", "NotReady": "Home Assistant did not take it", "TimeoutError": "no answer from Home Assistant", "CancelledError": "ended before an answer"}
+FIRMWARE = {"current": "as this add-on", "update": "older than this add-on", "newer": "newer than this add-on"}
 STATUS = {"confirmed": "answered, as asked", "different": "answered, but differs from what was asked", "asking": "is being asked", "reported": "told its state",
           "answered": "answered", "no_answer": "does not answer", "unheard": "asked, but no bridge says that it listened", "sent": "command sent, not checked", "not_heard": "not heard yet since the bridge started", "unconfirmed": "not checked", "unknown": "nothing known"}
 VERDICTS = {"confirmed": "answered, as asked", "different": "answered, but differs from what was asked", "asking": "is being asked",
@@ -271,7 +272,9 @@ def bridge_lines(hub, labels, known):
             continue
         found.append(f"  {labels.bridge_of(device_id)}{named(world.bridge_name(device_id), known)}: {'online' if view['online'] else 'offline' if view['online'] is False else 'state not known'}")
         found.append(f"    ESPHome {known_version(view['esphome'])}, built {when(view['built'] / 1000)[:10] if view['built'] else 'not known'}, "
-                     f"chip {chip(view['model'])}, firmware version: the bridge does not tell")
+                     f"chip {chip(view['model'])}")
+        firmware = view["firmware"]
+        found.append(f"    LinkaBLE Hub firmware {f'{known_version(firmware['version'])} ({FIRMWARE[firmware['state']]})' if firmware['version'] else 'version not known: the bridge does not tell'}")
         found.append(f"    Wi-Fi signal {f'{round(view['wifi'])} dBm' if view['wifi'] is not None else 'not known'}, {many(view['lamps'], 'light')}")
         if link:
             found.append(f"    Bridge link {'not known' if link['up'] is None else 'up' if link['up'] else 'down'}"
