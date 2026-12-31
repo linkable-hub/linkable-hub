@@ -364,6 +364,12 @@ void FastconLight::write_state(light::LightState *state) {
   if (this->first_write_) {
     this->first_write_ = false;
     this->set_was_on_(state->current_values.is_on());
+    if (this->lamp_effect_ != nullptr) {
+      // ESPHome restored a running effect: the lamp still runs it. Not sent, and what the lamp reports can't be compared.
+      this->lamp_effect_sent_ = true;
+      this->lamp_effect_values_ = state->remote_values;
+      return;
+    }
     this->controller_->lamp_shown(this->light_id_, this->light_bytes_(state->current_values));
     return;
   }

@@ -57,7 +57,8 @@ struct Rig {
   FastconController c;
   FastconLight light{7};
   light::LightState state;
-  explicit Rig(bool on) {
+  std::vector<LampReport> reports;
+  explicit Rig(bool on, bool effect_restored = false) {
     c.set_mesh_key(KEY);
     c.set_repeats(1);
     light.set_controller(&c);
@@ -71,6 +72,11 @@ struct Rig {
     state.current_values.on = on;
     state.current_values.mode = ColorMode::RGB;
     state.current_values.red = 1.0f; state.current_values.green = 0; state.current_values.blue = 0;
+    if (effect_restored) {  // ESPHome starts the saved effect before the first write
+      c.add_on_lamp_report_callback([this](const LampReport &r) { reports.push_back(r); });
+      state.effect = 1;
+      light.start_lamp_effect("full_color", 60);
+    }
     light.write_state(&state);  // boot: sends nothing
     g_now += 10000;
   }
@@ -160,6 +166,20 @@ static void test_replies() {
   r.run();
   r.aired();
 }
+static void test_restored() {
+  Rig r(true, true);
+  r.run();
+  check_eq(r.aired(), "", "an effect restored at boot is not sent again");
+  CHECK(r.state.effect == 1, "and stays chosen");
+  r.reports.clear();
+  r.c.lamp_report({7});
+  r.run();
+  CHECK(!r.reports.empty() && r.reports.back().expected_on.empty(), "no color is expected of a lamp that runs an effect");
+  r.color(0, 1, 0);
+  r.run();
+  CHECK(r.state.effect == 0, "a color after the restart ends the restored effect");
+  check_eq(r.aired(), "7207ff0000ff0000", "and is sent, not the effect");
+}
 static void test_group_order() {
   Rig r(true);
   r.c.light_board().watch(7);
@@ -182,6 +202,7 @@ int main() {
   test_none_and_off();
   test_quick_changes();
   test_replies();
+  test_restored();
   test_group_order();
   test_unknown();
   printf(failures ? "%d effect checks failed\n" : "effect checks passed\n", failures);

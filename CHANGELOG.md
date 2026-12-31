@@ -11,8 +11,9 @@ Experimental features that live on unreleased branches are listed once they reac
 ## Unreleased
 
 ### Added
-- **Lamp effects in the light's own effect list.** With `lamp_effects: true` a color lamp's light lists the 21 effects the
-  lamp runs by itself, such as Rainbow. Single ones, with their own name and speed, go under `effects:` as `fastcon:`.
+- **Lamp effects in the light's own effect list.** With `lamp_effects: true` a color lamp's light lists 17 effects the
+  lamp runs by itself, such as Rainbow. Single ones, with their own name and speed, go under `effects:` as `fastcon:`. The
+  four flashes are only there if you add them that way, because flashing light can cause seizures.
 
 ## 0.1.0 - 2026-12-30
 

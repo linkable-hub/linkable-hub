@@ -72,7 +72,7 @@ FastconLight = fastcon_ns.class_("FastconLight", light.LightOutput, cg.Component
 FastconGroupLight = fastcon_ns.class_("FastconGroupLight", FastconLight)
 FastconLampEffect = fastcon_ns.class_("FastconLampEffect", light.types.LightEffect)
 
-# Effects the lamp runs itself: an entry `fastcon:` in `effects:`, or all of them with `lamp_effects: true`.
+# Effects the lamp runs itself: an entry `fastcon:` in `effects:`, or all but the flashes with `lamp_effects: true`.
 CONF_LAMP_EFFECTS = "lamp_effects"
 CONF_PRESET = "preset"
 EFFECT_KEY = "fastcon"
@@ -101,6 +101,8 @@ LAMP_EFFECTS = {
     "b_jump": "Blue flash",
     "rgb_white_jump": "White flash",
 }
+# Flashing light can cause seizures: these are listed only if someone adds them under `effects:`.
+FLASH_EFFECTS = ("r_jump", "g_jump", "b_jump", "rgb_white_jump")
 
 
 DEFAULT_EFFECT_NAME = "Lamp effect"
@@ -127,13 +129,17 @@ async def lamp_effect_to_code(config, effect_id):
 
 
 def _add_lamp_effects(config):
-    """lamp_effects: true lists every lamp effect that `effects:` doesn't have yet."""
+    """lamp_effects: true lists every lamp effect that `effects:` doesn't have yet, except the flashes."""
     if not isinstance(config, dict) or not cv.boolean(config.get(CONF_LAMP_EFFECTS, False)):
         return config
     effects = list(config.get(CONF_EFFECTS) or [])
     own = [e[EFFECT_KEY] or {} for e in effects if isinstance(e, dict) and EFFECT_KEY in e]
     listed = {e.get(CONF_PRESET) for e in own}
-    effects += [{EFFECT_KEY: {CONF_PRESET: p, CONF_NAME: n}} for p, n in LAMP_EFFECTS.items() if p not in listed]
+    effects += [
+        {EFFECT_KEY: {CONF_PRESET: p, CONF_NAME: n}}
+        for p, n in LAMP_EFFECTS.items()
+        if p not in listed and p not in FLASH_EFFECTS
+    ]
     return {**config, CONF_EFFECTS: effects}
 
 
