@@ -31,7 +31,7 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
   end an effect some other way, for example in Home Assistant, the page goes on listing it and says that Home Assistant shows something else. A lamp that
   Home Assistant shows as off since the start stays off when you press Stop. A group may hold a lamp without a light of its own in Home Assistant: nobody knows how that one looked before, so check it after Stop.
 - **Shows:** played by the bridge across the lamps. Play and stop. If you have scripts for the shows, the add-on uses those.
-- **Bridges:** online or not, the link between two bridges, versions.
+- **Bridges:** one compact card each: online or not, lights, signals, and what needs you. The arrow shows the rest, such as the board and the messages of the link.
 - **Network map (experimental):** which bridge hears which lamp, and how well. See [Network map](#network-map).
 - **Networks:** the lamps and keys the add-on keeps. Import them from the BRMesh app, pair one lamp, rename, remove, export them to a file, and
   give a network a new key.

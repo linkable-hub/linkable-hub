@@ -170,8 +170,27 @@ input[type=range].unset::-moz-range-track { background: var(--groove); }
 .pill { font-size: 13px; font-weight: 500; padding: 3px 10px; border-radius: 12px; background: color-mix(in srgb, currentColor 12%, transparent); white-space: nowrap; }
 
 .shows, .bridges { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 370px), 1fr)); }
-.bridges { gap: 14px; align-items: start; }
-.bridge .rows > div { grid-template-columns: 172px minmax(0, 1fr); }
+.bridges { align-items: start; }
+.bridge { padding: 6px 14px 12px; }
+.bridge .head { margin: 0; gap: 8px; }
+.bridge h2 { flex: 1; min-width: 0; }
+.bridge .rows > div { grid-template-columns: 136px minmax(0, 1fr); min-height: 28px; padding: 2px 0; font-size: 14px; }
+.bridge .rows dd.quiet { font-size: 14px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; flex: none; }
+.dot.none { color: var(--outline); }
+.facts { display: flex; flex-wrap: wrap; gap: 6px; }
+.fact { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.fact small { font-size: 12px; font-weight: 400; flex: none; }
+.fact > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.todo { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 8px; padding: 4px 10px; border-radius: 8px; background: var(--picked); color: var(--on-picked); font-size: 14px; }
+.todo > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.todo .icon { width: 18px; height: 18px; }
+.todo .plain { color: inherit; text-decoration: underline; }
+.setting { display: grid; grid-template-columns: 136px minmax(0, 1fr) auto; align-items: center; font-size: 14px; }
+.setting .plain { margin-right: -12px; }
+.tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.tile { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 64px; padding: 8px 4px; border-radius: 12px; background: var(--card); font-size: 13px; font-weight: 500; text-align: center; }
+.tile .icon { color: var(--main); }
 .show, .go { display: flex; align-items: center; gap: 12px; height: 100%; }
 .show > div, .go > div { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .show p, .go p { font-size: 14px; }
