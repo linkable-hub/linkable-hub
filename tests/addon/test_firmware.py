@@ -27,8 +27,8 @@ NEW = Lamp(90, "Gate", "rgbw", 43169, "2aad00000001")
 
 def home(change=None):
     raw = newer.newer(test_addon.FIXTURE)
-    # These two never said which lamps they stand for. Without them, the add-on knows every light of the bridges.
-    silent = {"light.strip", "light.drive_group", "light.switch_lamp"}
+    # These two never said which lamps they stand for. Without them, the add-on is sure: light.switch_lamp only goes on and off, so it is no FastCon lamp.
+    silent = {"light.strip", "light.drive_group"}
     for rows in ("entities", "states"):
         raw[rows] = [r for r in raw[rows] if r["entity_id"] not in silent]
     if change:
@@ -200,6 +200,15 @@ class Waiting(unittest.TestCase):
             hub.store["bluetooth"]["light.gate"] = f"linkable_{self.id}_90"
         with mock.patch.object(hubs.world, "bluetooth_lamp", lambda text: (self.id, 90)):
             self.assertEqual(self.waits(after=own), [])
+
+    def test_a_light_that_is_no_lamp(self):
+        """A status LED never tells a lamp number. Everything that might be a lamp still counts."""
+        def modes(*names):
+            return lambda raw: row(raw, "states", "light.switch_lamp")["attributes"].update(supported_color_modes=list(names))
+        self.assertEqual(len(self.waits(modes("onoff"))), 1)
+        for names in ((), ("brightness",), ("rgb",), ("onoff", "rgb")):              # rgb: what a MELK light has, and a FastCon light can have
+            self.assertEqual(self.waits(modes(*names)), [], names)
+        self.assertEqual(self.waits(lambda raw: raw["states"].remove(row(raw, "states", "light.switch_lamp"))), [])
 
     def test_our_own_lights_tell_nothing(self):
         """The add-on has their numbers itself, so they are no reason to be unsure about the bridges."""

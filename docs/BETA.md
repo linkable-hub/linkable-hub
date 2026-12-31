@@ -12,20 +12,22 @@ You can use the beta firmware, the beta add-on or both. These steps are new and 
 ## Firmware
 
 1. Keep a copy of your YAML file.
-2. Change the end of the `source:` line and flash as usual:
+2. Change the end of the `source:` line, add `linkable_firmware` in both places, and flash as usual:
 
    ```yaml
    external_components:
      - source: github://linkable-hub/linkable-hub@beta
-       components: [fastcon]
+       components: [fastcon, linkable_firmware]
        refresh: 0s   # look for a newer beta at every build
+
+   linkable_firmware:   # tells Home Assistant and the add-on which version this is
    ```
 
    `@beta` always takes the newest state. To stay on one beta, use its tag, for example `@v0.2.0-beta.2`, once it is on the
    [releases page](https://github.com/linkable-hub/linkable-hub/releases).
 
-**Back to the release:** put the released version back (for example `@v0.1.0`), remove `refresh: 0s` and any option that only the beta knows,
-and flash again. ESPHome names an option it doesn't know.
+**Back to the release:** put the released version back (for example `@v0.1.0`), remove `refresh: 0s`, `linkable_firmware` in both
+places (0.1.0 doesn't have it) and any option that only the beta knows, and flash again. ESPHome names an option it doesn't know.
 
 ## Home Assistant add-on
 

@@ -32,6 +32,9 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
   Home Assistant shows as off since the start stays off when you press Stop. A group may hold a lamp without a light of its own in Home Assistant: nobody knows how that one looked before, so check it after Stop.
 - **Shows:** played by the bridge across the lamps. Play and stop. If you have scripts for the shows, the add-on uses those.
 - **Bridges:** one compact card each: online or not, lights, signals, and what needs you. The arrow shows the rest, such as the board and the messages of the link.
+  Under "what needs you" is also what waits for a new flash of the bridge: newer firmware, a new key, or a paired lamp that has no light yet. The hint
+  about the lamp stays away as long as any light on any of your bridges has not told its lamp number, so you never see it if a bridge also has a MELK
+  light. Lights that can only be switched on and off, such as a status LED, don't count.
 - **Network map (experimental):** which bridge hears which lamp, and how well. See [Network map](#network-map).
 - **Networks:** the lamps and keys the add-on keeps. Import them from the BRMesh app, pair one lamp, rename, remove, export them to a file, and
   give a network a new key.
@@ -425,8 +428,8 @@ Open Bridges, "Get help". Without a connection to Home Assistant, the page has "
 and whether they have a key, one line per lamp, and the events: commands, effects and their result, state changes, answers and signal, bridges that
 went offline, errors, and the add-on's own log.
 The file shows when lamps were switched, so it can tell when somebody was at home. All times are UTC. A bridge does not
-tell its firmware version if it is offline, if its firmware is older, or if its configuration has neither our packages nor `linkable_firmware:`, like the
-short examples. Add the version yourself if you know it.
+tell its firmware version if it is offline, if its firmware is older, or if its configuration has neither our packages nor `linkable_firmware:`.
+Add the version yourself if you know it.
 
 **What is left out:** keys, passwords, the Wi-Fi name, Bluetooth and network addresses, device IDs, rooms, user names, and the names of lamps, bridges,
 networks, groups and shows. A lamp is "Lamp 7", its number at its bridge.

@@ -531,6 +531,11 @@ class World:
         friendly = self.states.get(entity_id, {}).get("attributes", {}).get("friendly_name")
         return str(entity.get("name") or entity.get("original_name") or friendly or entity_id)
 
+    def only_switches(self, entity_id):
+        """Surely no FastCon lamp, for example a status LED: every type of FastCon light can at least be dimmed (get_traits() in fastcon_light.cpp).
+        A MELK light has no such mark: a FastCon light can have the same modes and effect names."""
+        return self.states.get(entity_id, {}).get("attributes", {}).get("supported_color_modes") == ["onoff"]
+
     def modes(self, entity_id):
         attributes = self.states.get(entity_id, {}).get("attributes", {})
         named = attributes.get("supported_color_modes")

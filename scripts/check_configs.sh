@@ -226,7 +226,7 @@ for f in *.yaml; do
   config "$f" || { cat "$tmp/out.txt"; exit 1; }
 done
 echo "== the version of LinkaBLE Hub: once for both protocols, and gone if you say so"
-sensors() { config "$1" || { cat "$tmp/out.txt"; exit 1; }; grep -c "name: LinkaBLE firmware" "$tmp/out.txt" || true; }
+sensors() { config "$1" || { cat "$tmp/out.txt" >&2; exit 1; }; grep -c "name: LinkaBLE firmware" "$tmp/out.txt" || true; }
 [ "$(sensors all-packages.yaml)" = 1 ] || { echo "not one version sensor for both protocols" >&2; exit 1; }
 for f in fastcon-basic elk-bledom-basic; do
   [ "$(sensors $f.yaml)" = 1 ] || { echo "no version sensor in $f.yaml" >&2; exit 1; }
@@ -237,6 +237,25 @@ done
 if config no-version.yaml; then echo "the version sensor's name must be refused: the add-on looks for it" >&2; exit 1; fi
 grep -q 'the add-on finds this sensor by its name' "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
 rm no-version.yaml
+echo "== the short configs: README.md, docs/BETA.md, scripts/addon_import.py"
+short() {  # from here instead of GitHub
+  grep -q 'source: github://linkable-hub/linkable-hub@' "$1" || { echo "$1: no source" >&2; exit 1; }
+  sed -i 's#source: github://.*#source: {type: local, path: ../components}#; /^ *refresh:/d' "$1"
+  [ "$(sensors "$1")" = 1 ] || { echo "$1: no version sensor" >&2; exit 1; }
+}
+block() { awk -v want="$2" '/^ *```yaml$/ {on = 1; text = ""; next} /^ *```$/ {if (on && text ~ want) printf "%s", text; on = 0} on {text = text $0 "\n"}' "$1"; }
+{ echo 'esphome: {name: short}'; block "$here/README.md" 'mesh_key: !secret'; } > short.yaml
+short short.yaml
+{ sed '/^external_components:/,/^linkable_firmware:/d' short.yaml; block "$here/docs/BETA.md" '@beta' | sed 's/^   //'; } > short.yaml.beta
+mv short.yaml.beta short.yaml; short short.yaml
+printf '%s\n' 'mesh_key: "00000001"' 'ota_password: "12345678"' 'api_encryption_key: "'"$(printf "%032d" 1 | base64)"'"' > short-secrets.txt
+cat secrets.yaml >> short-secrets.txt; mkdir short; awk -F: '!seen[$1]++' short-secrets.txt > short/secrets.yaml
+echo '{"version": 2, "mesh_key": "00000001", "lights": [{"light_id": 1, "name": "Porch", "kind": "rgbw", "type_code": 43169, "supports_cwww": false, "color_interlock": true}],
+  "controllers": [{"name": "Front", "light_ids": null}], "groups": [], "scenes": [], "settings": {}}' > short/state.json
+python3 -I "$here/scripts/addon_import.py" short/state.json > short/c.yaml 2> "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
+cp -r "$tmp/components" components   # short/c.yaml is one folder deeper
+short short/c.yaml
+rm -r short short.yaml short-secrets.txt components
 echo "== group light, and your own on_client_connected beside the package's: what reaches the firmware"
 { sed -e '/^light:/q' -e '/^api:/a\  on_client_connected:\n  - logger.log: "Mine too"' fastcon-basic.yaml; cat <<'Y'; } > groups.yaml
 - platform: fastcon

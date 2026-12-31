@@ -1205,7 +1205,7 @@ class Hub:
         None: not sure, because a light never told which lamps it stands for, or is switched off in Home Assistant."""
         there = self.world
         lights = [i for i in there.lamps if i not in there.bluetooth]
-        told = [there.reported(i, self.store) for i in lights]
+        told = [t for i in lights if (t := there.reported(i, self.store)) or not there.only_switches(i)]
         if there.disabled or not all(told):
             return None
         return {n for t in told for n in t["lights"]} | {self.store["numbers"].get(i) for i in lights} - {None}
