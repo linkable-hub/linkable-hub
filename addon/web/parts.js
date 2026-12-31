@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 // Parts that more than one page uses.
-import {h, icon} from "./util.js";
+import {dialog, h, icon, iconButton} from "./util.js";
 import {REACH, STATUS, age, colorName, look, signal} from "./text.js";
 
 export function badge(lamp, size) {
@@ -28,10 +28,12 @@ export function statusMark(lamp, calm) {
 
 export const stateText = lamp => lamp.reach !== "ok" ? REACH[lamp.reach][0] : lamp.effect ? `Effect: ${lamp.effect.name}` : look(lamp.shown) || "State not known";
 
+const bars = lit => h("span", {class: "bars", "aria-hidden": "true"}, [1, 2, 3].map(i => h("i", {class: i <= lit ? "lit" : ""})));
+
 export function signalChip(rssi, {short} = {}) {
-  const [text, bars, kind] = signal(rssi);
+  const [text, lit, kind] = signal(rssi);
   const node = h("span", {class: `signal ${kind}`, title: rssi === null || rssi === undefined ? "Signal not known yet" : `${rssi} dBm`},
-    h("span", {class: "bars", "aria-hidden": "true"}, [1, 2, 3].map(i => h("i", {class: i <= bars ? "lit" : ""}))),
+    bars(lit),
     h("span", {class: short ? "hidden" : ""}, short || text === "Not known" ? "Signal not known" : text));
   return node;
 }
@@ -40,6 +42,32 @@ export function signalChip(rssi, {short} = {}) {
 export const reach = (lamp, now) => [lamp.rssi !== null && signalChip(lamp.rssi), lamp.heardAt && heard(lamp, now)].filter(Boolean);
 
 export const heard = (lamp, now) => lamp.heardAt ? `Heard ${age(lamp.heardAt, now)}` : "Not heard yet";
+
+// A small frame with a name and what is known.
+export const fact = (label, kind, ...value) => h("span", {class: `fact ${kind || ""}`}, label && h("small", null, label), h("span", null, value));
+
+// The same for how a radio signal is heard.
+export function signalFact(label, rssi, more) {
+  const [text, lit, kind] = signal(rssi);
+  return fact(label, kind, more, bars(lit), h("span", {class: "hidden"}, `${text}, `), `${rssi} dBm`);
+}
+
+// On and Off as one control; what the light shows is marked. shown: null when that is not known. name: for lists, where the buttons need one.
+export const power = (shown, send, {name, k = "b", off: disabled} = {}) => h("span", {class: "power"}, [["On", true], ["Off", false]].map(([text, on]) =>
+  h("button", {type: "button", k: `${k}-${text}`, "aria-label": name && `${name}: ${text}`, "aria-pressed": String(shown?.on === on), disabled, onclick: () => send({on})}, text)));
+
+// Details behind an arrow. They stay open or closed until the page is loaded again. start: open at first.
+const turned = new Map();
+export function fold(key, label, render, start = false) {
+  const shown = turned.get(key) ?? start, id = `about-${encodeURIComponent(key)}`;
+  return {shown, id, button: h("button", {type: "button", class: "icon-button", k: `more-${key}`, "aria-expanded": String(shown), "aria-controls": id, "aria-label": label,
+    onclick: () => { turned.set(key, !shown); render(); }}, icon(shown ? "up" : "down"))};
+}
+
+// One line of explanation, for those who ask.
+export const help = (title, ...lines) => iconButton("ask", title, () => {
+  const node = dialog(title, lines.map(l => h("p", null, l)), h("div", {class: "dialog-end"}, h("button", {type: "button", class: "plain", autofocus: true, onclick: () => node.close()}, "Close")));
+});
 
 export const card = (props, ...kids) => h("section", {class: "card", ...props}, kids);
 

@@ -33,18 +33,28 @@ export function look(state, withColor) {
 
 // status: [short text, icon, class, sentence]
 export const STATUS = {
-  confirmed: ["Confirmed", "check", "good", "The lamp said that it shows what was asked for."],
-  different: ["Lamp differs", "warn", "bad", "The lamp said that it shows something other than what was asked for."],
+  confirmed: ["Confirmed", "check", "good", "The lamp shows what you asked for."],
+  different: ["Lamp differs", "warn", "bad", "The lamp shows something else than you asked for."],
   reported: ["Reported", "check", "", "This is what the lamp last reported."],
-  answered: ["Answered", "check", "", "The lamp answered. The bridge does not pass on what it said."],
+  answered: ["Answered", "check", "", "The lamp answered. Its bridge does not say what."],
   asking: ["Asking", "refresh", "", "Asking the lamp what it is doing."],
-  no_answer: ["No answer", "ask", "", "The bridge listened and heard no answer. The lamp may still work."],
-  unheard: ["Asked, not known", "ask", "", "The lamp was asked. No answer came, but the bridge does not say that it listened for one. So this says nothing about the lamp."],
+  no_answer: ["No answer", "ask", "", "No answer was heard. The lamp may still work."],
+  unheard: ["Asked, not known", "ask", "", "Asked, but no bridge says that it listened. So this says nothing about the lamp."],
   sent: ["Sent", "sent", "", "Sent. The lamp has not confirmed it."],
-  not_heard: ["Not heard yet", "ask", "", "The bridge has started again and has not heard this lamp since. What is shown is from before."],
-  unconfirmed: ["", null, "", "This is what Home Assistant shows. The lamp itself has not said anything about it."],
-  unknown: ["", null, "", "Nothing is known about this lamp's state yet."],
+  not_heard: ["Not heard yet", "ask", "", "Not heard since its bridge started again. What is shown is from before."],
+  unconfirmed: ["", null, "", "Home Assistant shows this. The lamp has not said it."],
+  unknown: ["", null, "", "Nothing is known about its state yet."],
 };
+// The bridge compares the lamp's answer with what it has for the lamp itself. That may come from Home Assistant or from before a restart, not from this page.
+const BY_BRIDGE = {confirmed: "The lamp shows what its bridge expects.", different: "The lamp shows something else than its bridge expects."};
+
+// One sentence about what is shown: [text, icon, class].
+export function sentence(lamp) {
+  if (lamp.reach !== "ok") return [lamp.ways?.length ? "No bridge can reach this lamp now." : REACH[lamp.reach][1], "warn", ""];
+  if (lamp.effect) return null;
+  const [, sign, kind, text] = STATUS[lamp.status];
+  return [lamp.status === "no_answer" && lamp.missed === 1 ? "One question got no answer. That is normal: ask again." : !lamp.askedHolds && BY_BRIDGE[lamp.status] || text, sign, kind];
+}
 
 // Why nothing can be sent to a lamp: [short, sentence]
 export const REACH = {

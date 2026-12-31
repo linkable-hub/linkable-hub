@@ -64,7 +64,7 @@ class OneLamp(unittest.TestCase):
         page.get_by_role("button", name="Oak 1: Off", exact=True).click()
         self.assertEqual(self.sent("light"), [{"lamps": [A], "change": {"on": False}}])
         page.goto(self.url + "#/lamp/light.all_oaks")
-        expect(page.locator(".members li")).to_have_count(3)
+        expect(page.locator(".card", has=page.get_by_role("heading", name="Its lamps")).get_by_role("listitem")).to_have_count(3)
 
     def test_the_lamp_page(self):
         page = self.open(f"#/lamp/{A}")
@@ -103,6 +103,7 @@ class OneLamp(unittest.TestCase):
 
     def test_not_the_same_and_undo(self):
         page = self.open(f"#/lamp/{A}")
+        page.get_by_role("button", name="Details of BLE Bridge South").click()
         page.get_by_role("button", name="Not the same lamp: ").click()
         asks = page.get_by_role("dialog", name="Take this lamp apart?")
         expect(asks.get_by_text("The add-on is sure that Oak 1 (North bridge) and Oak 1 south (BLE Bridge South) are one lamp")).to_be_visible()
@@ -122,6 +123,7 @@ class OneLamp(unittest.TestCase):
 
     def test_a_double_tap_asks_once(self):
         page = self.open(f"#/lamp/{A}")
+        page.get_by_role("button", name="Details of BLE Bridge South").click()
         page.get_by_role("button", name="Not the same lamp: ").evaluate("b => { b.click(); b.click(); }")
         expect(page.get_by_role("dialog")).to_have_count(1)
         page.wait_for_timeout(900)
@@ -172,6 +174,7 @@ class OneLamp(unittest.TestCase):
         page = self.open(f"#/lamp/{A}")
         ways = page.get_by_role("region", name="2 bridges reach this lamp")
         expect(page.get_by_role("button", name="Set lamp number", exact=True)).to_have_count(0)
+        ways.get_by_role("button", name="Details of BLE Bridge South").click()
         ways.get_by_role("button", name="Set lamp number, BLE Bridge South").click()
         page.get_by_role("spinbutton").fill("5")
         page.get_by_role("button", name="Save").click()
@@ -241,6 +244,7 @@ class OneLamp(unittest.TestCase):
         page.get_by_role("button", name="Another bridge has this lamp too").click()
         page.get_by_role("dialog").get_by_role("button", name="Old oak").click()
         expect(page.get_by_role("heading", name="2 bridges reach this lamp")).to_be_visible()
+        page.get_by_role("button", name="Details of ").last.click()
         expect(page.get_by_text("because you said so")).to_be_visible()
 
     def test_a_home_with_one_bridge(self):

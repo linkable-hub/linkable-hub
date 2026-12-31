@@ -3,7 +3,7 @@
 // The list of single lamps: cards in three sizes and a table, search, filters, and choosing several. Groups have a page of their own.
 import {h, icon, iconButton, choose, natural, remember, remembered} from "./util.js";
 import {age, count} from "./text.js";
-import {badge, reach, signalChip, stateText, statusMark, toggle, topBar} from "./parts.js";
+import {badge, heard, power, reach, signalChip, stateText, statusMark, toggle, topBar} from "./parts.js";
 import {pickArea} from "./areas.js";
 import {sameNote} from "./same.js";
 
@@ -134,11 +134,7 @@ export function lampsPage({view, now, render, act, go}) {
   return {top: [top, search, chips], body, bar, wide: style === "table"};
 }
 
-export const onOff = (lamp, act, small) => h("span", {class: `on-off ${small ? "small" : ""}`},
-  h("button", {type: "button", class: "tonal", k: `on-${lamp.id}`, "aria-label": `${lamp.name}: On`, disabled: lamp.reach !== "ok",
-    onclick: () => act.light([lamp.id], {on: true})}, "On"),
-  h("button", {type: "button", class: "tonal", k: `off-${lamp.id}`, "aria-label": `${lamp.name}: Off`, disabled: lamp.reach !== "ok",
-    onclick: () => act.light([lamp.id], {on: false})}, "Off"));
+export const onOff = (lamp, act) => power(lamp.reach === "ok" ? lamp.shown : null, change => act.light([lamp.id], change), {name: lamp.name, k: lamp.id, off: lamp.reach !== "ok"});
 
 const pick = (lamp, render) => h("input", {type: "checkbox", k: `p-${lamp.id}`, "aria-label": `Select ${lamp.name}`,
   checked: list.picked.has(lamp.id), onchange: e => {
@@ -151,14 +147,13 @@ export const link = lamp => h("a", {href: `#/lamp/${encodeURIComponent(lamp.id)}
 
 function cardOf(lamp, {style, now, act, render, areas, calm}) {
   const name = h("span", {class: "name"}, list.picking ? lamp.name : link(lamp));
-  const state = h("span", {class: "line"}, h("b", null, stateText(lamp)), statusMark(lamp, calm), style === "compact" && lamp.rssi !== null && signalChip(lamp.rssi, {short: true}));
-  const heard = reach(lamp, now), sign = heard.length > 0 && h("span", {class: "line quiet"}, heard);
-  const area = areas && h("span", {class: "quiet cut"}, lamp.area || "No area");
-  const about = style === "compact" ? [name, state] : [name, area, state, sign,
+  const state = h("span", {class: "line"}, h("b", null, stateText(lamp)), statusMark(lamp, calm), style !== "roomy" && lamp.rssi !== null && signalChip(lamp.rssi, {short: true}));
+  const where = [areas && h("span", {class: "cut"}, lamp.area || "No area"), ...style === "roomy" ? reach(lamp, now) : [lamp.heardAt && heard(lamp, now)]].filter(Boolean);
+  const about = style === "compact" ? [name, state] : [name, state, where.length > 0 && h("span", {class: "line quiet"}, where),
     style === "roomy" && h("span", {class: "quiet cut"}, lamp.about.typeText && `${lamp.about.typeText} · `, lamp.bridge)];
   return h("li", null, h(list.picking ? "label" : "div", {class: `card lamp ${list.picked.has(lamp.id) ? "picked" : ""}`},
     list.picking && pick(lamp, render), badge(lamp, style), h("span", {class: "about"}, about),
-    !list.picking && onOff(lamp, act, style === "compact")));
+    !list.picking && onOff(lamp, act)));
 }
 
 function table(lamps, {sort, has, now, act, render, calm}) {
@@ -176,7 +171,7 @@ function table(lamps, {sort, has, now, act, render, calm}) {
     h("tbody", null, lamps.map(l => h("tr", {class: list.picked.has(l.id) ? "picked" : ""},
       h("td", {class: "check"}, pick(l, render)), h("td", null, badge(l, "normal")), h("th", {scope: "row", class: "stick"}, link(l)),
       h("td", null, h("span", {class: "line"}, h("b", null, stateText(l)), statusMark(l, calm))),
-      h("td", null, onOff(l, act, true)), has.signal && cell(l.rssi !== null && signalChip(l.rssi), "Signal not known"),
+      h("td", null, onOff(l, act)), has.signal && cell(l.rssi !== null && signalChip(l.rssi), "Signal not known"),
       has.heard && cell(age(l.heardAt, now), "Not heard yet"), cell(l.area, "No area"))))),
   h("p", {class: "quiet total"}, count(lamps.length, "light")));
 }
