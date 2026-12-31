@@ -347,9 +347,9 @@ void LinkCore::cancel(uint8_t light, uint32_t now) {
   if (this->role_ != Role::PRIMARY)
     return;
   if (light == 0) {
-    if (this->given_.any())
+    if (this->given_.any() || this->watched_.any())
       this->cancel_.set(0);
-  } else if (this->given_[light]) {
+  } else if (this->given_[light] || this->watched_[light]) {
     this->cancel_.set(light);
   }
   for (auto &p : this->pending_) {

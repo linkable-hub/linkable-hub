@@ -92,6 +92,13 @@ template <class T> static void selects_(T &, long) {}
 template <class T> static auto from_0_(T &c, int) -> decltype(c.numbers_started_ = true, void()) { c.numbers_started_ = true; }
 template <class T> static void from_0_(T &, long) {}
 
+// A temporary group's selector had the time as its number then; now it has a number of its own.
+template <class T> static auto selector_(T &c, int n) -> decltype(c.nonce_started_ = true, void()) {
+  c.nonce_started_ = true;
+  c.nonce_ = static_cast<uint16_t>(g_now - n);
+}
+template <class T> static void selector_(T &, long) {}
+
 static void scenario(FastconController &c) {
   selects_(c, 0);
   from_0_(c, 0);
@@ -100,6 +107,7 @@ static void scenario(FastconController &c) {
   run(c, 400);
   c.lamp_set({7}, false, -1, -1, -1, -1, -1, -1);
   run(c, 300);
+  selector_(c, 1);
   c.lamp_set({7, 8, 9}, true, 120, 0, 0, 255, -1, -1);  // a temporary group (same type and data)
   run(c, 600);
   c.lamp_set({8, 12}, true, 255, 0, 255, 0, -1, -1);  // different kinds: one by one

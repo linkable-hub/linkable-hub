@@ -77,8 +77,8 @@ void FastconController::watch_scan_(const esp32_ble::BLEScanResult &scan_result)
             this->watch_seen_count_++;
           if (type == 0)
             this->watch_requests_++;
-          else if (type == 1)
-            this->watch_answers_++;
+          else if (type == 1 && (this->pairing_mode_ == nullptr || !this->pairing_mode_->listening()))
+            this->watch_answers_++;  // while the pairing mode listens it is most likely the answer to our own request
           else if (type == 2)
             this->watch_replies_++;
         }
@@ -116,7 +116,9 @@ void FastconController::watch_loop_(uint32_t now) {
     return;
   // While pairing/listening that scan runs (and its own traffic is not counted here).
   // A MELK scan has the scanner: the watch scan starts again once it ends.
-  if (!this->pairing_ && !this->external_scan_busy_now_())
+  // The pairing mode's scan after its own request goes on until its window is over.
+  const bool asked = this->pairing_mode_ != nullptr && this->pairing_mode_->listening();
+  if (!this->pairing_ && !asked && !this->external_scan_busy_now_())
     this->watch_keep_scanning_(now);
   const uint32_t r = this->watch_requests_.load(), a = this->watch_answers_.load(), p = this->watch_replies_.load();
   if (r == this->watch_reported_[0] && a == this->watch_reported_[1] && p == this->watch_reported_[2])

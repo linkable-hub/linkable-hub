@@ -1,0 +1,81 @@
+# Lamp slots (docs/protocols/fastcon.md, "Lamp slots"): add FastCon lamps while the bridge runs, and each appears in
+# Home Assistant as a light with its own name. No change to this config and no new firmware. Not yet tried on real lamps.
+# Include it after the fastcon package:
+#   packages:
+#     fastcon: !include packages/fastcon.yaml
+#     fastcon_lamp_slots: !include packages/fastcon_lamp_slots.yaml
+#   substitutions:
+#     fastcon_lamp_slots: "20"     # how many lamps can be added, 1 to 32; more need a new firmware
+# After each change the bridge restarts by itself, so that Home Assistant reads the lights again. Lights in your YAML then
+# show "off" unless they have `restore_mode: RESTORE_DEFAULT_OFF`. Needs ESPHome 2026.10 or newer.
+substitutions:
+  fastcon_lamp_slots: "20"
+
+fastcon:
+  lamp_slots:
+    id: fastcon_lamp_slots
+    count: ${fastcon_lamp_slots}
+    # "<lamps>/<slots>", then the result of the last action or why it was refused.
+    status:
+      name: "FastCon lamp slots"
+
+    # One Home Assistant event per lamp after fastcon_slot_list. All values are text. light_id "0": the list is empty.
+    # light: "yes", "after the restart", or why the lamp has no light.
+    on_slot:
+    - homeassistant.event:
+        event: esphome.fastcon_lamp_slot
+        data:
+          light_id: !lambda return to_string(slot.light_id);
+          key_number: !lambda return to_string(slot.kvno);
+          light_type: !lambda return slot.light_type;
+          name: !lambda return slot.name;
+          device_id: !lambda return slot.device_id;
+          light: !lambda return slot.has_light;
+          used: !lambda return to_string(slot.used);
+          slots: !lambda return to_string(slot.slots);
+
+api:
+  actions:
+  # Lists the lamps that were added, as esphome.fastcon_lamp_slot events and in the log. Nothing is sent to the lamps.
+  - action: fastcon_slot_list
+    then:
+    - lambda: id(fastcon_lamp_slots).report();
+  # Pair one lamp that is in pairing mode and give it a light. device_id: its 12 hex digits, from the bridge's log.
+  # seconds 0 = 120. force: also if the bridge knows this light ID on another key (never if another lamp here has it).
+  - action: fastcon_slot_pair
+    variables:
+      light_id: int
+      name: string
+      device_id: string
+      seconds: int
+      force: bool
+    then:
+    - lambda: id(fastcon_lamp_slots).pair_lamp(light_id, name, device_id, seconds, force);
+  # Give a light to a lamp that is on your mesh key already. light_type: rgbcw, rgbw, rgb, cct or dimmable.
+  # key_number: 0 unless you use several keys.
+  - action: fastcon_slot_add
+    variables:
+      light_id: int
+      name: string
+      light_type: string
+      key_number: int
+    then:
+    - lambda: id(fastcon_lamp_slots).add_lamp(light_id, name, light_type, key_number);
+  - action: fastcon_slot_rename
+    variables:
+      light_id: int
+      name: string
+    then:
+    - lambda: id(fastcon_lamp_slots).rename_lamp(light_id, name);
+  - action: fastcon_slot_set_type
+    variables:
+      light_id: int
+      light_type: string
+    then:
+    - lambda: id(fastcon_lamp_slots).set_lamp_type(light_id, light_type);
+  # Only the bridge forgets the lamp. Nothing is sent to it: it keeps its light ID and key.
+  - action: fastcon_slot_remove
+    variables:
+      light_id: int
+    then:
+    - lambda: id(fastcon_lamp_slots).remove_lamp(light_id);

@@ -36,4 +36,48 @@ cv.sensitive = masks_keys
 del esp32_ble.register_gap_scan_event_handler
 assert "fastcon needs a newer ESPHome than" in message("fastcon"), message("fastcon")
 esp32_ble.register_gap_scan_event_handler = scan_events
+
+# lamp_slots needs more of ESPHome than the rest, and says so by itself.
+from esphome.components.fastcon import lamp_slots as slots  # noqa: E402
+
+
+
+def slots_message():
+    try:
+        return f"accepted {len(slots.validate_lamp_slots(2)['lights'])}"
+    except cv.Invalid as e:
+        return str(e)
+
+
+assert slots_message() == "accepted 2", slots_message()
+this = slots.ESPHOME_VERSION
+for version, refused in (("2025.12.7", True), ("2026.9.4", True), ("2026.10.0b1", False), ("2027.1.0-dev", False)):
+    slots.ESPHOME_VERSION = version
+    text = slots_message()
+    assert text.startswith(f"lamp_slots needs ESPHome 2026.10 or newer, this is {version}.") == refused, text
+slots.ESPHOME_VERSION = this
+# A newer ESPHome that changed what the slots use of it: each of the things looked for, and a file that is gone.
+read = pathlib.Path.read_text
+for path, code in (
+    ("core/entity_base.h", "void configure_entity_("),
+    ("core/device.h", "void set_device_id("),
+    ("core/device.h", "void set_name("),
+    ("components/light/light_state.h", "void stop_effect_("),
+    ("components/light/light_state.h", "void set_immediately_("),
+):
+    pathlib.Path.read_text = lambda self, *a, path=path, code=code, **k: (
+        read(self, *a, **k).replace(code, "void other(") if self.as_posix().endswith(path) else read(self, *a, **k)
+    )
+    text = slots_message()
+    assert text.startswith(f"lamp_slots does not work with ESPHome {this} yet") and code in text, text
+
+
+def gone(self, *a, **k):
+    raise FileNotFoundError(self)
+
+
+pathlib.Path.read_text = gone
+assert "does not work with ESPHome" in slots_message(), slots_message()
+pathlib.Path.read_text = read
+assert slots_message() == "accepted 2", slots_message()
 print("old ESPHome: ok")

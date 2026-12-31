@@ -21,13 +21,14 @@ export const signalParts = (s, now) => [
   rows([["Answers", s.queries ? `${s.answered ?? 0} of ${count(s.queries, "question")}` : null], ["Last heard", age(s.heardAt, now)],
     s.verdict && ["Last command", JUDGED[s.verdict]]])];
 
+export const pickWay = (act, lamp) => choose("Send commands through", [[null, "Automatic", "The bridge that reaches the lamp best."],
+  ...lamp.ways.map(w => [w.id, w.bridge, w.reach === "ok" ? null : "Offline now"])], lamp.pinned, way => act.way(lamp.id, way));
+
 export function waysCard({view, now, act}, lamp) {
   const used = lamp.ways.find(w => w.id === lamp.used), pinned = lamp.ways.find(w => w.id === lamp.pinned);
-  const pick = () => choose("Send commands through", [[null, "Automatic", "The bridge that reaches the lamp best."],
-    ...lamp.ways.map(w => [w.id, w.bridge, w.reach === "ok" ? null : "Offline now"])], lamp.pinned, way => act.way(lamp.id, way));
   const apart = w => act.same(lamp.ways.filter(o => o !== w).map(o => [w.id, o.id]), false);
   return card({"aria-labelledby": "ways"}, h("h2", {id: "ways"}, `${lamp.ways.length} bridges reach this lamp`),
-    rows([["Send commands through", pinned ? pinned.bridge : ["Automatic", h("small", null, `now ${used.bridge}`)], iconButton("edit", "Choose the bridge", pick)]]),
+    rows([["Send commands through", pinned ? pinned.bridge : ["Automatic", h("small", null, `now ${used.bridge}`)], iconButton("edit", "Choose the bridge", () => pickWay(act, lamp))]]),
     pinned && pinned !== used && h("p", {class: "caution"}, icon("warn"), `${pinned.bridge} can't reach the lamp now. Until it can, commands go through ${used.bridge}.`),
     h("p", {class: "quiet"}, "Each command goes through one bridge only. In Home Assistant, every bridge keeps its own light."),
     lamp.ways.map(w => h("div", {class: "part way"}, h("h3", null, w.bridge, w === used && h("span", {class: "status good"}, icon("check"), "In use")),

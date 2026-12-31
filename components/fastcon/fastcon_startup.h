@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Chris Valentino
+#pragma once
+// The lamps' real state after a restart (ask_after_start). The bridge restarts, the lamps don't: until a lamp answers or
+// gets a command, its light entity only shows what ESPHome restored. This plans the questions of the first minutes: every
+// lamp in the first round, then only those still silent, with growing pauses, and an end. A lamp often misses a question,
+// so a single round is not enough; asking for ever is what readback is for. Which lamps, and when; the asking itself is
+// fastcon_startup.cpp's. Pure C++ with the clock passed in (tests/fastcon/startup_test.cpp).
+#include <algorithm>
+#include <cstdint>
+#include <vector>
+
+namespace esphome {
+namespace fastcon {
+
+class StartupAsk {
+ public:
+  static constexpr uint32_t FIRST_MS = 10000;  // Wi-Fi, a bridge link and lamps that got power at the same moment come first
+  static constexpr uint8_t ROUNDS = 6;
+  static constexpr uint8_t SPAN = 104;  // light IDs one question can hold: the lowest and the 103 above it
+  // The pause before a lamp's next question, after its 1st, 2nd... unanswered one. About 19 minutes in all.
+  static constexpr uint32_t PAUSE_MS[ROUNDS - 1] = {20000, 60000, 180000, 300000, 600000};
+
+  // What the bridge knows about a lamp since its start.
+  enum class Known : uint8_t { NO, COMMANDED, HEARD };
+
+  void begin(uint32_t now) {
+    this->begun_ = true;
+    for (auto &l : this->lights_)
+      l.at = now + FIRST_MS;
+  }
+  void add(uint8_t id, uint32_t now) {
+    if (id == 0 || this->find_(id) != nullptr)
+      return;
+    Light l;
+    l.id = id;
+    l.at = now + FIRST_MS;
+    this->lights_.push_back(l);
+  }
+  void remove(uint8_t id) {
+    this->lights_.erase(std::remove_if(this->lights_.begin(), this->lights_.end(),
+                                       [id](const Light &l) { return l.id == id; }),
+                        this->lights_.end());
+  }
+
+  // A command for this light was queued: what it asks for is newer than any answer to an older question. Nothing more is
+  // asked here. 0 = a group or the whole mesh, and nobody knows whether this lamp is in it: it is still asked, later (its
+  // light ignores answers for a moment after such a command).
+  void commanded(uint8_t id) {
+    for (auto &l : this->lights_)
+      if (l.id == id && l.known == Known::NO) {
+        l.known = Known::COMMANDED;
+        this->changed_ = true;
+      }
+  }
+  // Its light entity took over an answer.
+  void heard(uint8_t id) {
+    Light *l = this->find_(id);
+    if (l != nullptr && l->known != Known::HEARD) {
+      this->changed_ |= l->known == Known::NO;
+      l->known = Known::HEARD;
+    }
+  }
+
+  // The lights to ask about now, at most `max`. asked() must follow when the question went out. `skip(id)`: not now.
+  template<typename Skip> uint8_t next(uint32_t now, uint8_t *out, uint8_t max, const Skip &skip) {
+    if (!this->begun_ || (this->asked_ && now - this->asked_at_ < this->wait_ms_))
+      return 0;
+    this->asked_ = false;
+    uint8_t n = 0, low = 0, high = 0;
+    for (auto &l : this->lights_) {
+      if (!this->open_(l))
+        continue;
+      if (static_cast<int32_t>(now - l.at) < 0)
+        continue;
+      l.at = now;  // so a long wait never looks like the future again
+      const uint8_t lo = n == 0 ? l.id : std::min(low, l.id), hi = n == 0 ? l.id : std::max(high, l.id);
+      if (n >= max || hi - lo >= SPAN || skip(l.id))
+        continue;
+      low = lo;
+      high = hi;
+      out[n++] = l.id;
+    }
+    return n;
+  }
+  // `wait_ms`: the time for its answers; no other question before that.
+  void asked(const uint8_t *ids, uint8_t count, uint32_t now, uint32_t wait_ms) {
+    this->asked_ = true;
+    this->asked_at_ = now;
+    this->wait_ms_ = wait_ms;
+    this->last_.assign(ids, ids + count);
+    for (uint8_t i = 0; i < count; i++)
+      if (Light *l = this->find_(ids[i])) {
+        l->at = now + wait_ms + (l->tries < ROUNDS - 1 ? PAUSE_MS[l->tries] : 0);
+        if (l->tries < 255)
+          l->tries++;
+      }
+  }
+  // The last question never went out, or nobody listened for its answers: it doesn't count, and is asked again soon.
+  void not_asked(uint32_t now) {
+    if (!this->asked_within(this->wait_ms_, now))
+      return;
+    this->asked_ = false;
+    for (uint8_t id : this->last_)
+      if (Light *l = this->find_(id)) {
+        l->at = now + AGAIN_MS;
+        if (l->tries > 0)
+          l->tries--;
+      }
+  }
+
+  Known known(uint8_t id) const {
+    for (const auto &l : this->lights_)
+      if (l.id == id)
+        return l.known;
+    return Known::COMMANDED;  // not one of ours: nothing to say about it
+  }
+  bool has(uint8_t id) const {
+    return std::any_of(this->lights_.begin(), this->lights_.end(), [id](const Light &l) { return l.id == id; });
+  }
+  // The latest question went out less than `ms` ago.
+  bool asked_within(uint32_t ms, uint32_t now) const { return this->asked_ && now - this->asked_at_ < ms; }
+  // Nothing left to ask or to wait for: every lamp is known, or was silent in every round.
+  bool finished(uint32_t now) const {
+    return !this->asked_within(this->wait_ms_, now) && std::none_of(this->lights_.begin(), this->lights_.end(), [this](const Light &l) { return this->open_(l); });
+  }
+  // Which lamps are known has changed since the last call.
+  bool take_changed() {
+    const bool was = this->changed_;
+    this->changed_ = false;
+    return was;
+  }
+  std::vector<uint8_t> not_heard() const {
+    std::vector<uint8_t> out;
+    for (const auto &l : this->lights_)
+      if (l.known == Known::NO)
+        out.push_back(l.id);
+    std::sort(out.begin(), out.end());
+    return out;
+  }
+  size_t size() const { return this->lights_.size(); }
+
+ protected:
+  static constexpr uint32_t AGAIN_MS = 3000;
+  struct Light {
+    uint8_t id{0}, tries{0};
+    Known known{Known::NO};
+    uint32_t at{0};
+  };
+  bool open_(const Light &l) const { return l.known == Known::NO && l.tries < ROUNDS; }
+  Light *find_(uint8_t id) {
+    for (auto &l : this->lights_)
+      if (l.id == id)
+        return &l;
+    return nullptr;
+  }
+  std::vector<Light> lights_;
+  std::vector<uint8_t> last_;  // whom the last question asked
+  bool begun_{false}, asked_{false}, changed_{true};
+  uint32_t asked_at_{0}, wait_ms_{0};
+};
+
+}  // namespace fastcon
+}  // namespace esphome

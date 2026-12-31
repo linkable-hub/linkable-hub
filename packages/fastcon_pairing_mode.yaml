@@ -1,0 +1,83 @@
+# What the bridge does with a FastCon / BRMesh lamp that offers itself for pairing: never pair it (the default), ask you
+# first, or pair it automatically. Use it together with packages/fastcon.yaml. New, not tried on a real lamp yet.
+# What each mode does and its limits: docs/protocols/fastcon.md, "Pairing modes".
+# To start with another mode or other limits, set them in your own YAML:
+#   fastcon:
+#     pairing_mode:
+#       mode: ask
+fastcon:
+  pairing_mode:
+    id: fastcon_pairing_mode
+    mode: never
+    limit: 10          # automatic: at most this many lamps, then it asks
+    min_signal: -80dB  # automatic: weaker lamps are asked about, they may be a neighbor's
+    # The lamp numbers (light IDs) the bridge may give by itself. If other lamps of this network were paired with the phone
+    # app, start above their numbers: the bridge doesn't know them.
+    first_number: 1
+    last_number: 255
+    offers:
+      name: "FastCon pairing offers"
+    # One Home Assistant event per lamp and change. `lamp` is what the actions below want. event: offered, accepted,
+    # paired, unsure, failed, ignored, gone.
+    on_offer:
+    - homeassistant.event:
+        event: esphome.fastcon_pairing_offer
+        data:
+          event: !lambda return offer.event;
+          lamp: !lambda return offer.lamp;
+          light_id: !lambda return to_string(offer.light_id);
+          type: !lambda return to_string(offer.type);
+          light_type: !lambda return offer.light_type;
+          signal: !lambda return to_string(offer.signal);
+          reason: !lambda return offer.reason;
+          name: !lambda return offer.name;
+    on_mode:
+    - lambda: |-
+        const bool timed = mode.rfind("timed:", 0) == 0;
+        id(fastcon_pairing_mode_select).publish_state(timed ? "Automatic for a set time" : mode == "auto" ? "Automatic (experimental)" : mode == "ask" ? "Ask first" : "Never");
+
+select:
+- platform: template
+  id: fastcon_pairing_mode_select
+  name: "FastCon pairing mode"
+  icon: mdi:lightbulb-auto-outline
+  entity_category: config
+  options:
+  - "Never"
+  - "Ask first"
+  - "Automatic (experimental)"   # until you change it
+  - "Automatic for a set time"   # 10 minutes; fastcon_pairing_mode below takes any time
+  set_action:
+  - lambda: |-
+      if (x == "Never") id(fastcon_pairing_mode).set_mode("never");
+      else if (x == "Ask first") id(fastcon_pairing_mode).set_mode("ask");
+      else if (x == "Automatic (experimental)") id(fastcon_pairing_mode).set_mode("auto");
+      else id(fastcon_pairing_mode).set_mode("auto", 10);
+
+api:
+  actions:
+  # mode: never, ask or auto. minutes: 0 = until changed; with auto up to 1440, then the mode from before again.
+  - action: fastcon_pairing_mode
+    variables:
+      mode: string
+      minutes: int
+    then:
+    - lambda: id(fastcon_pairing_mode).set_mode(mode, minutes);
+  # Pair a lamp that offered itself. light_id 0 = the next free number. Switch the lamp off and on after this if it isn't
+  # paired within a few seconds: it answers only for a short time after it was switched on. The bridge tries for 3 minutes.
+  - action: fastcon_offer_accept
+    variables:
+      lamp: string
+      light_id: int
+      name: string
+    then:
+    - lambda: id(fastcon_pairing_mode).accept(lamp, light_id, name);
+  # Don't report this lamp again, also after a restart.
+  - action: fastcon_offer_ignore
+    variables:
+      lamp: string
+    then:
+    - lambda: id(fastcon_pairing_mode).ignore(lamp);
+  - action: fastcon_offer_forget_ignored
+    then:
+    - lambda: id(fastcon_pairing_mode).forget_ignored();

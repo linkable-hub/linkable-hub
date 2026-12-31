@@ -31,9 +31,7 @@ class ShowFiles(unittest.TestCase):
         files = sorted(p.stem for p in (ROOT / "components/light_shows/shows").glob("*.yaml"))
         self.assertEqual(files, ["breathing", "chase", "roll_the_dice"])
         for name in files:
-            show = show_file.load(ROOT / f"components/light_shows/shows/{name}.yaml")
-            self.assertFalse(show["flashes"], name)
-            self.assertIsNone(show_file.flashes(show["steps"]), name)
+            show_file.load(ROOT / f"components/light_shows/shows/{name}.yaml")
 
     def test_bytes(self):
         # The layout of show_format.h; tests/light_shows/player_test.cpp reads the same bytes.
@@ -60,7 +58,6 @@ class ShowFiles(unittest.TestCase):
         self.refused("lambda: 'return 1;'\n" + GOOD, "unknown field 'lambda'")
         self.refused("repeat: 1001\n" + GOOD, "repeat")
         self.refused("repeat: -1\n" + GOOD, "repeat")
-        self.refused("flashes: 1\n" + GOOD, "flashes must be true or false")
         self.refused("format: 1\nname: x\nsteps: []", "1 to 64")
         self.refused(steps(*["hold: {time: 2s}"] * 65), "1 to 64")
         self.assertEqual(len(parse(steps(*["hold: {time: 2s}"] * 64))["steps"]), 64)
@@ -87,7 +84,7 @@ class ShowFiles(unittest.TestCase):
         self.refused(steps("hold: {time: 2s, id: 5}"), "unknown field 'id'")
         self.refused(steps("hold: {time: 2s}\n  lamps: [3, 4]"), "lamps is one of")
         self.refused(steps("hold: {time: 2s}\n  lamps: 3"), "lamps is one of")
-        for time in ("50ms", "601s", "11min", "-1s", ".inf", ".nan", "2h", "true", "[1]", "''"):
+        for time in ("49ms", "601s", "11min", "-1s", ".inf", ".nan", "2h", "true", "[1]", "''"):
             self.refused(steps(f"hold: {{time: {time}}}"), "expected a time")
         self.assertEqual(parse(steps("hold: {time: 2.5}"))["steps"][0]["time"], 2500)
         # Numbers that Python can't multiply as a float or write out: refused like any other, not a crash.
@@ -106,22 +103,23 @@ class ShowFiles(unittest.TestCase):
         for color in ("mauve", "'#12345'", "'#000000'", "[1, 2, 3]", "7"):
             self.refused(steps(f"fade: {{to: 50, time: 2s, color: {color}}}"), "color")
         self.refused(steps("breathe: {low: 50, high: 50, period: 4s, time: 9s}"), "low must be below high")
-        self.refused(steps("breathe: {low: 5, high: 50, period: 100ms, time: 9s}"), "expected a time from 200 ms")
+        self.refused(steps("breathe: {low: 5, high: 50, period: 99ms, time: 9s}"), "expected a time from 100 ms")
+        self.refused(steps("chase: {level: 50, back_level: 5, step: 49ms, time: 9s}"), "expected a time from 50 ms")
         self.refused(steps("chase: {level: 50, back_level: 5, step: 1s, time: 9s, width: 0}"), "width")
         self.refused(steps("land: {turn: 2s, time: 9s, colors: []}"), "1 to 24")
         self.refused(steps("land: {turn: 2s, time: 9s, colors: [white]}"), "white")
         many = "land: {turn: 2s, time: 9s, colors: [" + ", ".join(["red"] * 13) + "]}"
         self.refused(steps(many, many), "more than 24 colors")
 
-    def test_flashes_need_the_flag(self):
-        for fast in (["breathe: {low: 5, high: 100, period: 900ms, time: 9s}"], ["spin: {turn: 500ms, time: 9s}"],
-                     ["chase: {level: 100, back_level: 5, step: 500ms, time: 9s}"],
-                     ["fade: {to: 100, time: 300ms}", "fade: {to: 1, time: 300ms}"],
-                     ["fade: {to: 100, time: 300ms}", "hold: {time: 9s}", "fade: {to: 1, time: 300ms}"]):
-            self.refused(steps(*fast), "flashes: true")
-            self.assertEqual(parse(steps(*fast, head="flashes: true\n"))["data"][3], 1)
-        parse(steps("chase: {level: 100, back_level: 5, step: 600ms, time: 9s}"))
-        parse(steps("fade: {to: 100, time: 300ms}", "hold: {time: 9s}"))
+    def test_fast_shows(self):
+        for fast in (["breathe: {low: 5, high: 100, period: 100ms, time: 9s}"], ["spin: {turn: 100ms, time: 9s}"],
+                     ["chase: {level: 100, back_level: 1, step: 50ms, time: 9s}"],
+                     ["fade: {to: 100, time: 50ms}", "fade: {to: 1, time: 50ms}"]):
+            parse(steps(*fast))
+
+    def test_old_flag_changes_nothing(self):
+        for value in ("true", "false", "1"):
+            self.assertEqual(parse(f"flashes: {value}\n" + GOOD)["data"], parse(GOOD)["data"])
 
     def test_documented(self):
         doc = (ROOT / "docs/SHOWS.md").read_text(encoding="utf-8")
@@ -141,11 +139,6 @@ class ShowFiles(unittest.TestCase):
                 out = subprocess.run([*tool, name, "--lamps", "5", "--seconds", "40", "--svg", str(svg)], check=True,
                                      capture_output=True, text=True, timeout=200).stdout
                 self.assertLessEqual(int(re.search(r"(\d+) in the busiest second", out)[1]), 20)
-                per_lamp, together = re.search(r"limit 2\): ([\d.]+) in one lamp, ([\d.]+) in all", out).groups()
-                # A lamp that runs through the colors gets brighter more often than any one color does: at most 1 a second
-                # in each color, 1.5 in brightness.
-                self.assertLessEqual(float(per_lamp), 1.5 if name == "roll_the_dice" else 1.0, name)
-                self.assertLessEqual(float(together), 2.0, name)
                 self.assertNotIn("behind the file", out, name)
                 self.assertEqual(svg.read_text().count("lamp 5<"), 1)
             bad = Path(tmp) / "bad.yaml"

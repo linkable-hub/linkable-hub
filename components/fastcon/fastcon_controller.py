@@ -24,8 +24,11 @@ import esphome.final_validate as fv
 import esphome.config_validation as cv
 from esphome.components import esp32_ble, text_sensor
 from esphome import automation
-from esphome.const import CONF_ID, CONF_NAME, CONF_TRIGGER_ID, ENTITY_CATEGORY_DIAGNOSTIC
+from esphome.const import CONF_ID, CONF_NAME, CONF_PLATFORM, CONF_TRIGGER_ID, ENTITY_CATEGORY_DIAGNOSTIC
 from esphome.const import __version__ as ESPHOME_VERSION
+from esphome.core import CORE
+
+from .pairing_mode import PAIRING_MODE_SCHEMA, pairing_mode_to_code
 
 # The controller only needs the BLE stack, not a GATT server or the always-on scanner of
 # esp32_ble_tracker: both compete with the advertisements that carry the light commands. It
@@ -67,7 +70,10 @@ CONF_ON_LAMP_STATE = "on_lamp_state"
 # SDK commands that change stored lamp settings (groups, scenes, power-loss mode, lock, ...): off by default.
 CONF_ALLOW_PERSISTENT_COMMANDS = "allow_persistent_commands"
 CONF_MESH_KEY_KVNO = "mesh_key_kvno"   # version number of mesh_key in the key ring
+CONF_PAIRING_MODE = "pairing_mode"    # a lamp that offers itself: never, ask or auto (pairing_mode.py)
 CONF_KEY_RING = "key_ring"            # text sensor "active=K keys=a,b lights=crc" (no key material)
+# Prepared lights for lamps added while the bridge runs (lamp_slots.py). Without it nothing of it is compiled in.
+CONF_LAMP_SLOTS = "lamp_slots"
 LAMP_KINDS = {"color": 0, "rgbcw": 0, "rgbw": 0, "rgb": 0, "cct": 1, "dimmable": 2}
 
 DEFAULT_ADV_INTERVAL_MIN = 0x20
@@ -123,13 +129,14 @@ LinkStatsReport = fastcon_ns.struct("LinkStatsReport")
 LinkStatsReportConstRef = LinkStatsReport.operator("ref").operator("const")
 LinkStatsTrigger = fastcon_ns.class_("LinkStatsTrigger", automation.Trigger.template(LinkStatsReportConstRef))
 CONF_ON_LINK_STATS = "on_link_stats"
-# Delivery manager (fastcon_delivery.cpp, opt-in): lamp_set is confirmed by read-back and resent (backing off: every
-# fast_interval x 1, 2, 4, ... up to fast_phase, then every slow_interval) until it is, someone else changes the lamp
-# ("overridden") or give_up passes. Without
+# Delivery manager (fastcon_delivery.cpp, opt-in): lamp_set is confirmed by read-back and resent (after
+# fast_interval x 1, 2, 4, ... until the gap is fast_max_gap, then every fast_max_gap up to fast_phase, then every
+# slow_interval) until it is, someone else changes the lamp ("overridden") or give_up passes. Without
 # the block (or with enabled: false) nothing changes: the generated code and every frame on air are as before.
 CONF_DELIVERY = "delivery"
 CONF_ENABLED = "enabled"
 CONF_FAST_INTERVAL = "fast_interval"
+CONF_FAST_MAX_GAP = "fast_max_gap"
 CONF_FAST_PHASE = "fast_phase"
 CONF_SLOW_INTERVAL = "slow_interval"
 CONF_GIVE_UP = "give_up"
@@ -158,6 +165,11 @@ CONF_READBACK = "readback"
 CONF_SETTLE = "settle"
 CONF_POLL_INTERVAL = "poll_interval"
 
+# After a start, ask the lamps of the lights with state_from_replies for their state (fastcon_startup.cpp). The default is
+# yes, except beside a Bluetooth proxy (esp32_ble_tracker), whose scan the listening would disturb.
+CONF_ASK_AFTER_START = "ask_after_start"
+CONF_NOT_HEARD = "not_heard"  # text sensor: the lamps whose state is not known since the start
+
 
 def _ms(lo, hi):
     return cv.All(cv.positive_time_period_milliseconds,
@@ -177,6 +189,7 @@ DELIVERY_SCHEMA = cv.All(
         {
             cv.Optional(CONF_ENABLED, default=True): cv.boolean,
             cv.Optional(CONF_FAST_INTERVAL, default="1s"): _ms(500, 10000),
+            cv.Optional(CONF_FAST_MAX_GAP, default="10min"): _ms(500, 600000),
             cv.Optional(CONF_FAST_PHASE, default="32s"): _ms(1000, 600000),
             cv.Optional(CONF_SLOW_INTERVAL, default="60s"): _ms(1000, 600000),
             cv.Optional(CONF_GIVE_UP, default="3min"): _ms(1000, 3600000),
@@ -230,6 +243,13 @@ def _unique_lamp_ids(lamps):
             raise cv.Invalid(f"Lamp ID {lamp[CONF_LAMP_ID]} is listed twice")
         seen.add(lamp[CONF_LAMP_ID])
     return lamps
+
+
+def _lamp_slots(value):
+    # lamp_slots.py imports light.py, which imports this file.
+    from .lamp_slots import validate_lamp_slots
+
+    return validate_lamp_slots(value)
 
 
 def _supported_esphome(config):
@@ -289,7 +309,9 @@ CONFIG_SCHEMA = cv.All(_supported_esphome, cv.Schema(
             icon="mdi:key-chain-variant", entity_category=ENTITY_CATEGORY_DIAGNOSTIC
         ),
         cv.Optional(CONF_LAMPS, default=[]): cv.All(cv.ensure_list(LAMP_SCHEMA), _unique_lamp_ids),
+        cv.Optional(CONF_LAMP_SLOTS): _lamp_slots,
         cv.Optional(CONF_PAIRING_WATCH, default=False): cv.boolean,
+        cv.Optional(CONF_PAIRING_MODE): PAIRING_MODE_SCHEMA,
         cv.Optional(CONF_ECHO_WATCH, default=False): cv.boolean,
         cv.Optional(CONF_ON_PAIRING_SEEN): automation.validate_automation(
             {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(PairingSeenTrigger)}
@@ -308,6 +330,10 @@ CONFIG_SCHEMA = cv.All(_supported_esphome, cv.Schema(
             {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(DeliveryTrigger)}
         ),
         cv.Optional(CONF_READBACK): _readback,
+        cv.Optional(CONF_ASK_AFTER_START): cv.boolean,
+        cv.Optional(CONF_NOT_HEARD): text_sensor.text_sensor_schema(
+            icon="mdi:lightbulb-question", entity_category=ENTITY_CATEGORY_DIAGNOSTIC
+        ),
         cv.Optional(CONF_ON_LAMP_REPORT): automation.validate_automation(
             {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(LampReportTrigger)}
         ),
@@ -334,10 +360,33 @@ def _final_validate(config):
     for other in ("esp32_ble_server", "esp32_ble_beacon"):
         if other in full:
             raise cv.Invalid(f"fastcon sends commands as BLE advertisements and cannot share them with {other}")
+    if config.get(CONF_LAMP_SLOTS):
+        from .lamp_slots import final_validate
+
+        final_validate(config[CONF_LAMP_SLOTS])
+    if CONF_NOT_HEARD in config and not _asks_after_start(config, full):
+        raise cv.Invalid(
+            f"{CONF_NOT_HEARD} needs {CONF_ASK_AFTER_START}: true and a light or lamp_slots with state_from_replies: true",
+            path=[CONF_NOT_HEARD],
+        )
     return config
 
 
 FINAL_VALIDATE_SCHEMA = _final_validate
+
+
+def _asks_after_start(config, full):
+    """Only for lights that show what the lamps answer. Without one, the generated code stays as it was."""
+    lights = full.get("light", [])
+    slots = config.get(CONF_LAMP_SLOTS) or {}
+    if not slots.get("state_from_replies") and not any(
+        light.get(CONF_PLATFORM) == "fastcon"
+        and light.get("state_from_replies")
+        and light.get("controller_id") == config[CONF_ID]
+        for light in lights
+    ):
+        return False
+    return config.get(CONF_ASK_AFTER_START, "esp32_ble_tracker" not in full)
 
 
 async def to_code(config):
@@ -381,7 +430,8 @@ async def to_code(config):
         cg.add(var.set_delivery_timing(delivery[CONF_FAST_INTERVAL].total_milliseconds,
                                        delivery[CONF_FAST_PHASE].total_milliseconds,
                                        delivery[CONF_SLOW_INTERVAL].total_milliseconds,
-                                       delivery[CONF_GIVE_UP].total_milliseconds))
+                                       delivery[CONF_GIVE_UP].total_milliseconds,
+                                       delivery[CONF_FAST_MAX_GAP].total_milliseconds))
         cg.add(var.set_delivery_direct_window(delivery[CONF_DIRECT_WINDOW].total_milliseconds))
         cg.add(var.set_delivery_relay_memory(delivery[CONF_RELAY_MEMORY].total_milliseconds))
         cg.add(var.set_delivery_listen(delivery[CONF_LISTEN].total_seconds))
@@ -394,6 +444,10 @@ async def to_code(config):
     if (readback := config.get(CONF_READBACK)) is not None:
         cg.add(var.set_readback(readback[CONF_SETTLE].total_milliseconds,
                                 readback[CONF_POLL_INTERVAL].total_milliseconds))
+    if _asks_after_start(config, CORE.config):
+        cg.add(var.set_ask_after_start(True))
+        if CONF_NOT_HEARD in config:
+            cg.add(var.set_not_heard_sensor(await text_sensor.new_text_sensor(config[CONF_NOT_HEARD])))
     for conf in config.get(CONF_ON_LAMP_REPORT, []):
         trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
         await automation.build_automation(trigger, [(LampReportConstRef, "report")], conf)
@@ -430,6 +484,8 @@ async def to_code(config):
             conf,
         )
     cg.add(var.set_pairing_watch(config[CONF_PAIRING_WATCH]))
+    if CONF_PAIRING_MODE in config:
+        await pairing_mode_to_code(var, config[CONF_PAIRING_MODE])
     for conf in config.get(CONF_ON_PAIRING_SEEN, []):
         trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
         await automation.build_automation(
@@ -454,3 +510,7 @@ async def to_code(config):
              (cg.int32, "group")],
             conf,
         )
+    if config.get(CONF_LAMP_SLOTS):
+        from .lamp_slots import slots_to_code
+
+        await slots_to_code(var, config[CONF_LAMP_SLOTS], config[CONF_ID])

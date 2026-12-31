@@ -27,6 +27,8 @@ static const uint8_t DEV_CTRL_UPLOAD_PREFIX[] = {0x6d, 0xb6, 0x43, 0x68, 0x93, 0
 const char *FastconController::scan_busy_reason() const {
   if (this->pairing_)
     return this->listen_only_ ? "a FastCon listen is running" : "FastCon pairing is running";
+  if (this->scanning_ && this->pairing_mode_ != nullptr && this->pairing_mode_->listening())
+    return "the bridge is looking for a new FastCon lamp";
   if (this->scanning_)
     return "the FastCon pairing watch scan is running";
   return nullptr;
@@ -134,10 +136,14 @@ void FastconController::gap_scan_event_handler(const esp32_ble::BLEScanResult &s
   if (this->echo_watch_ && this->pairing_)
     this->echo_scan_(scan_result);  // fastcon_echo.cpp: copies of our own frames from relays (hashes only)
   if (!this->pairing_) {
+    if (this->pairing_mode_ != nullptr)
+      this->pairing_mode_->heard(scan_result);  // fastcon_pairing_mode.cpp: lamps that answer its own request
     if (this->watch_)
       this->watch_scan_(scan_result);  // fastcon_watch.cpp: count pairing traffic we did not send
     return;
   }
+  if (this->listen_only_ && this->pairing_mode_ != nullptr)
+    this->pairing_mode_->heard(scan_result);  // its request went out during a listen: both hear the answers
   this->pairing_heard_.adverts++;
   // Replies decoded below take this advert's address and RSSI for the link statistics.
   struct AdvertScope {

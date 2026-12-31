@@ -10,9 +10,7 @@ they show.
 ## Safety
 
 - **Ask before flashing or restarting a bridge, and before lamps change.** Each time.
-- **Flashing light can cause seizures.** If anyone who can see the lamps is sensitive to it, run only `compare` without `--dropout` (it changes
-  no light), or test when they are away. The script changes a lamp's color at most about once in 3 seconds and has no option to go
-  faster. Don't add light shows with `flashes: true` or `fastcon_lamp_identify` without a clear yes.
+- **No light shows and no `fastcon_lamp_identify`** without a clear yes.
 - **One lamp, or a few that you name.** Never all lamps.
 - **Nothing that is stored in a lamp:** no pairing, reset, keys, groups or timers. The script can't send these.
 - **If the bridge doesn't come back after a restart, stop** and look at it. If it is back but lamps ignore it, cut the power of
@@ -26,8 +24,7 @@ An agent asks these questions and waits for the answers:
 1. Which of these do you have: one bridge, a spare bridge, two linked bridges, a webcam, a Bluetooth sniffer?
 2. Which lamps may I use? Where are they, so that you can watch them?
 3. At which hours? Is anyone asleep, or does an automation use these lamps?
-4. Is anyone sensitive to flashing light?
-5. May I update the bridge? May I restart it?
+4. May I update the bridge? May I restart it?
 
 | You have | What you can test |
 |---|---|

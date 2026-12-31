@@ -6,12 +6,16 @@ Unless it says otherwise, none of this is in the firmware yet, and there are no 
 - Bug fixes, and more tries for lamps that don't answer.
 
 **0.2.0: less setup**
-- **New lamps without reflashing.** Pair a lamp, and it appears in Home Assistant by itself.
-- **Pairing modes:** automatic, ask first, never, or automatic for a set time.
-- **The lamps' real state after a restart,** also with one bridge.
-- **Confirmed commands for the normal light controls,** not only for groups and actions.
-- **Normal light controls through the second bridge,** for lamps the first one can't reach. Today that needs a separate
-  action.
+- **New lamps without reflashing.** Pair a lamp, and it appears in Home Assistant by itself. Built
+  ([Lamp slots](protocols/fastcon.md#lamp-slots)), not tried on real lamps yet.
+- **Pairing modes:** never, ask first, or automatic for a set time. Built
+  ([Pairing modes](protocols/fastcon.md#pairing-modes)), not tried on real lamps yet.
+- **The lamps' real state after a restart,** also with one bridge. Built
+  ([After a start](protocols/fastcon.md#after-a-start-ask_after_start)), tried on one lamp.
+- **Confirmed commands for the normal light controls,** not only for groups and actions. Built
+  ([Delivery manager](protocols/fastcon.md#delivery-manager-opt-in)), tried on one lamp.
+- **Normal light controls through the second bridge,** for lamps the first one can't reach. Built
+  ([Two bridges](BRIDGE_LINK.md#lights-that-send-from-the-second-bridge)), tried on five lamps.
 
 **0.3.0: easier to install, plus power, effects and timers**
 - **Install from a web page.** Plug the ESP32 into a computer, open a page in the browser and flash ready-made firmware, the way

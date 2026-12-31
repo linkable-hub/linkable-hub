@@ -7,8 +7,8 @@ description: Test a LinkaBLE Hub version on the user's own BRMesh / FastCon or M
 
 Follow [docs/TESTING_ON_LAMPS.md](../../../docs/TESTING_ON_LAMPS.md) from step 1. It has every command. In short:
 
-1. **Ask first:** what they have (one bridge, a spare, two linked, webcam, sniffer), which lamps, which hours, and whether anyone
-   there is sensitive to flashing light. Offer only the tests that fit.
+1. **Ask first:** what they have (one bridge, a spare, two linked, webcam, sniffer), which lamps and which hours. Offer only
+   the tests that fit.
 2. **Save a way back** before any update: the running firmware file and the config.
 3. **Get a yes** before each flash, before restarts, and before lamps change. Then run `scripts/lamp_test.py`, first with
    `--check`. The `--ok-...` options mean "the person said yes to this, now"; never set them on your own.

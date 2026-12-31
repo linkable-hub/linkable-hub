@@ -6,13 +6,17 @@ import logging
 import os
 import pathlib
 
+from . import imagery
 from .effects import PRESETS, SPEED_MAX
 
 LOG = logging.getLogger("lampui.store")
 EMPTY = {"order": [], "numbers": {}, "kinds": {}, "prefixes": {}, "partners": {}, "stats": {}, "info": {}, "replies": {}, "asked": {},
-         "reports": {}, "entities": {}, "running": {}, "bluetooth": {},
+         "reports": {}, "earlier": {}, "entities": {}, "running": {}, "bluetooth": {},
          # One lamp at several bridges (twins.py): what the user said about two lights, the way to use if one was chosen, the way that is used and since when
-         "same": {}, "pins": {}, "chosen": {}}
+         "same": {}, "pins": {}, "chosen": {},
+         "places": {},                # on the picture of the property: lamp or bridge -> its place, as parts of the width and height
+         # The satellite map: lamp or bridge -> latitude and longitude, when a bridge was really moved, and {"source": the map service} if the user turned it on
+         "ground": {}, "moved": {}, "imagery": {}}
 VERDICTS = ("confirmed", "different", "asking", "no_answer", "unknown")
 MEMBERS_MAX = 255
 
@@ -52,12 +56,24 @@ def _look(value):
 
 
 def _stats(value):
-    names = {"rssi", "heardAt", "queries", "answered", "rate", "at"}        # older settings do not have silent and key
-    return (type(value) is dict and names <= set(value) <= names | {"silent", "key"} and _time(value["at"]) and _maybe(_time, value["heardAt"])
+    names = {"rssi", "heardAt", "queries", "answered", "rate", "at"}        # older settings do not have the others
+    return (type(value) is dict and names <= set(value) <= names | {"silent", "missed", "key", "direct", "relay", "replyMs", "board", "firmware", "restarted"} and _time(value["at"]) and type(value.get("restarted", False)) is bool and _maybe(_time, value["heardAt"])
             and _maybe(lambda v: type(v) is list and len(v) == 2 and all(map(_time, v)), value.get("silent"))
-            and _maybe(_whole, value.get("key"), 0, 255)
+            and _maybe(_whole, value.get("key"), 0, 255) and _maybe(_whole, value.get("missed"), 0, 10**12) and all(_maybe(_text, value.get(n)) for n in ("board", "firmware"))
+            and all(_maybe(lambda v: type(v) is list and len(v) == 2 and all(_whole(i, 0, 10**9) for i in v), value.get(n)) for n in ("direct", "relay"))
             and _maybe(lambda v: type(v) is list and len(v) == 3 and all(_whole(i, -200, 200) for i in v), value["rssi"])
+            and _maybe(lambda v: type(v) is list and len(v) == 3 and all(_whole(i, 0, 10**6) for i in v), value.get("replyMs"))
             and all(_maybe(_whole, value[n], 0, 10**12) for n in ("queries", "answered", "rate")))
+
+
+def good_place(value):
+    return type(value) is dict and set(value) == {"x", "y"} and all(type(v) in (int, float) and 0 <= v <= 1 for v in value.values())
+
+
+def good_spot(value):
+    """A latitude and a longitude that a web map can show."""
+    return (type(value) is dict and set(value) == {"lat", "lon"} and all(type(v) in (int, float) for v in value.values())
+            and -85.05 <= value["lat"] <= 85.05 and -180 <= value["lon"] <= 180)
 
 
 def _info(value):
@@ -69,7 +85,9 @@ def _info(value):
 def _report(value):
     """What a bridge last told of a lamp (esphome.fastcon_lamp_report)."""
     names = {"verdict", "signal", "best", "by", "questions", "answers", "heardAt", "at"}
-    return (type(value) is dict and set(value) == names and value["verdict"] in VERDICTS and value["by"] in ("this", "other") and _time(value["at"])
+    # known: only there, and then false, while the bridge has neither heard nor commanded the lamp since its start.
+    return (type(value) is dict and set(value) - {"known"} == names and value.get("known", False) is False
+            and value["verdict"] in VERDICTS and value["by"] in ("this", "other") and _time(value["at"])
             and _maybe(_time, value["heardAt"]) and all(_maybe(_whole, value[n], -200, 0) for n in ("signal", "best"))
             and all(_maybe(_whole, value[n], 0, 10**12) for n in ("questions", "answers")))
 
@@ -89,8 +107,9 @@ def _running(value):
 
 
 ENTRY = {"numbers": lambda v: _whole(v, 1, 255), "kinds": lambda v: v in ("lamp", "group"), "prefixes": _text, "partners": _text, "stats": _stats, "info": _info,
-         "replies": lambda v: _look(v) and len(v) == 4, "asked": _look, "reports": _report, "entities": good_entity,
-         "running": _running, "bluetooth": _text, "same": lambda v: v in ("same", "not"), "pins": _time, "chosen": _time}
+         "replies": lambda v: _look(v) and len(v) == 4, "asked": _look, "reports": _report, "earlier": _time, "entities": good_entity,
+         "running": _running, "bluetooth": _text, "same": lambda v: v in ("same", "not"), "pins": _time, "chosen": _time, "places": good_place,
+         "ground": good_spot, "moved": _time, "imagery": imagery.good_source}
 
 
 def clean(saved):

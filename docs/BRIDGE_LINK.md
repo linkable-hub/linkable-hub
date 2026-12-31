@@ -19,11 +19,12 @@ What to expect:
   out if it gets weaker. It reconnects by itself, which can take half a minute or more, and lamps near the secondary
   aren't checked until then.
 - **Restarting the primary,** for example after an update: lamps can show as off until the link is back and they have been
-  read.
+  read. The first questions are asked about 10 seconds after the start ([details](protocols/fastcon.md#after-a-start-ask_after_start)).
 - **Updating:** both bridges should run the same version.
 
-It does one thing between two fixed bridges, set up by hand in YAML. There is no election, no shared state, no failover
-of light entities to the other bridge, no joining of new bridges and no support for more than two.
+It does one thing between two fixed bridges, set up by hand in YAML. There is no election, no shared state, no joining
+of new bridges and no support for more than two. Lights send from the primary unless you
+[choose otherwise per light](#lights-that-send-from-the-second-bridge).
 
 ## Setup
 
@@ -98,6 +99,13 @@ write the path to it, for example `!include ../linkable-hub/packages/fastcon.yam
 
 Both bridges need the FastCon mesh key of the lamps they drive, as before. The link never carries it.
 If you use more than one key, tell both bridges which lamp is on which (`fastcon_set_light_kvno`).
+For a second key, call these on each of the two bridges, with the same values:
+
+1. `fastcon_set_key(2, "<the second key, 8 hex digits>", false)`: puts it in the bridge as key number 2. `false`: new lamps are
+   still paired with the key used so far.
+2. `fastcon_set_light_kvno([<light IDs>], 2)`: these lamps are on key number 2.
+
+Both are kept through a restart. If only one bridge knows it, the other sends to those lamps with the wrong key, and they don't react.
 
 | Option | Role | |
 |---|---|---|
@@ -141,10 +149,67 @@ bridge_link:
 - With `on_lamp_report`, a lamp whose answer the primary heard itself is not asked again by the secondary.
 - A new command to a lamp, alone or in a group, ends the questions about it that are still open, also at the secondary.
   Other lamps in the same question are still asked.
+- With the primary's own `delivery:` block, its resends are not new commands: they restart none of these times, end no
+  question, and an answer still counts. A lamp that has already answered and is sent the command again is asked once more,
+  20 seconds later.
 - To ask about every lamp right away, for example from a button: `id(bridge_link_id)->readback_now();` in a lambda (the
   ID that `packages/bridge_link_primary.yaml` sets). Pressed while the link is down, for example right after a restart of
   the primary, it does nothing until the link is up; then the lamps are asked. Each lamp is asked once per press.
 - Routine questions wait until no lamp has had a command for 10 seconds. They are reads only.
+
+## Lights that send from the second bridge
+
+A lamp that only the secondary reaches can still have its normal light in Home Assistant. The light stays in the
+primary's YAML and gets `send_from`. Tried on two ESP32-S3 bridges and five RGBW lamps, at a link signal
+of about -77 dBm: the secondary confirmed all 60 commands as sent, typically after 0.2 seconds and at most 0.4. That says nothing
+about whether the lamps heard them. Group lights and a link that drops are tried in host tests only.
+
+```yaml
+light:
+  - platform: fastcon
+    name: "Garden lamp"
+    light_id: 21
+    light_type: rgbw
+    send_from: other
+```
+
+| `send_from` | |
+|---|---|
+| `this` | the primary sends, as without the option (default) |
+| `other` | the secondary sends. While the link is down, the primary does, also right after a restart, before the link is up |
+
+Only the primary needs a new build: the commands use the link's messages from version 0.1.0. The option needs
+`bridge_link` with `role: primary` in the same config, and works for `light_type: rgb`, `rgbw`, `rgbcw` and `cct`, not for `dimmable`.
+
+**If the link can't deliver.** The primary sends the command itself and logs why, for example "sent from this bridge: the
+bridge link is down". That also happens when the link has no room or no answer for 10 seconds, when the secondary refuses,
+and when the link drops before the secondary confirmed the command. With `other`, the newest command that the link missed
+goes over it too if it is back within a minute. A command the secondary has accepted is not sent a second time from here.
+
+**Order.** A new command ends older ones for that lamp on both bridges, whichever way it goes. One case can't be
+closed: if the secondary accepted a command, has a `delivery:` block and the link then drops, it may repeat that older
+command until the link is back or `give_up` ends.
+
+**Two bridges, one lamp.** Each bridge numbers its messages by itself, and a lamp ignores a number it has heard lately.
+When both bridges send to the same lamp, it can therefore ignore a command now and then. If a lamp didn't react, send the command again.
+
+**What goes the other way:**
+
+- On, off, brightness, color and white of the light. A lamp that is off gets its power-on command first, from the same bridge.
+- A transition goes straight to its end. Quick changes, such as dragging a slider, are thinned out to five a second for each lamp; the last
+  one always goes.
+- Group lights in this bridge's YAML: lamps with a light set to `other` get their own command over the link, the rest get
+  the group command from here. They may not change at the same instant.
+  With `delivery:` on the primary, it confirms and repeats only its own part of the group; the lamps on the link get
+  that only if the secondary has `delivery:` too. Lamps in a group without a light of their own: from here.
+  The same goes for `confirm: true` on the light: it is for commands that the primary sends itself.
+- ESPHome's own effects (computed on the bridge), also at most five steps a second. They keep the link busy.
+  The link holds eight commands at a time. An effect whose steps change faster than about 50 ms, on more than eight lamps set to
+  `other`, can leave a few of them waiting for seconds; after 10 seconds the primary sends for them. Slower effects reach all lamps evenly.
+
+**What stays on the primary:** effects the lamp runs by itself, light shows, timers, `fastcon_lamp_set` and the other
+`fastcon_` actions, and pairing. The bridge chosen for a lamp in the add-on is separate: it is about the add-on's own
+commands and doesn't change `send_from`.
 
 ## Home Assistant
 
@@ -260,9 +325,12 @@ counts the message as refused and sends a PING; the primary's next repeat then g
 accepts a command at most 12 seconds after the primary sent it, or not at all. Counting the repeats, that is at most 22
 seconds after you asked for it. The limit is on accepting: after that the command is an ordinary FastCon command of the
 secondary, which waits while its radio can't send and, with a `delivery:` block, is sent again until the lamp confirms it
-or `give_up` ends (3 minutes by default). A newer command or a CANCEL ends it, if it gets through.
+or `give_up` ends (3 minutes by default; only the first few sends carry the power command). A newer
+command or a CANCEL ends it, if it gets through.
 
-CANCEL is sent only when the secondary was given a query or a command for one of these lights.
+CANCEL is sent only when the secondary was given a query or a command for one of these lights, or the light has `send_from:
+other`, and not for the primary's own resends of a command. For a light with `send_from: other` the primary also sends it right before a LAMP_SET when the lamp may be off: after a CANCEL
+the secondary sends the power-on command again, whatever it remembers.
 
 The core (`bridge_link_proto`, `bridge_link_session`, `bridge_link_core`) is plain C++ with the clock, the crypto and
 the connection passed in. `bridge_link_primary.cpp` and `bridge_link_secondary.cpp` connect it to ESP-IDF.

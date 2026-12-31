@@ -20,12 +20,14 @@ python3 "$here/test_readback_check.py"
 echo "-- readback"
 (ulimit -v 16000000; g++ $FLAGS -O1 -I"$fc" "$here/readback_test.cpp" -o "$OUT/readback" &&
   timeout -k 5 60 "$OUT/readback")
+echo "-- send_from router"
+(ulimit -v 16000000; g++ $FLAGS -O1 -I"$fc" "$here/route_test.cpp" -o "$OUT/route" && timeout -k 5 60 "$OUT/route")
 # Twice: also as built with light shows (components/light_shows), where a lamp_set over the link takes the lamp out of a show.
 for shows in "" -DUSE_LIGHT_SHOWS; do
 echo "-- glue $shows"
 (ulimit -v 16000000; g++ $FLAGS -Wno-missing-field-initializers -DUSE_ESP32 $shows -I"$here/fake" -I"$here/../fastcon/stub" \
   -I"$comp" -I"$fc" "$here/glue_test.cpp" $CORE "$comp/bridge_link.cpp" "$comp/bridge_link_primary.cpp" \
-  "$comp/bridge_link_secondary.cpp" "$fc"/fastcon_{controller,lamps,pairing,commands,sdk,keys,watch,retry,radio,heartbeat,echo,linkstats,delivery,queue,scan,diag,timers,report,show}.cpp \
+  "$comp/bridge_link_secondary.cpp" "$fc"/fastcon_{controller,lamps,pairing,commands,sdk,keys,watch,retry,radio,heartbeat,echo,linkstats,delivery,light_delivery,queue,scan,diag,timers,report,startup,show}.cpp \
   "$fc/fastcon_light.cpp" "$fc/protocol.cpp" "$fc/utils.cpp" -lcrypto -o "$OUT/glue" && timeout -k 5 300 "$OUT/glue")
 done
 # The device's own crypto, with mbedTLS: `apt install libmbedtls-dev`, or MBEDTLS_DIR=<a source tree, such as the one in

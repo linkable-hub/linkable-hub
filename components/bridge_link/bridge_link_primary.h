@@ -13,6 +13,7 @@
 #include "bridge_link.h"
 #ifdef USE_BRIDGE_LINK_FASTCON
 #include "esphome/components/fastcon/fastcon_readback.h"
+#include "esphome/components/fastcon/fastcon_route.h"
 #endif
 #ifdef USE_TEXT_SENSOR
 #include "esphome/components/text_sensor/text_sensor.h"
@@ -21,7 +22,11 @@
 namespace esphome {
 namespace bridge_link {
 
-class BridgeLinkPrimary : public BridgeLink {
+class BridgeLinkPrimary : public BridgeLink
+#ifdef USE_BRIDGE_LINK_FASTCON
+    , public fastcon::LampLink
+#endif
+{
  public:
   void setup() override;
   void loop() override;
@@ -29,6 +34,14 @@ class BridgeLinkPrimary : public BridgeLink {
   void set_secondary_address(uint64_t address);
   // MELK in the same firmware: true while it needs the initiator or the scanner.
   void set_client_busy(std::function<bool()> &&f) { this->client_busy_ = std::move(f); }
+
+#ifdef USE_BRIDGE_LINK_FASTCON
+  // Light entities with send_from find the router at the controller (fastcon_route.h).
+  void set_fastcon(fastcon::FastconController *f);
+  Taken send_lamp(uint8_t light, const std::vector<uint8_t> &data, bool power, uint32_t &id) override;
+#endif
+  void on_link(bool up, const char *reason) override;
+  void on_lamp_result(const LampSet &lamp, const char *result, const char *reason) override;
 
   void readback_now();  // ask about every light now
 #ifdef USE_BRIDGE_LINK_FASTCON
@@ -78,6 +91,10 @@ class BridgeLinkPrimary : public BridgeLink {
   std::vector<uint8_t> readback_lights_() const;
 #ifdef USE_BRIDGE_LINK_FASTCON
   fastcon::Readback readback_;
+  fastcon::LampRouter router_;
+  void route_setup_();
+  // The link has taken this command: what this bridge still does for the lamp is out of date.
+  void lamp_given_(const LampSet &l, uint32_t now);
 #endif
   bool readback_on_{false}, readback_open_{false};  // open: its last query has no result yet
   uint32_t readback_id_{0};

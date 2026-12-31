@@ -47,8 +47,20 @@ void BridgeLinkPrimary::setup() {
   this->setup_core_(Role::PRIMARY);
   this->backoff_.start(millis());
 #ifdef USE_BRIDGE_LINK_FASTCON
-  if (this->fastcon_ != nullptr)
-    this->fastcon_->add_on_light_state_replaced_callback([this](uint8_t id) { this->core_.cancel(id, millis()); });
+  if (this->fastcon_ != nullptr) {
+    this->fastcon_->add_on_light_state_replaced_callback([this](uint8_t id) {
+      // A resend or a copy is no news for the secondary: the command itself has already ended what it was doing.
+      if (this->router_.same_command(id) || this->fastcon_->command_is_resend())
+        return;
+      this->core_.cancel(id, millis());
+      this->router_.commanded(id);
+    });
+    // A restart for a new lamp slot waits for commands on their way to the other bridge.
+    this->fastcon_->add_restart_hold([this] { return this->core_.commands_open() || this->router_.busy(); });
+    // After a start, lamps are not asked in between either: an answer could be from before the command.
+    this->fastcon_->add_startup_wait([this] { return this->router_.busy(); });
+  }
+  this->route_setup_();
 #endif
   this->readback_setup_();
 }
@@ -192,6 +204,9 @@ void BridgeLinkPrimary::loop() {
     return;
   this->status_loop_(now);
   this->core_.loop(now);
+#ifdef USE_BRIDGE_LINK_FASTCON
+  this->router_.loop(now);
+#endif
   if (this->core_.linked())
     this->was_linked_ = true;
   if (this->attempt_) {
@@ -476,19 +491,102 @@ void BridgeLinkPrimary::lamp_set(int light, bool on, int brightness, int red, in
     const uint32_t now = millis();
     why = this->core_.lamp_set(l, now);
 #ifdef USE_BRIDGE_LINK_FASTCON
-    if (why == nullptr && this->fastcon_ != nullptr) {
-      // The secondary sends the newest command now: this bridge's own older ones must not follow it.
-      this->fastcon_->cancel_lights({l.light});
-#ifdef USE_LIGHT_SHOWS
-      this->fastcon_->show_lamp_elsewhere(l.light, l.on, l.brightness, l.red, l.green, l.blue, l.warm, l.cold);
-#endif
-      if (this->readback_on_)
-        this->readback_.commanded(l.light, now);
+    if (why == nullptr) {
+      this->router_.commanded(l.light);
+      this->lamp_given_(l, now);
+      if (this->fastcon_ != nullptr)
+        this->fastcon_->light_given_elsewhere(l.light);
     }
 #endif
   }
   if (why != nullptr)
     this->result_("lamp_set", 0, light, "refused", why);
+}
+
+// ---- light entities that send from the secondary (send_from) -------------------------------------------------------------
+
+#ifdef USE_BRIDGE_LINK_FASTCON
+void BridgeLinkPrimary::set_fastcon(fastcon::FastconController *f) {
+  BridgeLink::set_fastcon(f);
+  this->router_.set_link(this);
+  if (f != nullptr)
+    f->set_lamp_router(&this->router_);
+}
+
+void BridgeLinkPrimary::route_setup_() {
+  const std::vector<uint8_t> lights = this->router_.lights();  // the light entities are set up before this component
+  if (this->fastcon_ == nullptr || lights.empty())
+    return;
+  for (uint8_t id : lights)
+    this->core_.watch(id);
+}
+
+void BridgeLinkPrimary::lamp_given_(const LampSet &l, uint32_t now) {
+  if (this->fastcon_ == nullptr)
+    return;
+  // The secondary sends the newest command now: this bridge's own older ones must not follow it.
+  this->fastcon_->cancel_lights({l.light});
+#ifdef USE_LIGHT_SHOWS
+  this->fastcon_->show_lamp_elsewhere(l.light, l.on, l.brightness, l.red, l.green, l.blue, l.warm, l.cold);
+#endif
+  if (this->readback_on_)
+    this->readback_.commanded(l.light, now);
+}
+
+fastcon::LampLink::Taken BridgeLinkPrimary::send_lamp(uint8_t light, const std::vector<uint8_t> &data, bool power,
+                                                      uint32_t &id) {
+  if (!this->core_.linked())
+    return Taken::DOWN;
+  // The arguments that make the secondary's lamp_set send these very bytes (lamp_data_ in fastcon_lamps.cpp).
+  LampSet l;
+  l.light = light;
+  l.on = data[0] != 0;
+  if (l.on)
+    l.brightness = ((data[0] & 0x7F) * 255 + 63) / 127;
+  if (l.on && data.size() >= 6) {
+    l.blue = data[1];
+    l.red = data[2];
+    l.green = data[3];
+    l.warm = data[4];
+    l.cold = data[5];
+  }
+  const uint32_t now = millis();
+  // The secondary remembers on and off by itself, and what it knows may be older than what this bridge knows. After a
+  // cancel its next "on" carries the power command. That message is as old as the link, so any version understands it.
+  if (power)
+    this->core_.cancel(light, now);
+  if (this->core_.lamp_set(l, now, &id) != nullptr)
+    return this->core_.linked() ? Taken::BUSY : Taken::DOWN;
+  this->lamp_given_(l, now);
+  // cancel_lights marks the lamp's power as unknown here. The light entity has just dealt with that.
+  this->fastcon_->set_power_needed(light, !l.on);
+  return Taken::YES;
+}
+
+#endif
+
+void BridgeLinkPrimary::on_link(bool up, const char *reason) {
+  BridgeLink::on_link(up, reason);
+#ifdef USE_BRIDGE_LINK_FASTCON
+  if (up)
+    this->router_.link_up(millis());
+  else
+    this->router_.link_down(millis());
+#endif
+}
+
+void BridgeLinkPrimary::on_lamp_result(const LampSet &lamp, const char *result, const char *reason) {
+#ifdef USE_BRIDGE_LINK_FASTCON
+  if (this->router_.owns(lamp.light, lamp.id)) {
+    // A light entity's own command: no event for Home Assistant, which has the entity.
+    ESP_LOGD(TAG, "Light %u over the link: %s%s%s", (unsigned) lamp.light, result, *reason ? ", " : "", reason);
+    if (strcmp(result, "sent") == 0 && this->readback_on_)
+      this->readback_.commanded(lamp.light, millis());  // asked about once this has settled
+    this->router_.result(lamp.light, lamp.id, result, millis());
+    return;
+  }
+#endif
+  BridgeLink::on_lamp_result(lamp, result, reason);
 }
 
 // ---- readback -------------------------------------------------------------------------------------------------------
@@ -512,7 +610,22 @@ void BridgeLinkPrimary::readback_setup_() {
   // The bridge's own readback leaves the asking to this one while the link is up.
   this->fastcon_->set_readback_elsewhere([this]() { return this->core_.linked(); },
                                          [this](uint8_t id) { return this->readback_.due(id); });
-  this->fastcon_->add_on_light_commanded_callback([this](uint8_t id) { this->readback_.commanded(id, millis()); });
+  // After a start: the lamps this bridge has not heard yet.
+  this->fastcon_->set_ask_elsewhere([this](const uint8_t *ids, size_t count) {
+    for (size_t i = 0; i < count; i++)
+      this->readback_.ask(ids[i], millis());
+  });
+  this->fastcon_->add_on_light_commanded_callback([this](uint8_t id) {
+    if (this->fastcon_->command_is_resend())
+      this->readback_.resent(id, millis());
+    else
+      this->readback_.commanded(id, millis());
+  });
+  // The one above comes once per loop pass: a command right after a resend of the same light must not be missed.
+  this->fastcon_->add_on_light_state_replaced_callback([this](uint8_t id) {
+    if (!this->fastcon_->command_is_resend())
+      this->readback_.commanded(id, millis());
+  });
   // Replies the primary hears itself count too, and so do the ones on_reply() passes in.
   this->fastcon_->add_on_reply_check_callback(
       [this](uint16_t light, uint8_t kind, const std::vector<uint8_t> &, bool strong) {
@@ -535,9 +648,10 @@ void BridgeLinkPrimary::readback_loop_(uint32_t now) {
   if (!this->core_.linked() || this->fastcon_->asking_held())
     return;
   uint8_t ids[QUERY_IDS_MAX];
-  // Copies of a command still queued or just sent: its answer would come too early.
+  // Copies of a command still queued or just sent: its answer would come too early. Resends don't count: they can come
+  // every few seconds for a minute.
   const uint8_t n = this->readback_.next(now, ids, QUERY_IDS_MAX, [this](uint8_t light) {
-    return this->fastcon_->light_recently_commanded(light, 3000);
+    return this->fastcon_->light_command_settling(light, 3000);
   });
   uint32_t id = 0;
   if (n == 0 || this->core_.query(ids, n, now, &id) != nullptr)
@@ -599,8 +713,7 @@ void BridgeLinkPrimary::update() {
     for (uint8_t id : this->readback_lights_()) {
       if (!this->readback_.silent(id, millis()))
         continue;
-      const auto *lamp = this->fastcon_->find_lamp(id);
-      const std::string name = lamp != nullptr && !lamp->name.empty() ? lamp->name : "light " + std::to_string(id);
+      const std::string name = this->fastcon_->lamp_name(id);
       if (out.size() + name.size() > 240) {  // Home Assistant keeps 255 characters
         out += ", ...";
         break;

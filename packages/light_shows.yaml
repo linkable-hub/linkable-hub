@@ -22,18 +22,15 @@ light_shows:
 
 api:
   actions:
-  # `show`: the file name without .yaml. `acknowledge_flashes`: true only for a show with flashes, and only if nobody who
-  # can see the lamps has photosensitive epilepsy; for the shows that come with it: false. `seconds`: end earlier than
-  # max_run_time, 0 = no.
+  # `show`: the file name without .yaml. `seconds`: end earlier than max_run_time, 0 = no.
   # `light_ids`: only these of your `lamps:`, in any order; [] = all. For a room or a group, list its lamps.
   - action: light_show_start
     variables:
       show: string
-      acknowledge_flashes: bool
       seconds: int
       light_ids: int[]
     then:
-    - lambda: id(light_shows_player).start(show, acknowledge_flashes, seconds, light_ids);
+    - lambda: id(light_shows_player).start(show, seconds, light_ids);
   - action: light_show_stop
     then:
     - lambda: id(light_shows_player).stop();

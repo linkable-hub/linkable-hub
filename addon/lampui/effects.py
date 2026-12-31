@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Chris Valentino
 """Effects that a lamp runs by itself: the presets of the bridges' action fastcon_effect (components/fastcon/fastcon_commands.cpp)."""
-import re
 
 # preset: (name on the page, how it changes, tried on a real lamp: docs/protocols/fastcon.md, "What works")
 PRESETS = {
@@ -28,20 +27,12 @@ PRESETS = {
     "rgb_white_jump": ("White", "blink", False),
 }
 SPEED_MAX = 101
-# From this speed on even a fade is called fast. At 101 a step took about 0.2 s; the speeds between were not measured, so this is on the safe side.
-FAST_FROM = 71
 NO_EFFECT = ("None", "off")          # what ESPHome and Home Assistant call "no effect"
-FLASHING = re.compile(r"flash|strobe|disco|lightning|warning|blink|jump", re.I)
 
 
 def presets():
     """What the page needs to know of them."""
     return [{"key": key, "name": name, "how": how, "tried": tried} for key, (name, how, tried) in PRESETS.items()]
-
-
-def fast(preset, speed):
-    """Whether to warn of it. Lamps that jump or blink are always counted: nobody measured where it becomes harmless."""
-    return PRESETS[preset][1] != "fade" or speed >= FAST_FROM
 
 
 def own_effects(attributes):

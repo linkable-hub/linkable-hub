@@ -174,6 +174,8 @@ class CommandQueue {
   // A packet naming this light has not been sent at all yet.
   bool unsent_for_light(uint8_t id) const;
 
+  static constexpr uint32_t OLD_MS = 24 * 3600000u;
+  void forget_old(uint32_t now);  // every OLD_MS
   // A command for this light (or for every light) is still queued, or went on air less than `hold_ms` ago.
   bool light_recently_commanded(uint8_t id, uint32_t now, uint32_t hold_ms) const;
   bool light_aired(uint8_t id) const {

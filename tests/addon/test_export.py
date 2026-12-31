@@ -513,9 +513,13 @@ class File(unittest.TestCase):
         self.assertEqual(sorted(meshes[0]["unsure"]), [3, 9])                # nobody knows for which lamp, but the numbers may be in use
 
     def test_with_a_password_nothing_can_be_read(self):
-        networks, _ = full()
-        text = write(networks, password=PASSWORD)
-        for secret in (KEY.hex(), ID1, "Oak", "Shed", PASSWORD, networks.all()[0].id):
+        lamp, mesh, group = "Made-up lamp behind the shed", "Made-up network by the pond", "Made-up group at the fence"      # base64 can't hold these, but "Oak" by chance
+        networks, garden = full()
+        networks.add(mesh, KEY2, [dataclasses.replace(PORCH, name=lamp, groups=(1,))], {1: group})
+        secrets = (KEY.hex(), KEY2.hex(), ID1, lamp, mesh, group, PASSWORD, garden)
+        plain, text = write(networks), write(networks, password=PASSWORD)
+        for secret in secrets:
+            self.assertEqual(secret in plain, secret != PASSWORD)                # they are in there without a password
             self.assertNotIn(secret, text)
         self.assertNotEqual(text, write(networks, password=PASSWORD))        # another salt every time
         with self.assertRaises(exporting.NeedsPassword):
@@ -524,7 +528,7 @@ class File(unittest.TestCase):
             with self.assertRaisesRegex(importers.brmesh.ExportError, "password is wrong"):
                 importers.read(text, wrong)
         composed, apart = "gar\u00e7on made up", "garc\u0327on made up"       # the same password from two keyboards
-        self.assertEqual(len(importers.read(write(networks, password=composed), apart)), 2)
+        self.assertEqual(len(importers.read(write(networks, password=composed), apart)), 3)
 
     def test_a_changed_protected_file(self):
         networks, _ = full()

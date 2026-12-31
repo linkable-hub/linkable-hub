@@ -1,0 +1,38 @@
+# FastCon / BRMesh: the bridge notices a new lamp that offers itself and asks you before it pairs it.
+# Not yet tried on real lamps. The modes and their limits: docs/protocols/fastcon.md, "Pairing modes".
+# Put your mesh key in secrets.yaml as fastcon_mesh_key (8 hex digits); never in this file.
+esphome:
+  name: ble-bridge-pairing-modes
+  friendly_name: BLE Bridge (pairing modes)
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+- platform: esphome
+  encryption:   # updates over Wi-Fi use the API key above
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none   # keeps BLE and Wi-Fi coexistence reliable
+
+packages:
+  fastcon: !include ../packages/fastcon.yaml
+  fastcon_lamp_slots: !include ../packages/fastcon_lamp_slots.yaml
+  fastcon_pairing_mode: !include ../packages/fastcon_pairing_mode.yaml
+
+fastcon:
+  pairing_mode:
+    mode: ask   # never (the default), ask or auto
+
+# The lamp slots give a paired lamp its light by itself. Without that package, list your lamps here and flash the bridge
+# after each new lamp.

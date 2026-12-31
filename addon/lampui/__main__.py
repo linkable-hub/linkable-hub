@@ -15,6 +15,7 @@ from . import version
 from .history import History
 from .hub import FixtureHub, LiveHub
 from .networks import Networks
+from .picture import Picture
 from .server import SHUTDOWN_S, make_app
 from .store import Store
 
@@ -68,6 +69,7 @@ def main(argv=None):
         drop_rights(folder)
         hub = LiveHub(Store(folder / "saved.json"), "ws://supervisor/core/websocket", token, options.get("show_script_prefix") or "",
                       Networks(folder / "networks.json"), History(folder))
+        hub.picture = Picture(folder / "property.jpg")
         if options.get("bluetooth") is True:
             hub.bluetooth = own_bluetooth(hub, token)
         app, host, port = make_app(hub), "0.0.0.0", 8099   # reachable inside the Supervisor's network; the guard admits its proxy only

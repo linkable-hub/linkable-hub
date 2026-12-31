@@ -1170,6 +1170,44 @@ static void test_delivery() {
   }
 }
 
+// One lamp's own light sends from the other bridge (send_from): it gets its command there, the rest theirs here.
+struct FakeLink : LampLink {
+  Taken answer{Taken::YES};
+  std::vector<std::pair<Bytes, bool>> got;
+  Taken send_lamp(uint8_t, const Bytes &data, bool power, uint32_t &id) override {
+    if (answer == Taken::YES) { got.emplace_back(data, power); id = got.size(); }
+    return answer;
+  }
+};
+static void test_other_bridge() {
+  FakeLink link;
+  LampRouter router;
+  Rig r;
+  router.set_link(&link);
+  r.c.set_lamp_router(&router);
+  r.c.set_delivery(true);
+  r.lamp(1);
+  auto &b = r.lamp(3);
+  b.out->set_send_from(SendFrom::OTHER);
+  auto &g = r.group({1, 3, 4});
+  SENDS(r.boot(), "", "nothing is sent at boot");
+  CHECK(link.got.empty(), "nor over the link");
+  g.set(RED);
+  SENDS(r.run(100), "sel(1,4) all:80 all:ff00ff000000 ", "the other lamps as a group");
+  CHECK(link.got.size() == 1 && link.got[0].first == Bytes({0xff, 0, 255, 0, 0, 0}) && link.got[0].second,
+        "its own command with power over the link");
+  CHECK(r.c.delivery_pending() == 2, "confirmed from here: only the lamps commanded from here");
+  CHECK(b.shows(RED) && g.shows(RED), "the entities agree");
+  router.result(3, 1, "accepted", g_now);
+  router.result(3, 1, "sent", g_now);
+  link.answer = LampLink::Taken::DOWN;
+  g.set(off());
+  SENDS(r.run(100), "sel(1,4) all:00 ", "link down: the group");
+  g_now += LampRouter::GAP_MS;
+  router.loop(g_now);
+  CHECK(count(r.run(1500), "3:00 ") == 1, "and the lamp of the other bridge from here");
+}
+
 // An ESPHome effect on the group: one command per step, no flood of states on the lamps' entities, and it keeps running.
 static void test_group_effect() {
   for (bool rev : {false, true}) {
@@ -1207,7 +1245,213 @@ static void test_group_effect() {
   }
 }
 
+// The same with a lamp that the other bridge commands: its steps go over the link, and the end goes out twice there too.
+static void test_group_effect_other_bridge() {
+  FakeLink link;
+  LampRouter router;
+  Rig r;
+  router.set_link(&link);
+  r.c.set_lamp_router(&router);
+  r.lamp(1);
+  auto &b = r.lamp(3);
+  b.out->set_send_from(SendFrom::OTHER);
+  auto &g = r.group({1, 3, 4});
+  r.boot();
+  auto step = [&](const Values &v, int ms) {
+    g.set(v);
+    const std::string air = r.run(ms);
+    router.loop(g_now);
+    for (uint32_t id = 1; id <= link.got.size(); id++) router.result(3, id, "sent", g_now);
+    return air;
+  };
+  const Bytes blue{0xff, 255, 0, 0, 0, 0};
+  g.state.effect = 1;
+  step(RED, 500);
+  step(GREEN, 500);
+  SENDS(step(BLUE, 500), "sel(1,4) all:ffff00000000 ", "effect: a step for the lamps of this bridge");
+  CHECK(link.got.size() == 3 && link.got.back().first == blue, "effect: each step over the link as well");
+  CHECK(b.shows(RED), "effect: the lamp's entity shows the first step");
+  step(GREEN, 500);
+  g.state.effect = 0;
+  SENDS(step(BLUE, 1500), "sel(1,4) all:ffff00000000 sel(1,4) all:ffff00000000 ", "the end goes out twice here");
+  CHECK(link.got.size() == 6 && link.got[4].first == blue && link.got[5].first == blue, "and twice over the link");
+  CHECK(b.shows(BLUE), "then the lamp's entity follows again");
+}
+
+// The second time is only for the command that ended the effect: not over a newer one, and not with what a lamp reports.
+static void test_group_effect_repeat() {
+  struct Ended : Rig {
+    Entity *g;
+    explicit Ended(bool replies = false) {
+      c.set_lamps("1\t0\t43169\tA\n3\t0\t43169\tB\n9\t0\t43169\tC");
+      lamp(1, replies).out->set_state_reply_hold(0);
+      lamp(3, replies).out->set_state_reply_hold(0);
+      g = &group({1, 3});
+      boot();
+      if (replies) {  // the questions after a start are answered: from now on state_reply_hold counts
+        run(4000);
+        hear(*this, reply(1, {0, 0, 0, 0, 0, 0}, 8));
+        hear(*this, reply(3, {0, 0, 0, 0, 0, 0}, 9));
+        run(100);
+      }
+      g->state.effect = 1;
+      g->set(RED);
+      run(500);
+      g->state.effect = 0;
+      g->set(BLUE);
+      run(300);
+    }
+  };
+  const std::string blue = "all:ffff00000000 ";
+  {
+    Ended r;
+    CHECK(count(r.run(1500), blue) == 1, "repeat: goes out");
+  }
+  {
+    Ended r;
+    r.c.lamp_set({3}, true, 255, 0, 255, 0, -1, -1);
+    const std::string s = r.run(1500);
+    CHECK(count(s, blue) == 0 && count(s, "3:") >= 1, "repeat: not over a newer lamp_set");
+  }
+  {
+    Ended r;
+    r.c.lamp_set({9}, true, 255, 0, 255, 0, -1, -1);
+    CHECK(count(r.run(1500), blue) == 1, "repeat: another lamp's command does not matter");
+  }
+  {
+    Ended r;
+    r.c.light_given_elsewhere(3);
+    CHECK(count(r.run(1500), blue) == 0, "repeat: not over a newer command by the other bridge");
+  }
+  {
+    Ended r(true);
+    r.run(200);
+    hear(r, reply(3, {0x7f, 0, 255, 0, 0, 0}, 1));  // it missed the end and still shows red
+    hear(r, reply(1, {0x7f, 0, 255, 0, 0, 0}, 2));
+    r.run(50);
+    CHECK(r.g->shows(RED), "repeat: the group follows what the lamps report");
+    const std::string s = r.run(1500);
+    CHECK(count(s, blue) == 1 && count(s, "all:ff00ff000000 ") == 0, "repeat: the end of the effect, not that");
+    CHECK(r.g->shows(BLUE), "repeat: and the group shows it");
+  }
+  {
+    Ended r;
+    {
+      FastconController::CommandScope all(&r.c, {0});  // the whole mesh
+      r.c.queueCommand(0, r.c.lamp_frame(0, {0}));
+    }
+    CHECK(count(r.run(1500), blue) == 0, "repeat: not over a newer command for all lamps");
+  }
+  {  // a newer lamp_set in the same loop pass as the command that ends the effect
+    Ended r;
+    r.g->state.effect = 1;
+    r.g->set(RED);
+    r.run(500);
+    r.g->state.effect = 0;
+    r.g->set(BLUE);
+    r.g->dirty = false;
+    r.g->out->write_state(&r.g->state);
+    r.c.lamp_set({3}, true, 255, 0, 255, 0, -1, -1);
+    CHECK(count(r.run(1500), blue) <= 1, "repeat: not over a lamp_set right behind the command");
+  }
+#ifdef USE_LIGHT_SHOWS
+  {
+    Ended r;
+    const char *why = nullptr;
+    CHECK(r.c.show_begin({3}, &why), "a show begins");
+    CHECK(count(r.run(1500), blue) == 0, "repeat: not into a show");
+  }
+#endif
+}
+
+// The same with lamp 3 sent by the other bridge.
+static void test_group_effect_repeat_other_bridge() {
+  struct Ended : Rig {
+    FakeLink link;
+    LampRouter router;
+    Entity *lamp3, *g;
+    Ended() {
+      router.set_link(&link);
+      c.set_lamp_router(&router);
+      lamp(1);
+      lamp3 = &lamp(3);
+      lamp3->out->set_send_from(SendFrom::OTHER);
+      g = &group({1, 3, 4});
+      boot();
+      g->state.effect = 1;
+      g->set(RED);
+      step(500);
+      router.result(3, link.got.size(), "sent", g_now);
+      g->state.effect = 0;
+      g->set(BLUE);
+      step(100);
+    }
+    std::string step(int ms) {
+      const std::string s = run(ms);
+      router.loop(g_now);
+      return s;
+    }
+  };
+  const std::string blue = "sel(1,4) all:ffff00000000 ";
+  const Bytes blue_data{0xff, 255, 0, 0, 0, 0}, green_data{0xff, 0, 0, 255, 0, 0};
+  {
+    Ended r;
+    r.router.result(3, r.link.got.size(), "sent", g_now);
+    r.step(200);
+    r.lamp3->state.effect = 1;  // an effect of its own: no change that counts on the light board
+    r.lamp3->set(GREEN);
+    r.step(1500);
+    CHECK(r.link.got.back().first == green_data, "repeat: not over a newer effect of a lamp of the other bridge");
+  }
+  for (const char *what : {"down", "refused"}) {
+    Ended r;
+    if (std::string(what) == "down") {
+      r.link.answer = LampLink::Taken::DOWN;
+      r.router.link_down(g_now);
+    } else {
+      r.router.result(3, r.link.got.size(), "refused", g_now);
+    }
+    const std::string s = r.step(1500);
+    CHECK(count(s, blue) == 1, "repeat: goes out although one lamp's command came back from the link");
+  }
+}
+
+// Link down while an effect runs: every step goes out from here, and the log says so once.
+static void test_group_effect_link_down() {
+  FakeLink link;
+  LampRouter router;
+  Rig r;
+  router.set_link(&link);
+  r.c.set_lamp_router(&router);
+  r.lamp(3).out->set_send_from(SendFrom::OTHER);
+  auto &g = r.group({3, 4});
+  r.boot();
+  auto logged = [] {
+    int n = 0;
+    for (const auto &l : g_log()) n += l.find("so this bridge sends") != std::string::npos;
+    return n;
+  };
+  link.answer = LampLink::Taken::DOWN;
+  g.state.effect = 1;
+  for (int i = 0; i < 20; i++) {
+    g.set(i % 2 ? RED : BLUE);
+    r.run(250);
+    router.loop(g_now);
+  }
+  CHECK(logged() == 1, "one line, not one per step");
+  link.answer = LampLink::Taken::YES;
+  g.set(GREEN);
+  r.run(250);
+  router.result(3, link.got.size(), "sent", g_now);
+  link.answer = LampLink::Taken::DOWN;
+  g.set(RED);
+  r.run(250);
+  router.loop(g_now);
+  CHECK(logged() == 2, "and again the next time the link goes down");
+}
+
 int main() {
+  test_other_bridge();
   test_one_command();
   test_same_bytes();
   test_transition();
@@ -1224,6 +1468,10 @@ int main() {
   test_own_change_first();
   test_effect();
   test_group_effect();
+  test_group_effect_other_bridge();
+  test_group_effect_repeat();
+  test_group_effect_repeat_other_bridge();
+  test_group_effect_link_down();
   test_random_agreement();
   test_questions();
   test_delivery();

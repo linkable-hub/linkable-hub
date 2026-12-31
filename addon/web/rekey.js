@@ -151,8 +151,8 @@ function lamps(c, s) {
   const {n, view} = c, ready = n.change.bridges.filter(b => b.status === "ready"), side = n.change.back ? "old" : "new";
   const text = {arrived: `On the ${side} key`, said: `On the ${side} key. You saw it blink.`, tried: "Tried, not moved yet", unclear: "Not sure which key it has. Check it.", noted: "The file says: on the new key. Check it.", waiting: `Still on the ${n.change.back ? "new" : "old"} key`};
   const begin = (l, bridge) => confirmFirst(`Move ${l.name}`, [
-    n.change.back ? "Reset the lamp. The BRMesh app cannot do that for a lamp it has lost. Some lamps reset when you turn their power off and on several times quickly. Then leave it off."
-      : "Reset the lamp: delete it in the BRMesh app, then turn its power off and leave it off. Then close the app. If the app does not have this lamp: some reset when you turn their power off and on several times quickly.",
+    n.change.back ? "Reset the lamp. The BRMesh app cannot do that for a lamp it has lost. Some lamps reset when you turn their power off and on several times quickly. When it has reset, turn it off and leave it off."
+      : "Reset the lamp: delete it in the BRMesh app, then turn its power off and leave it off. Then close the app. If the app does not have this lamp: some reset when you turn their power off and on several times quickly. When it has reset, turn it off and leave it off.",
     `The lamp should be close to ${bridge.name}, or bring it there.`,
     "Until it is paired again, the lamp does not react to anything. If it fails, you can try again as often as you like."], "Search for the lamp",
   () => c.send("move", "rekey/move", {number: l.number, bridge: bridge.id}));

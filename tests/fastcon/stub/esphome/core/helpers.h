@@ -5,6 +5,7 @@
 #pragma once
 #include <cstdint>
 #include <cstdlib>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -28,5 +29,13 @@ class HighFrequencyLoopRequester {  // as ESPHome's: the loop runs without its u
  protected:
   static int &requests() { static int n = 0; return n; }
 };
-inline uint32_t random_uint32() { static uint32_t x = 0; return x += 0x9E3779B9u; }
+// Tests can put the next "random" numbers here; without them it counts up in big steps.
+inline std::deque<uint32_t> &g_random() { static std::deque<uint32_t> q; return q; }
+inline uint32_t random_uint32() {
+  static uint32_t x = 0;
+  if (g_random().empty()) return x += 0x9E3779B9u;
+  const uint32_t v = g_random().front();
+  g_random().pop_front();
+  return v;
+}
 }  // namespace esphome

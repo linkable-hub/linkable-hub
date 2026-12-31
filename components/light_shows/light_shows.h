@@ -41,11 +41,10 @@ class LightShows : public Component, public fastcon::ShowSource {
   void set_max_run_time(uint32_t ms) { this->max_run_ms_ = ms; }
   void set_status_sensor(text_sensor::TextSensor *s) { this->status_ = s; }
 
-  // Starts a show by its ID; one that runs is replaced. A show with flashes needs `acknowledge_flashes`. `seconds`: end
+  // Starts a show by its ID; one that runs is replaced. `seconds`: end
   // earlier than max_run_time (0 = no). `light_ids`: only these of the lamps (none = all); they play in the order of
   // `lamps:`. False if refused; the log and the status say why.
-  bool start(const std::string &show, bool acknowledge_flashes = false, int32_t seconds = 0,
-             const std::vector<int32_t> &light_ids = {});
+  bool start(const std::string &show, int32_t seconds = 0, const std::vector<int32_t> &light_ids = {});
   // Ends the show and gives the lamps back what they showed before.
   void stop();
   bool running() const { return this->player_.running(); }

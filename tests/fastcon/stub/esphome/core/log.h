@@ -24,6 +24,7 @@ __attribute__((format(printf, 2, 3))) inline void stub_log_(char level, const ch
   if (g_log().size() > 4000)
     g_log().pop_front();
 }
+#define ESP_LOGE(tag, ...) stub_log_('W', __VA_ARGS__)
 #define ESP_LOGW(tag, ...) stub_log_('W', __VA_ARGS__)
 #define ESP_LOGI(tag, ...) stub_log_('I', __VA_ARGS__)
 #define ESP_LOGV(tag, ...) ((void)0)

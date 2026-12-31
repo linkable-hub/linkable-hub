@@ -14,12 +14,14 @@ import {exportPage, forgetExport} from "./export.js";
 import {networkPage} from "./network.js";
 import {pairPage} from "./pair.js";
 import {forgetRekey, rekeyPage} from "./rekey.js";
+import {forgetMap, leaveMap, mapPage} from "./map.js";
 import {samePage} from "./same.js";
 import {forgetSupport, supportLink, supportPage} from "./support.js";
 
 const app = document.getElementById("app");
 const POLL_MS = 2000;
 let view = null, revision = "", clock = 0, lost = false, held = false, wanted = false, epoch = 0, queue = Promise.resolve(), busy = 0, pressed = false;
+let asked = 0, seen = 0;         // requests for the state are counted: the last one, and the one whose answer is shown
 const questions = new Map();  // requests on the way that may be answered with a question -> how many alike, and whether one was asked
 const plays = new Set();      // the shows that were asked for and did not start yet; Stop ends them
 const starts = new Map();     // the same for effects: with their lamps, because Stop is for some lamps only
@@ -40,12 +42,13 @@ theme();
 
 // -- talking to the add-on. Relative addresses, because Home Assistant puts the page under a path of its own --------------
 async function load() {
-  const mine = epoch;
+  const mine = epoch, turn = ++asked;
   try {
     const response = await fetch(`api/state?have=${encodeURIComponent(revision)}`, {signal: AbortSignal.timeout(10000)});
     if (!response.ok) throw new Error(response.status);
     const answer = await response.json();
-    if (mine !== epoch || busy) return;        // asked before a command: old news
+    if (mine !== epoch || busy || turn < seen) return;        // asked before a command, or overtaken by a later answer: old news
+    seen = turn;
     const first = lost || !view, old = clock;
     clock = answer.now - performance.now();
     lost = false;
@@ -53,7 +56,7 @@ async function load() {
     settle(true);
     if (answer.view || first || Math.abs(clock - old) > 5000) render();
   } catch {
-    if (!lost) { lost = true; render(); }
+    if (!lost && turn > seen) { lost = true; render(); }
   }
 }
 
@@ -97,14 +100,17 @@ function post(path, data, done, atOnce, again) {
     }
     clearTimeout(timer);
     mine?.delete(ends);
+    if (again && !--alike.left) questions.delete(key);
     busy--;
     epoch++;
     revision = "";
-    await load();
-    if (again && !--alike.left) questions.delete(key);
     return good;
   };
-  return atOnce ? send() : queue = queue.then(send);
+  const sent = atOnce ? send() : queue = queue.then(send);
+  return sent.then(async good => {     // not part of the queue: the next command does not wait for the new state
+    if (!busy) await load();           // else the last command asks for it
+    return good;
+  });
 }
 
 // Some steps take minutes. The add-on answers at once with the ID of the step, and says in its state how it ended.
@@ -129,7 +135,7 @@ async function step(path, data) {
 const lamps = (text, left) => answer => text(count(answer.done, "light")) + (answer.left ? ` ${left(count(answer.left, "light"))}` : "");
 const act = {
   light: (ids, change) => post("light", {lamps: ids, change}, ids.length > 1 ? lamps(n => `Sent to ${n}.`, n => `Left out ${n} that cannot do this.`) : null),
-  ask: ids => post("ask", {lamps: ids}, lamps(n => `Asking ${n}. This takes up to 15 seconds.`, n => `Left out ${n}: no lamp number, or the bridge does not offer it.`)),
+  ask: ids => post("ask", {lamps: ids}, lamps(n => `Asking ${n}. This takes up to 15 seconds.`, n => `Left out ${n}: no lamp number, or no bridge took the question.`)),
   identify: ids => post("identify", {lamps: ids}, lamps(n => `${n} will blink.`, n => `Left out ${n}: no lamp number, or the bridge does not offer it.`)),
   info: ids => post("info", {lamps: ids}, () => "Reading what the bridge knows."),
   stats: ids => post("stats", {lamps: ids}, () => "Reading what the bridge has counted."),
@@ -169,7 +175,7 @@ function route() {
   return name === "lamp" ? [lampPage, lamp, "#/lights"] : name === "several" ? [severalPage, "", "#/lights"] : name === "same" ? [samePage, "", "#/lights"] : name === "shows" ? [showsPage, "", "#/shows"]
     : name === "order" ? [orderPage, "", "#/shows"] : name === "bridges" ? [bridgesPage, "", "#/bridges"] : name === "networks" ? [networksPage, "", "#/bridges"]
     : name === "network" ? [networkPage, lamp, "#/bridges"] : name === "rekey" ? [rekeyPage, lamp, "#/bridges"] : name === "export" ? [exportPage, "", "#/bridges"]
-    : name === "import" ? [importPage, "", "#/bridges"] : name === "pair" ? [pairPage, "", "#/bridges"] : name === "support" ? [supportPage, "", "#/bridges"]
+    : name === "map" ? [mapPage, "", "#/bridges"] : name === "import" ? [importPage, "", "#/bridges"] : name === "pair" ? [pairPage, "", "#/bridges"] : name === "support" ? [supportPage, "", "#/bridges"]
     : [lampsPage, "", "#/lights"];      // also an old #/lamps
 }
 
@@ -208,6 +214,9 @@ addEventListener("click", () => {     // here it is; what it does may redraw at 
 function render() {
   if (held || pressed || document.querySelector("dialog[open]")) { wanted = true; return; }
   wanted = false;
+  // Before the pages are drawn: the satellite map changes what is in it at once.
+  const active = document.activeElement, focus = active?.dataset?.k;
+  const caret = ["search", "text", "textarea", "password"].includes(active?.type) ? [active.selectionStart, active.selectionEnd] : null;
   const [page, id, tab] = route();
   const context = {view, now: clock + performance.now(), act, render, hold, go: hash => { location.hash = hash; }};
   const parts = !view ? {top: topBar(lost ? "No connection" : "Loading"), body: h("p", {class: "empty"}, lost ? "The add-on does not answer. Trying again." : "")}
@@ -218,17 +227,15 @@ function render() {
     view?.preview && h("p", {class: "banner"}, "Preview with saved data. Nothing is sent."),
     lost && view && h("p", {class: "banner bad"}, "The add-on does not answer. What you see may be old.")].filter(Boolean));
 
-  const active = document.activeElement, focus = active?.dataset?.k;
-  const caret = ["search", "text", "textarea", "password"].includes(active?.type) ? [active.selectionStart, active.selectionEnd] : null;
-  const scrolled = [...app.querySelectorAll(".scroller")].map(n => [n.dataset.k, n.scrollLeft]);
+  const scrolled = [...app.querySelectorAll(".scroller")].map(n => [n.dataset.k, n.scrollLeft, n.scrollTop]);
   const y = scrollY;
   const nav = h("nav", {class: wide() ? "tabs" : "nav", "aria-label": "Pages"}, NAV.map(([href, sign, text]) =>
     h("a", {href, k: href, "aria-current": tab === href ? "page" : null}, h("span", {class: "blob"}, icon(sign)), text)));
   app.replaceChildren(h("div", {class: "tops"}, wide() && nav, parts.top), h("main", {class: parts.wide ? "wide" : ""}, parts.body),
     h("div", {class: "bottom"}, parts.foot, parts.bar || (!wide() && nav)));
-  for (const [k, left] of scrolled) {
-    const node = app.querySelector(`[data-k="${k}"]`);
-    if (node) node.scrollLeft = left;
+  for (const [k, left, top] of scrolled) {
+    const node = app.querySelector(`[data-k="${CSS.escape(k)}"]`);
+    if (node) [node.scrollLeft, node.scrollTop] = [left, top];
   }
   document.documentElement.style.setProperty("--bar-height", `${app.querySelector(".bottom").offsetHeight}px`);     // for the toast
   scrollTo(0, y);
@@ -250,6 +257,7 @@ addEventListener("hashchange", () => {
   forgetExport();
   forgetRekey();
   forgetSupport();
+  forgetMap();
   held = pressed = false;
   forgetColors();
   say("");
@@ -260,6 +268,7 @@ addEventListener("hashchange", () => {
 addEventListener("resize", () => render());
 addEventListener("close", () => { if (wanted) render(); }, true);
 addEventListener("keydown", e => {
+  if (e.key === "Escape" && !document.querySelector("dialog[open]") && leaveMap()) render();
   if (e.key === "Escape" && list.picking && !document.querySelector("dialog[open]")) { list.picking = false; list.picked.clear(); render(); }
 });
 history.scrollRestoration = "manual";
