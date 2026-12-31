@@ -54,7 +54,7 @@ class Sources(unittest.TestCase):
                 imagery.custom(OWN["url"], credit)
 
     def test_the_frame_reaches_only_the_service(self):
-        for source, hosts in (({"preset": "ny"}, "https://orthos.its.ny.gov"), ({"preset": "usgs"}, "https://basemap.nationalmap.gov https://imagery.nationalmap.gov"), (OWN, "https://tiles.example"),
+        for source, hosts in (({"preset": "usgs"}, "https://basemap.nationalmap.gov https://imagery.nationalmap.gov"), (OWN, "https://tiles.example"),
                               (imagery.custom("https://a.example:8443/{z}/{x}/{y}", "A"), "https://a.example:8443")):
             policy = dict(p.partition(" ")[::2] for p in imagery.frame_policy(source).split("; "))
             script = re.search(r"<script>(.*?)</script>", imagery.FRAME, re.S)[1]
@@ -62,7 +62,7 @@ class Sources(unittest.TestCase):
                                       "base-uri": "'none'", "form-action": "'none'", "frame-ancestors": "'self'", "sandbox": "allow-scripts"})
 
     def test_the_services_that_come_with_it(self):
-        self.assertEqual(set(imagery.PRESETS), {"usgs", "ny"})
+        self.assertEqual(set(imagery.PRESETS), {"usgs"})
         for name, about in imagery.PRESETS.items():
             self.assertTrue(imagery.good_source({"preset": name}))
             self.assertTrue(about["credit"])
@@ -104,22 +104,22 @@ class Requests(unittest.IsolatedAsyncioTestCase):
         client = await self.client(hub)
         satellite = hub.view()["map"]["satellite"]
         self.assertEqual((satellite["source"], satellite["home"], satellite["placed"]), (None, None, 0))
-        self.assertEqual([c["id"] for c in satellite["choices"]], ["usgs", "ny"])
+        self.assertEqual([c["id"] for c in satellite["choices"]], ["usgs"])
         self.assertEqual((await client.get("/api/map/frame")).status, 404)
         self.assertEqual(await self.post(client, "spot", {"thing": GARDEN, "spot": HERE, "moved": False}), 400)
-        self.assertEqual(await self.post(client, "source", {"source": {"preset": "ny"}, "forget": False}), 200)
+        self.assertEqual(await self.post(client, "source", {"source": {"preset": "usgs"}, "forget": False}), 200)
         satellite = hub.view()["map"]["satellite"]
-        self.assertEqual((satellite["source"]["name"], satellite["home"]), ("New York State", HERE))
+        self.assertEqual((satellite["source"]["name"], satellite["home"]), ("U.S. Geological Survey", HERE))
         frame = await client.get("/api/map/frame")
         self.assertEqual((frame.status, frame.headers["Content-Security-Policy"], frame.headers["Referrer-Policy"], frame.headers["Cache-Control"], frame.headers["X-Frame-Options"]),
-                         (200, imagery.frame_policy({"preset": "ny"}), "no-referrer", "no-store", "SAMEORIGIN"))
-        self.assertNotIn("ny.gov", (await client.get("/")).headers["Content-Security-Policy"])
+                         (200, imagery.frame_policy({"preset": "usgs"}), "no-referrer", "no-store", "SAMEORIGIN"))
+        self.assertNotIn("nationalmap.gov", (await client.get("/")).headers["Content-Security-Policy"])
 
     async def test_the_source(self):
         hub = FixtureHub(Store(), park())
         client = await self.client(hub)
         self.assertEqual(hub.view()["map"]["satellite"]["source"], {"id": "own", "name": "tiles.example", "credit": OWN["credit"], "near": False, "layers": [[OWN["url"], 0, 19]], "boxes": None})
-        for wrong in ({"preset": "none"}, {"preset": "ny", "url": "x"}, {}, 5, "ny", [], {"url": "http://a.example/{z}/{x}/{y}", "credit": "A"}, {"url": 5, "credit": "A"}):
+        for wrong in ({"preset": "none"}, {"preset": "ny"}, {"preset": "usgs", "url": "x"}, {}, 5, "usgs", [], {"url": "http://a.example/{z}/{x}/{y}", "credit": "A"}, {"url": 5, "credit": "A"}):
             self.assertEqual(await self.post(client, "source", {"source": wrong, "forget": False}), 400, wrong)
         self.assertEqual(await self.post(client, "source", {"source": None, "forget": 1}), 400)
         self.assertEqual(hub.store["imagery"], {"source": OWN})
@@ -130,6 +130,12 @@ class Requests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((hub.store["imagery"], len(hub.store["ground"])), ({}, 17))
         self.assertEqual(await self.post(client, "source", {"source": None, "forget": True}), 200)
         self.assertEqual((hub.store["ground"], hub.store["moved"]), ({}, {}))
+
+    async def test_a_service_that_is_gone_turns_the_map_off_and_keeps_the_places(self):
+        raw = park()
+        raw["settings"]["imagery"] = {"source": {"preset": "ny"}}                # 0.2.0-beta.1 had it
+        satellite = FixtureHub(Store(), raw).view()["map"]["satellite"]
+        self.assertEqual((satellite["source"], satellite["placed"]), (None, 17))
 
     async def test_only_what_is_there_counts_as_placed(self):
         hub = FixtureHub(Store(), park())

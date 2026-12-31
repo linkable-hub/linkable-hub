@@ -22,10 +22,6 @@ PRESETS = {
              "layers": [["https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}", 0, 16],
                         ["https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage" + AREAS, 17, 18]],
              "boxes": [[-180, 15, -64, 72], [144, 13, 147, 21], [-171.5, -15, -168, -10.5]]},
-    "ny": {"name": "New York State", "about": "New York State only. Very sharp: you can see single bushes.",
-           "credit": "NYS ITS Geospatial Services",
-           "layers": [["https://orthos.its.ny.gov/arcgis/rest/services/wms/Latest/MapServer/export" + AREAS + "&transparent=false", 0, 19]],
-           "boxes": [[-79.85, 40.45, -71.8, 45.05]]},
 }
 OURS = {"localhost", "supervisor", "hassio", "homeassistant", "homeassistant.local"}
 SUPERVISOR = ipaddress.IPv4Network("172.30.32.2/23", strict=False)
