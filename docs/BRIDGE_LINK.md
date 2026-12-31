@@ -204,6 +204,8 @@ When both bridges send to the same lamp, it can therefore ignore a command now a
   that only if the secondary has `delivery:` too. Lamps in a group without a light of their own: from here.
   The same goes for `confirm: true` on the light: it is for commands that the primary sends itself.
 - ESPHome's own effects (computed on the bridge), also at most five steps a second. They keep the link busy.
+  The link holds eight commands at a time. An effect whose steps change faster than about 50 ms, on more than eight lamps set to
+  `other`, can leave a few of them waiting for seconds; after 10 seconds the primary sends for them. Slower effects reach all lamps evenly.
 
 **What stays on the primary:** effects the lamp runs by itself, light shows, timers, `fastcon_lamp_set` and the other
 `fastcon_` actions, and pairing. The bridge chosen for a lamp in the add-on is separate: it is about the add-on's own

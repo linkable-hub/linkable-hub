@@ -301,6 +301,30 @@ static void test_renewing_does_not_put_off_the_fallback() {
     c.r.loop(c.link.now);
   }
   CHECK(c.lights[0]->here.size() == 1 && c.lights[8]->here.size() == 1);
+  // After that it renews its place soon again.
+  const int before = c.link.taken[1];
+  for (; c.link.now < 15000; c.link.now += 16) {
+    for (int i = 1; i <= 9; i++)
+      c.send(i, {0xff, (uint8_t) c.link.now, 1, 2, 0, 0});
+    c.r.loop(c.link.now);
+  }
+  CHECK(c.link.taken[1] > before);
+}
+
+// A lamp that only waits for the end of its own gap needs no place yet: it doesn't hold up the others.
+static void test_gap_of_one_lamp_does_not_slow_another() {
+  Crowd c(2);
+  c.link.now = 1000;
+  c.send(2, RED);
+  c.link.now = 1100;
+  c.send(1, RED);
+  std::swap(c.link.open[0], c.link.open[1]);
+  c.finish_oldest();
+  c.link.now = 1150;
+  c.send(1, BLUE);
+  c.link.now = 1200;
+  c.send(2, BLUE);
+  CHECK(c.link.taken[1] == 1 && c.link.taken[2] == 2);
 }
 
 // A free place is given out in the next loop, not at the next try.
@@ -365,6 +389,7 @@ int main() {
   test_more_lamps_than_places();
   test_places_that_stay_taken();
   test_renewing_does_not_put_off_the_fallback();
+  test_gap_of_one_lamp_does_not_slow_another();
   test_free_place_is_used_at_once();
   test_full_link_goes_down();
   test_owed_waits_from_link_up();
