@@ -49,6 +49,9 @@ class FastconGroupLight : public FastconLight {
   light::LightColorValues sent_{};
   uint32_t seen_version_{0};
   bool reread_{false};        // look at the lamps again even if nothing changed there
+  uint32_t shown_effect_{0};  // the running effect the lamps' entities already know of (0 = none)
+  bool repeat_{false};         // the command that ended an effect goes out a second time, at repeat_at_
+  uint32_t repeat_at_{0};
   bool applying_{false};      // publishing what the lamps show: no change to send
   std::string problem_;       // why the last command went out one lamp at a time, as logged
 };

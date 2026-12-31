@@ -1170,6 +1170,43 @@ static void test_delivery() {
   }
 }
 
+// An ESPHome effect on the group: one command per step, no flood of states on the lamps' entities, and it keeps running.
+static void test_group_effect() {
+  for (bool rev : {false, true}) {
+    Rig r(rev);
+    auto &a = r.lamp(1), &b = r.lamp(3);
+    auto &g = r.group({1, 3});
+    r.boot();
+    g.set(RED);
+    r.run();
+    g.state.effect = 1;
+    g.set(GREEN);
+    SENDS(r.run(500), "sel(1,3) all:ff0000ff0000 ", "effect: the first step is one command");
+    CHECK(a.shows(GREEN) && b.shows(GREEN), "effect: the lamps' entities show the first step");
+    const int performs = a.state.performs + b.state.performs;
+    g.set(BLUE);
+    SENDS(r.run(500), "sel(1,3) all:ffff00000000 ", "effect: and so is the next");
+    g.set(RED);
+    SENDS(r.run(500), "sel(1,3) all:ff00ff000000 ", "effect: and the one after");
+    CHECK(a.state.performs + b.state.performs == performs, "effect: later steps don't touch the lamps' entities");
+    a.set(off());
+    SENDS(r.run(500), "1:00 ", "effect: a lamp can be switched off alone");
+    CHECK(g.state.effect == 1 && g.state.performs == 0, "effect: a lamp's change does not end it");
+    g.set(GREEN);
+    CHECK(r.run(500).find("all:ff0000ff0000 ") != std::string::npos, "effect: the next step sets all lamps");
+    CHECK(a.state.current_values.on, "effect: the lamp's entity shows that it is on again");
+    g.state.effect = 0;
+    g.set(BLUE);
+    SENDS(r.run(1500), "sel(1,3) all:ffff00000000 sel(1,3) all:ffff00000000 ", "the command that ends an effect goes out twice");
+    CHECK(a.shows(BLUE) && b.shows(BLUE), "after the effect the lamps' entities follow again");
+    a.set(off());
+    r.run(500);
+    b.set(off());
+    r.run(500);
+    CHECK(!g.state.current_values.on, "and the group follows the lamps");
+  }
+}
+
 int main() {
   test_one_command();
   test_same_bytes();
@@ -1186,6 +1223,7 @@ int main() {
   test_changed_by_automation();
   test_own_change_first();
   test_effect();
+  test_group_effect();
   test_random_agreement();
   test_questions();
   test_delivery();

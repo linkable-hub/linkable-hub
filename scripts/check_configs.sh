@@ -100,7 +100,6 @@ group "group light with a lamp twice" "light_ids lists lamp 1 more than once" "[
 group "group light with lamps too far apart" "lamps 1 and 105 are too far apart" "[1, 105]"
 group "light_id and light_ids" "Use either light_id (one lamp) or light_ids (a group), not both" "[1, 3]" "  light_id: 1"
 group "state_from_replies on a group light" "set it on the lamps' own entities" "[1, 3]" "  state_from_replies: true"
-group "effects on a group light" "effects are not supported on a light with light_ids" "[1, 3]" "  effects: [{random: }]"
 group "color_interlock on a group light" "color_interlock is no longer an option" "[1, 3]" "  color_interlock: false"
 group "group light and lamp of different types" "Lamp 1 has its own light with another light_type" "[1, 3]" "- platform: fastcon
   light_id: 1
@@ -136,7 +135,8 @@ refused "lamp effects on a white lamp" "Lamp effects need a color lamp, not ligh
   lamp_effects: true
   name: "Garden light"
 Y
-group "lamp effects on a group light" "effects are not supported on a light with light_ids" "[1, 3]" "  lamp_effects: true"
+group "lamp effects on a group light" "the lamps' own effects are not supported on a light with light_ids" "[1, 3]" "  lamp_effects: true"
+group "one lamp effect on a group light" "the lamps' own effects are not supported on a light with light_ids" "[1, 3]" "  effects: [{fastcon: {preset: full_color}}]"
 refused "state_from_replies on an rgb light" "only supported for light_type rgbw and rgbcw" <<'Y'
 - platform: fastcon
   light_id: 1

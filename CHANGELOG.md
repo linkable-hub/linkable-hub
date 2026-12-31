@@ -16,6 +16,9 @@ Experimental features that live on unreleased branches are listed once they reac
   four flashes are only there if you add them that way, because flashing light can cause seizures.
 - **A beta to try the next version early.** `@beta` for the firmware, `#beta` at the end of the repository address for the add-on, and
   the way back: [docs/BETA.md](docs/BETA.md). For contributors: work now goes to the branch `beta`; from 0.2.0 on `main` has releases only.
+- **ESPHome light effects on group lights** (`effects:`). Each step is one command for all lamps, at the brightness set in Home
+  Assistant. The lamps' own lights show only the first step, and the command that ends an effect is sent twice. Tried on one
+  group of 12 RGBW lamps with nine effects, about 7 s each: after switching off, all 12 lamps said they were off, each time.
 
 ## 0.1.0 - 2026-12-30
 
