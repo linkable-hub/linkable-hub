@@ -347,6 +347,8 @@ dd small { display: block; }
 .hears h3 { flex: 1; min-width: 0; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
 .hears .sum > :last-child:not(.icon-button) { margin-right: 10px; }
 .drop { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; max-width: 100%; min-height: 44px; padding: 0 8px 0 12px; border: 1px solid var(--outline); border-radius: 10px; }
+.drop span { min-width: 0; overflow-wrap: anywhere; text-align: start; }
+.drop .icon { flex: none; }
 .twins { display: grid; gap: 10px; margin-bottom: 8px; }
 .twins li { display: flex; align-items: center; gap: 10px; min-height: 48px; }
 .twins .about { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }

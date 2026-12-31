@@ -284,15 +284,18 @@ async def post_same(request):
 
 
 async def post_way(request):
-    """{"lamp", "way": the light whose bridge to use, or null for automatic}"""
+    """{"lamp", "way": the light whose bridge to use, or null for automatic: then nothing of a choice is left, at the bridges either}"""
     data = await body(request, "lamp", "way")
     hub = ready(request)
     lamp = lamp_list(hub, [data["lamp"]])[0]
     if data["way"] is not None and (type(data["way"]) is not str or data["way"] not in hub.world.ways(lamp)):
         raise BadRequest("This lamp is not reached that way.")
-    if data["way"] and (step := sender.again(hub.world, data["way"], hub.store)):
-        await hub.send_from(lamp, step)      # this light's bridge let the other one send
-    hub.pin(lamp, data["way"])
+    if data["way"]:
+        await hub.send_from(lamp, sender.step(hub.world, lamp, hub.world.lamps[data["way"]]["device_id"], hub.store) or sender.Step(pin=data["way"]))
+    else:
+        for step in sender.automatic(hub.world, lamp, hub.store):
+            await hub.send_from(lamp, step)
+        hub.pin(lamp, None)
     save(hub)
     return web.json_response({"done": 1})
 

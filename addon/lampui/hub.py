@@ -288,7 +288,7 @@ class Hub:
                     return entry if entry is not before else None
                 await self.call(Call("esphome", action, {"light_id": before["lights"][0], "from": step.route}))
                 for _ in range(round(ANSWER_WAIT_S / 0.1)):
-                    if (said() or {}).get("from") == step.route:
+                    if (now := (said() or {}).get("from")) == step.route or now and step.route == "default":
                         break
                     await asyncio.sleep(0.1)             # a report from just before the call can come first
                 else:

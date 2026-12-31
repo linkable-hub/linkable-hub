@@ -7,6 +7,7 @@ import itertools
 import json
 import pathlib
 import random
+import re
 import time
 import unittest
 
@@ -81,7 +82,100 @@ class OneLamp(unittest.TestCase):
         page.get_by_role("dialog").get_by_role("button", name="Automatic").click()
         expect(ways.get_by_text("Automatic")).to_be_visible()
         page.wait_for_timeout(300)
-        self.assertEqual(self.sent("way"), [{"lamp": A, "way": B}, {"lamp": A, "way": None}])
+        self.assertEqual((self.sent("lamp/sender"), self.sent("way")), ([{"lamp": A, "bridge": "dev-south"}], [{"lamp": A, "way": None}]))
+
+    def linked(self, route, tells=True, pin=None):
+        """Oak 1 has a light at North and at South, and North can let South send."""
+        def change(raw):
+            raw["esphome_services"]["ble_bridge_north_fastcon_send_from"] = {}
+            if tells:
+                raw["events"].append({**(told := entity("dev-north", "oak_1", "1")), "ago_s": 1, "data": {**told["data"], "send_from": route, "send_from_why": ""}})
+            if pin:
+                raw["settings"] = {**raw.get("settings", {}), "pins": {pin: 1700000000000}}
+        self.home(change)
+
+    def test_lamp_page_and_map_agree(self):
+        """Automatic uses North's light, but North lets South send: every place says South. With a choice too, and where nobody tells."""
+        for route, tells, pin, now in (("other", True, None, "BLE Bridge South"), ("this", True, None, "North bridge"), ("other", True, A, "BLE Bridge South"),
+                                       ("", False, None, "North bridge")):
+            with self.subTest(route=route, pin=pin):
+                self.linked(route, tells, pin)
+                page = self.open(f"#/lamp/{A}")
+                ways = page.get_by_role("region", name="2 bridges reach this lamp")
+                expect(ways.get_by_role("heading", level=3)).to_have_text([n + "In use" * (n == now) for n in ("North bridge", "BLE Bridge South")])
+                expect(ways.locator("dl")).to_contain_text(now if pin else f"Automaticnow {now}")
+                page.goto(self.url + "#/map")
+                page.locator("svg.map").get_by_role("button", name="Oak 1").first.click()
+                expect(page.get_by_text(f"Sent by {now}{', because you chose it' if pin else '. The add-on chose it'}.")).to_be_visible()
+                page.context.close()
+
+    def test_automatic_takes_back_what_the_bridge_was_told(self):
+        """The way the page really goes. test_sender.py has what the two requests do: both bridges are set, and "Automatic" leaves nothing behind.
+        A bridge that works is kept for a while, so South still sends right afterwards, and the page says so."""
+        self.linked("this")
+        for where, button in ((f"#/lamp/{A}", "Choose the bridge"), ("#/map", None)):
+            with self.subTest(page=where):
+                page = self.open(where)
+                if not button:
+                    page.locator("svg.map").get_by_role("button", name="Oak 1").first.click()
+
+                def pick(name):
+                    page.get_by_role("button", name=button or re.compile("^(Choose|Change) bridge$")).click()
+                    page.get_by_role("dialog", name="Send commands from").get_by_role("button", name=name).click()
+
+                def server():
+                    lamp = next(l for l in page.evaluate("fetch('api/state').then(r => r.json())")["view"]["lamps"] if l["id"] == A)
+                    return lamp["pinned"], lamp["used"], lamp["sender"]["now"]
+                pick("BLE Bridge South")
+                expect(page.get_by_text("Changing to")).to_have_count(0)
+                expect(page.get_by_text("now North bridge")).to_have_count(0)
+                expect(page.get_by_text("The add-on chose it")).to_have_count(0)
+                self.assertEqual(server(), (B, B, "dev-south"))
+                pick("Automatic")
+                expect(page.get_by_text("now BLE Bridge South" if button else "Sent by BLE Bridge South. The add-on chose it.")).to_be_visible()
+                self.assertEqual(server(), (None, B, "dev-south"))
+                self.assertEqual((self.sent("lamp/sender"), self.sent("way")), ([{"lamp": A, "bridge": "dev-south"}], [{"lamp": A, "way": None}]))
+                page.context.close()
+
+    def test_the_page_goes_on_while_a_bridge_is_told(self):
+        """The bridge can take seconds to answer: what is pressed meanwhile shows at once."""
+        self.linked("this")
+        for bridge, path in (("BLE Bridge South", "lamp/sender"), ("Automatic", "way")):
+            with self.subTest(bridge=bridge):
+                page, held = self.open(f"#/lamp/{A}"), []
+                page.route(f"**/api/{path}", lambda route: held.append(route))
+                page.get_by_role("button", name="On", exact=True).click()
+                expect(page.locator(".card.now")).to_contain_text("On")
+                page.get_by_role("button", name="Choose the bridge").click()
+                page.get_by_role("dialog").get_by_role("button", name=bridge).click()
+                expect(page.get_by_text(f"Changing to {bridge}. This takes a few seconds.")).to_be_visible()
+                page.get_by_role("button", name="Off", exact=True).click()
+                expect(page.locator(".card.now .sum b")).to_have_text("Off")
+                self.assertEqual(len(held), 1)
+                held[0].fulfill(json={"done": 1})
+                expect(page.get_by_text("Changing to")).to_have_count(0)
+                page.context.close()
+
+    def test_a_failure_after_the_page_was_left(self):
+        self.linked("this")
+        page, held = self.open(f"#/lamp/{A}"), []
+        page.route("**/api/lamp/sender", lambda route: held.append(route))
+        page.get_by_role("button", name="Choose the bridge").click()
+        page.get_by_role("dialog").get_by_role("button", name="BLE Bridge South").click()
+        page.evaluate("location.hash = '#/lights'")
+        expect(page.get_by_role("link", name="Oak 1", exact=True)).to_be_visible()
+        held[0].fulfill(status=503, json={"error": "North bridge has not confirmed it."})
+        expect(page.locator("#toast.shown")).to_have_text("North bridge has not confirmed it.")
+        page.evaluate(f"location.hash = '#/lamp/{A}'")
+        ways = page.get_by_role("region", name="2 bridges reach this lamp")
+        expect(ways.locator(".bad")).to_have_text("North bridge has not confirmed it.")
+        expect(ways.get_by_text("now North bridge")).to_be_visible()
+        page.evaluate("location.hash = '#/lights'")
+        expect(ways).to_have_count(0)
+        page.evaluate(f"location.hash = '#/lamp/{A}'")                                   # seen, so it is gone
+        expect(ways).to_be_visible()
+        expect(ways.locator(".bad")).to_have_count(0)
+        self.problems = [p for p in self.problems if "503" not in p]
 
     def test_the_address_of_the_other_light(self):
         page = self.open(f"#/lamp/{B}")
@@ -411,7 +505,16 @@ class NetworkMap(unittest.TestCase):
         page.get_by_role("button", name="Change bridge").click()
         page.get_by_role("dialog").get_by_role("button", name="Automatic").click()
         expect(page.locator("svg.map .pin")).to_have_count(0)
-        self.assertEqual([d["way"] for d in self.sent("way")], ["light.house_bridge_9", None])
+        self.assertEqual(([d["bridge"] for d in self.sent("lamp/sender")], [d["way"] for d in self.sent("way")]), ([HOUSE], [None]))
+
+    def test_no_empty_line_with_older_firmware(self):
+        """Its bridge doesn't tell who sends: then nothing stands there, not an empty paragraph either."""
+        self.home()
+        page = self.open()
+        self.node(page, "Bedroom").click()
+        expect(page.get_by_role("link", name="Open lamp")).to_be_visible()
+        expect(page.get_by_text("Sent by")).to_have_count(0)
+        self.assertEqual(page.evaluate("[...document.querySelectorAll('p')].filter(p => !p.textContent.trim()).length"), 0)
 
     def test_choosing_for_a_light_at_one_bridge(self):
         """Its bridge lets the other end of the link send. The same words as on the lamp's page."""

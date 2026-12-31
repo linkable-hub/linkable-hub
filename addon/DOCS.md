@@ -98,7 +98,8 @@ or on the network map. The primary remembers it, also after a restart, and it co
 - Nothing is sent to the lamp when you choose. The next command takes the new way.
 - While the link is down, the primary sends.
 - If it can't be chosen, the page says why. For example: the primary needs newer firmware, the light belongs to the secondary, or the lamp is brightness-only.
-- If the lamp has a light at both bridges, your choice sets both: which light the add-on uses, and who sends for the primary's light. "Automatic" is about the add-on only.
+- If the lamp has a light at both bridges, your choice sets both: which light the add-on uses, and who sends for the primary's light. "Automatic" takes both back: the add-on
+  chooses its light again, and the primary's light sends as its YAML says. If the primary is offline or needs newer firmware, only the add-on's part is set.
 - Tested with made-up lamps only, not yet with real ones. See [Lights that send from the second bridge](../docs/BRIDGE_LINK.md#lights-that-send-from-the-second-bridge).
 
 ### More about one lamp at several bridges

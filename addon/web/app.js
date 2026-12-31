@@ -65,7 +65,8 @@ async function load() {
 // again: sends it once more, with the lights of the question that the user said yes to.
 function post(path, data, done, atOnce, again, failed = toast) {
   epoch++;
-  busy++;
+  const weight = ["lamp/sender", "way"].includes(path) ? 0 : 1;      // these wait for a bridge for seconds: neither commands nor the page wait for them
+  busy += weight;
   const ends = new AbortController();
   if (path === "shows/play") plays.add(ends);
   if (path === "shows/stop") {
@@ -102,7 +103,7 @@ function post(path, data, done, atOnce, again, failed = toast) {
     clearTimeout(timer);
     mine?.delete(ends);
     if (again && !--alike.left) questions.delete(key);
-    busy--;
+    busy -= weight;
     epoch++;
     revision = "";
     return good;
@@ -158,8 +159,8 @@ const act = {
   bridge: data => post("bridge", data, () => "Saved in the add-on."),
   same: (pairs, same, confirm) => post("same", {pairs, same, ...confirm && {confirm}}, () => same ? "Now listed as one lamp." : same === false ? "Now listed as separate lamps." : "Undone.",
     false, confirm => act.same(pairs, same, confirm)),
-  sender: (lamp, bridge, failed) => post("lamp/sender", {lamp, bridge}, null, true, null, failed),     // takes seconds: commands do not wait for it
-  way: (lamp, way) => post("way", {lamp, way}, () => "Saved in the add-on."),
+  sender: (lamp, bridge, failed) => post("lamp/sender", {lamp, bridge}, null, true, null, failed),
+  automatic: (lamp, failed) => post("way", {lamp, way: null}, null, true, null, failed),
 };
 
 // -- drawing --------------------------------------------------------------------------------------------------------------

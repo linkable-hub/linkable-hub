@@ -1156,6 +1156,18 @@ class Browser(unittest.TestCase):
         expect(what).not_to_contain_text("Sent by")
         self.problems = [p for p in self.problems if "503" not in p]                    # the browser notes the failed request
 
+    def test_sent_by_with_large_text(self):
+        """A narrow phone with larger text: the bridge's whole name can be read, and nothing sticks out."""
+        self.serve(self.newer)
+        page = self.open("#/lamp/light.oak_1", width=320)
+        choices = [{"id": "dev-north", "name": "North bridge behind the garden shed", "signal": -52}, {"id": "dev-south", "name": "BLE Bridge South", "signal": None}]
+        self.altered(page, lambda view: self.lamp(view, "Oak 1").update(sender={"now": "dev-north", "can": True, "why": None, "note": None, "choices": choices}))
+        page.evaluate("document.documentElement.style.fontSize = '130%'")
+        button = page.get_by_role("button", name="Sent by North bridge behind the garden shed. Change")
+        expect(button).to_be_visible()
+        self.assertEqual(button.evaluate("n => [n, ...n.querySelectorAll('span')].filter(e => e.scrollWidth > e.clientWidth + 1 && e.clientWidth || getComputedStyle(e).textOverflow === 'ellipsis').length"), 0)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+
     def test_choosing_lamps_for_an_effect_makes_room(self):
         self.serve(self.newer)
         page = self.open("#/effects")

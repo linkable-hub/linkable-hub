@@ -5,7 +5,7 @@ import {h, choose, draw, icon, iconButton, natural, toast} from "./util.js";
 import {ASK_PROBLEM, age, count} from "./text.js";
 import {card, rows, signalChip, topBar} from "./parts.js";
 import {forgetPlacing, leavePlacing, mapPicker, movable, onPhoto, onSatellite, photo, photoCard, placing, placingBar, spotOf, tapPhoto} from "./property.js";
-import {pickWay} from "./same.js";
+import {changeNotes, pickSender, senderName} from "./lamp.js";
 import {forgetGround, frame, ground, groundBar, groundOf, leaveGround, movableGround, placingGround, sourceCard, startPlacing} from "./satellite.js";
 
 const PAUSE_MS = 6000;            // a bridge counts a question as unanswered after 5 s
@@ -345,11 +345,9 @@ function sign(x, y, name) {
 
 // Which bridge sends for the lamp: the same words as on its page. null: its bridge does not tell.
 function sentBy(lamp) {
-  const {sender, ways, pinned, used} = lamp, name = (sender.choices.find(c => c.id === sender.now) || {}).name || (ways.find(w => w.id === used) || {}).bridge;
-  return name ? `Sent by ${name}${ways.length < 2 ? "" : pinned ? ", because you chose it" : ". The add-on chose it"}.` : null;
+  const {ways, pinned} = lamp, name = senderName(lamp);
+  return name && `Sent by ${name}${ways.length < 2 ? "" : pinned ? ", because you chose it" : ". The add-on chose it"}.`;
 }
-const pickSender = (act, lamp) => choose("Send commands from", lamp.sender.choices.map(c => [c.id, c.name, Number.isFinite(c.signal) ? `${c.signal} dBm` : "Signal not known"]), lamp.sender.now,
-  bridge => { if (bridge !== lamp.sender.now) act.call("lamp/sender", {lamp: lamp.id, bridge}); });
 
 function lampPanel(context, lamp, bridges) {
   const {view, now, act} = context, entry = lamp.entry, name = id => bridges.find(b => b.id === id)?.name || "Bridge";
@@ -357,9 +355,9 @@ function lampPanel(context, lamp, bridges) {
   const used = entry.ways.find(w => w.id === entry.used), pinned = entry.ways.find(w => w.id === entry.pinned);
   return [h("div", {class: "links-row"},
     h("a", {class: "tonal", href: `#/lamp/${encodeURIComponent(lamp.id)}`, k: "to-lamp"}, "Open lamp"),
-    entry.sender?.can && h("button", {type: "button", class: "tonal", k: "pin", onclick: () => entry.ways.length > 1 ? pickWay(act, entry) : pickSender(act, entry)}, icon("pin"), pinned ? "Change bridge" : "Choose bridge"),
+    entry.sender?.can && h("button", {type: "button", class: "tonal", k: "pin", onclick: () => pickSender(context, entry)}, icon("pin"), pinned ? "Change bridge" : "Choose bridge"),
     !entry.askProblem && !run && h("button", {type: "button", class: "tonal", k: "measure-lamp", onclick: () => measure(context, [lamp], view.map.enough)}, `Ask ${view.map.enough} times`)),
-  entry.sender?.choices.length > 1 && h("p", null, sentBy(entry)),
+  [entry.sender?.choices.length > 1 && sentBy(entry), changeNotes(entry)].map(what => what && h("p", null, what)),
   entry.sender?.note && h("p", {class: "caution"}, icon("warn"), entry.sender.note),
   entry.sender?.choices.length > 1 && !entry.sender.can && h("p", {class: "quiet"}, entry.sender.why),
   pinned && pinned !== used && h("p", {class: "caution"}, icon("warn"), `${pinned.bridge} can't reach the lamp now. Until it can, commands go through ${used.bridge}.`),

@@ -47,6 +47,11 @@ def sender(hub, lamp):
     return entry(hub, lamp)["sender"]
 
 
+def told(hub, lamp):
+    """Which bridge the light's own bridge lets send."""
+    return hub.world.reported(lamp, hub.store)["from"]
+
+
 def sent(hub):
     return [(c.service.partition("bridge_")[2], c.data) for c in hub.sent if c.service.endswith("_send_from")]
 
@@ -181,13 +186,43 @@ class Choose(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await post("lamp/sender", lamp=OAK, bridge=SOUTH), (200, None))
         self.assertEqual((entry(hub, OAK)["used"], entry(hub, OAK)["pinned"], sender(hub, OAK)["now"]), ("light.south_oak_1", "light.south_oak_1", SOUTH))
         self.assertEqual(sent(hub), [("north_fastcon_send_from", {"light_id": 1, "from": "other"})])
-        # Automatic, then North's light on the map: North must send, not let South do it.
+        # Automatic leaves nothing of the choice, at North either. Both ways to choose do the same.
         self.assertEqual(await post("way", lamp=OAK, way=None), (200, None))
+        self.assertEqual((entry(hub, OAK)["pinned"], told(hub, OAK), sent(hub)[1:]), (None, "this", [("north_fastcon_send_from", {"light_id": 1, "from": "default"})]))
+        self.assertEqual(await post("way", lamp=OAK, way="light.south_oak_1"), (200, None))
+        self.assertEqual((entry(hub, OAK)["used"], told(hub, OAK), sender(hub, OAK)["now"]), ("light.south_oak_1", "other", SOUTH))
         self.assertEqual(await post("way", lamp=OAK, way=OAK), (200, None))
-        self.assertEqual((entry(hub, OAK)["used"], sender(hub, OAK)["now"]), (OAK, NORTH))
-        self.assertEqual(sent(hub)[1:], [("north_fastcon_send_from", {"light_id": 1, "from": "this"})])
-        self.assertEqual(await post("way", lamp=OAK, way=OAK), (200, None))
-        self.assertEqual(len(sent(hub)), 2)                # it does already
+        self.assertEqual((entry(hub, OAK)["used"], told(hub, OAK), sender(hub, OAK)["now"]), (OAK, "this", NORTH))
+
+    async def test_automatic_where_the_yaml_says_other(self):
+        """The bridge answers "other" then: that is no failure, and the page says who sends."""
+        hub = home(twins)
+        post = await self.serve(hub)
+        self.assertEqual(await post("lamp/sender", lamp=OAK, bridge=NORTH), (200, None))
+
+        def bridge(call):
+            self.assertEqual(call.data, {"light_id": 1, "from": "default"})
+            hub.on_event("esphome.fastcon_light_entity", {**entity(NORTH, "oak_1", "1")["data"], "send_from": "other", "send_from_why": ""}, hubs.now_ms())
+        with mock.patch.object(hub, "_send_from", bridge), mock.patch.object(hubs, "ANSWER_WAIT_S", 0.3):
+            self.assertEqual(await post("way", lamp=OAK, way=None), (200, None))
+        self.assertEqual((entry(hub, OAK)["pinned"], entry(hub, OAK)["used"], sender(hub, OAK)["now"]), (None, OAK, SOUTH))
+        # A bridge that doesn't answer: the choice stays, as the page says.
+        self.assertEqual(await post("lamp/sender", lamp=OAK, bridge=SOUTH), (200, None))
+        with mock.patch.object(hub, "_send_from", lambda call: None), mock.patch.object(hubs, "ANSWER_WAIT_S", 0.2):
+            self.assertEqual((await post("way", lamp=OAK, way=None))[0], 503)
+        self.assertEqual((entry(hub, OAK)["pinned"], sender(hub, OAK)["now"]), ("light.south_oak_1", SOUTH))
+
+    async def test_only_bridges_that_can_be_chosen_are_offered(self):
+        """Oak 2 has a light at North and at West. South has none, but North can let it send, if its firmware can."""
+        for new in (True, False):
+            hub = home(twins, action=new, tells=new)
+            hub.store["same"]["light.oak_2|light.west_oak"] = "same"
+            names = [c["id"] for c in sender(hub, "light.oak_2")["choices"]]
+            self.assertCountEqual(names, [NORTH, SOUTH, WEST] if new else [NORTH, WEST])
+            post = await self.serve(hub)
+            for bridge in names:
+                self.assertEqual(await post("lamp/sender", lamp="light.oak_2", bridge=bridge), (200, None))
+                self.assertEqual(sender(hub, "light.oak_2")["now"], bridge if new or bridge == WEST else None)
 
     async def test_older_firmware_at_both_bridges(self):
         hub = home(twins, action=False, tells=False)

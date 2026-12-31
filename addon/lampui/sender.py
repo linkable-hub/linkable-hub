@@ -14,7 +14,8 @@ WHY = ("no_link", "lamp_type", "group")
 
 @dataclass(frozen=True)
 class Step:
-    """What it takes to choose a bridge. light, route: tell the bridge of this light; pin: use this light from now on. None: not needed."""
+    """What it takes to choose a bridge. None: not needed.
+    light, route: tell the bridge of this light ("default": as its configuration says); pin: use this light from now on."""
     light: str | None = None
     route: str | None = None
     pin: str | None = None
@@ -87,22 +88,27 @@ def view(world, lead, store):
     here = world.lamps[used]["device_id"]
     if now and now != here and world.bridge_view(here)["link"]["up"] is False:
         note = f"The link is down, so {world.bridge_name(here)} sends until it is back."
-    return {"now": now, "choices": [{"id": d, "name": world.bridge_name(d), "signal": world._signal(d, number, store)["signal"] if number else None} for d in _devices(world, ways)],
+    return {"now": now, "choices": [{"id": d, "name": world.bridge_name(d), "signal": world._signal(d, number, store)["signal"] if number else None}
+                                    for d in _devices(world, ways) if len(ways) < 2 or step(world, lead, d, store)],
             "can": can, "why": None if can else problem, "note": note}
+
+
+def _routed(world, ways, store):
+    """Those of these lights whose bridge can let the other one send."""
+    return [w for w in ways if _problem(world, w, store) is None]
 
 
 def step(world, lead, bridge, store):
     """What to do so that this bridge sends the lamp's commands, or None if that can't be chosen."""
     ways = world.ways(lead)
-    routed = next((w for w in ways if _problem(world, w, store) is None), None)
     own = next((w for w in ways if world.lamps[w]["device_id"] == bridge), None)
-    if routed:
+    for routed in _routed(world, ways, store):
         device = world.lamps[routed]["device_id"]
         if bridge in (device, world.partner(device)):
             return Step(routed, "this" if bridge == device else "other", (own or routed) if len(ways) > 1 else None)
     return Step(pin=own) if own and len(ways) > 1 else None
 
 
-def again(world, light, store):
-    """The step for a light that was chosen itself, if its bridge lets the other one send for it so far; else None."""
-    return Step(light, "this") if told(world, light, store)[0] == "other" and _problem(world, light, store) is None else None
+def automatic(world, lead, store):
+    """The steps back to where nobody has chosen: each of its lights as its bridge's configuration says."""
+    return [Step(w, "default") for w in _routed(world, world.ways(lead), store)]
