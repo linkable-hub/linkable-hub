@@ -17,7 +17,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from check_version import ROOT, VERSION, is_beta, problems  # noqa: E402
+from check_version import ROOT, VERSION, firmware_problems, is_beta, problems  # noqa: E402
 from set_version import notes  # noqa: E402
 
 OWNER = "tofuweasel"
@@ -83,6 +83,7 @@ def main():
     text = notes((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), args.version)
     if args.step == "ready":
         found = ready(ROOT, args.version, args.branch, args.commit, args.starter, json.loads(args.runs.read_text())["workflow_runs"])
+        found += firmware_problems(ROOT) if not found else []
     else:
         found = approved(args.version, args.starter, json.loads(args.approvals.read_text()), text)
     for line in found:

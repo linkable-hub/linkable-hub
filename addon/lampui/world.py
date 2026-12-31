@@ -9,7 +9,7 @@ import logging
 import re
 from datetime import datetime
 
-from . import effects, order, twins, version
+from . import FIRMWARE_SINCE, effects, order, twins
 from .calls import SHOWS_MAX, Allowed
 
 LOG = logging.getLogger("lampui.world")
@@ -199,7 +199,7 @@ class World:
         self.unable = set()          # (bridge, lamp number): it does not have the key that this lamp is on; the hub keeps this
         self.changes = {}            # entity id -> when we saw it change; the hub keeps this
         self.listed = {}             # device id -> {name: since when its list of silent lamps has it, 0: not known}; the hub keeps this
-        self.disabled = set()        # bridges with a light that is switched off in Home Assistant
+        self.disabled = set()        # bridges with a light that is switched off in Home Assistant, also if the whole bridge is
         self.refs = {}               # device id -> what names each of its lights, see light_ref()
         self._read(devices, entities, prefixes or {})
         for entity_id, entity in self.lamps.items():
@@ -222,12 +222,13 @@ class World:
         self._read_bluetooth(devices, entities)
         self.free_prefixes = sorted(found - set(self.prefix.values()))
         known = {device["id"]: device for device in devices}
+        off = {e.get("device_id") for e in entities if e.get("platform") == "esphome" and e.get("original_name") in BRIDGE_SENSORS}
         for row in entities:                                     # also those that are switched off in Home Assistant
             if row.get("platform") == "esphome" and row["entity_id"].startswith("light.") and row.get("device_id") in known:
                 device = known[row["device_id"]]
                 bridge = device["id"] if device["id"] in self.bridges else device.get("via_device_id")
-                if bridge in self.bridges and row.get("disabled_by"):
-                    self.disabled.add(bridge)
+                if row.get("disabled_by") and (bridge in self.bridges or {device["id"], bridge} & off):
+                    self.disabled.add(bridge or device["id"])
                 if bridge in self.bridges and (ref := self._ref(row, device)):
                     self.refs.setdefault(bridge, []).append(ref)
         for entity in esphome:
@@ -510,12 +511,11 @@ class World:
 
     @staticmethod
     def firmware(said=None):
-        """The bridge's version of LinkaBLE Hub, next to the add-on's own: both come from one release. waiting: the hub adds that.
+        """The bridge's version of LinkaBLE Hub, and the newest one that changed the firmware. waiting: the hub adds that.
         A bridge that is offline, older than this sensor or without it says nothing, and then nobody knows."""
-        newest, theirs = version(), order(said)
-        ours = order(newest)
-        state = "unknown" if theirs is None or ours is None else "update" if theirs < ours else "newer" if theirs > ours else "current"
-        return {"version": said if theirs else None, "newest": newest, "state": state, "waiting": []}
+        theirs = order(said)
+        state = "unknown" if theirs is None else "update" if theirs < order(FIRMWARE_SINCE) else "current"
+        return {"version": said if theirs else None, "newest": FIRMWARE_SINCE, "state": state, "waiting": []}
 
     @staticmethod
     def _built(text):

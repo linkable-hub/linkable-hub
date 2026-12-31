@@ -6,7 +6,7 @@ packages/fastcon.yaml and packages/elk_bledom.yaml bring it. In a config without
 
     linkable_firmware:
 
-The add-on finds the sensor by its name, so keep that. To leave it out: `linkable_firmware: !remove`.
+The add-on finds the sensor by its name, so that can't be changed here (in Home Assistant it can). To leave it out: `linkable_firmware: !remove`.
 
 The version is the release this code belongs to, from components/fastcon/version.h: the only place in the firmware that has it, also
 without FastCon. scripts/check_version.py keeps the add-on's version the same.
@@ -23,8 +23,14 @@ AUTO_LOAD = ["text_sensor"]
 FirmwareVersion = cg.esphome_ns.namespace("linkable_firmware").class_("FirmwareVersion", text_sensor.TextSensor, cg.Component)
 
 
+NAME = "LinkaBLE firmware"
+
+
 def _named(config):
-    return {CONF_NAME: "LinkaBLE firmware", **(config or {})}
+    config = {CONF_NAME: NAME, **(config or {})}
+    if config[CONF_NAME] != NAME:
+        raise cv.Invalid(f'the add-on finds this sensor by its name "{NAME}". Leave out the name here; you can rename the sensor in Home Assistant', [CONF_NAME])
+    return config
 
 
 def _version_is_there(config):

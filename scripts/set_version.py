@@ -19,7 +19,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from check_version import ROOT, VERSION, VERSION_H, is_beta, marks, order, problems  # noqa: E402
+from check_version import ROOT, SINCE, SINCE_LINE, VERSION, VERSION_H, firmware_changed, is_beta, marks, order, problems  # noqa: E402
 
 LOG = "CHANGELOG.md"
 
@@ -28,6 +28,10 @@ def put_marks(path, text, version):
     for pattern, value in marks(version).get(path, []):
         text = re.sub(pattern, lambda m: m[1] + value + m[3], text, flags=re.M)
     return text
+
+
+def put_since(text, version):
+    return SINCE_LINE.sub(lambda m: m[1] + version + m[3], text)
 
 
 def current(root):
@@ -62,6 +66,11 @@ def set_version(root, version, today):
     else:
         log = re.sub(r"^## Unreleased[^\n]*\n", f"## Unreleased\n\n## {version} - {today}\n", log, count=1, flags=re.M)
     (root / LOG).write_text(log, encoding="utf-8")
+    # The add-on asks people to flash only for a version that changed the firmware. Without a tag to compare with: better once too often.
+    file = root / SINCE
+    text = file.read_text(encoding="utf-8")
+    if firmware_changed(root, SINCE_LINE.search(text)[2]) is not False:
+        file.write_text(put_since(text, version), encoding="utf-8")
     for path in marks(version):
         file = root / path
         if file.exists():
@@ -105,7 +114,7 @@ def merge_main(root, ref):
         print((result.stdout + result.stderr).strip())
         return result.returncode
     lost = []
-    for path in [*marks(version), LOG]:
+    for path in [*marks(version), SINCE, LOG]:
         texts = [git(root, "show", f"{commit}:{path}", check=False) for commit in ("HEAD", base, "MERGE_HEAD")]
         if any(t.returncode for t in texts):
             continue   # not there on one side: git's own result stays
@@ -116,6 +125,8 @@ def merge_main(root, ref):
             if merged is None:
                 continue
         else:   # with the same version on all sides only real changes are left to merge
+            if path == SINCE and (mine := SINCE_LINE.search(ours)):
+                before, theirs = (put_since(t, mine[2]) for t in (before, theirs))
             with tempfile.TemporaryDirectory() as folder:
                 names = []
                 for name, text in (("beta", ours), ("base", before), ("main", theirs)):

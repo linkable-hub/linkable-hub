@@ -53,21 +53,26 @@ A release is a pull request from `beta` to `main`, plus a tag. It needs two of t
 tofuweasel. For maintainers:
 
 **A beta**
-1. Pull request to `beta` with the result of `python3 scripts/set_version.py 0.2.0-beta.1`.
+1. `git fetch --tags`, then a pull request to `beta` with the result of `python3 scripts/set_version.py 0.2.0-beta.1`.
 2. When the tests on `beta` have passed: Actions, **Release**, Run workflow, branch `beta`, version `0.2.0-beta.1`. It makes the tag and a
    draft. Read the draft and publish it.
 
 **A release**
-1. Pull request to `beta` with `python3 scripts/set_version.py 0.2.0`. This also turns the changelog's Unreleased entries into the section 0.2.0.
+1. `git fetch --tags`, then a pull request to `beta` with `python3 scripts/set_version.py 0.2.0`. This also turns the changelog's Unreleased entries into the section 0.2.0.
 2. Pull request from `beta` to `main`. Use "Create a merge commit".
 3. When the tests on `main` have passed: Actions, **Release**, Run workflow, branch `main`, version `0.2.0`. A second maintainer approves it there. Then read the
    draft and publish it.
 4. Merge `main` back into `beta`, and start the next beta when there is something to test.
 
 **An urgent fix**
-1. Pull request to `main` with the fix, its changelog line and `python3 scripts/set_version.py 0.1.1`, with the label `urgent-fix`.
+1. `git fetch --tags`, then a pull request to `main` with the fix, its changelog line and `python3 scripts/set_version.py 0.1.1`, with the label `urgent-fix`.
 2. Release it like step 3 above.
 3. Merge `main` back into `beta`.
+
+**Does everybody have to flash again?** The add-on says that newer firmware is available only if a bridge is older than `FIRMWARE_SINCE` in
+`addon/lampui/__init__.py`. `set_version.py` sets that to the new version if something in `components/` or `packages/` (other than texts and
+`version.h`) changed after it, and also if it can't compare because the tag is missing. After that, `python3 scripts/check_version.py`
+compares again. Do both once more if firmware changes come in before the tag. The Release workflow refuses a wrong value.
 
 **Merging `main` back into `beta`:** on a new branch from `beta` run `python3 scripts/set_version.py --merge-main origin/main`, look at the result,
 commit, and open a pull request to `beta`. Use "Create a merge commit". The script keeps beta's version and name, so they don't conflict.

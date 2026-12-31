@@ -233,6 +233,9 @@ for f in fastcon-basic elk-bledom-basic; do
   { cat $f.yaml; echo "linkable_firmware: !remove"; } > no-version.yaml
   [ "$(sensors no-version.yaml)" = 0 ] || { echo "$f.yaml: linkable_firmware: !remove leaves the version sensor" >&2; exit 1; }
 done
+{ cat fastcon-basic.yaml; echo 'linkable_firmware: {name: Mine}'; } > no-version.yaml
+if config no-version.yaml; then echo "the version sensor's name must be refused: the add-on looks for it" >&2; exit 1; fi
+grep -q 'the add-on finds this sensor by its name' "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
 rm no-version.yaml
 echo "== group light, and your own on_client_connected beside the package's: what reaches the firmware"
 { sed -e '/^light:/q' -e '/^api:/a\  on_client_connected:\n  - logger.log: "Mine too"' fastcon-basic.yaml; cat <<'Y'; } > groups.yaml

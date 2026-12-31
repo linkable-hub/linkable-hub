@@ -4,14 +4,20 @@
 """Checks that the project has one version, in every place that names it (list: marks()). A version is a release (1.2.3) or a
 beta of the next one (1.2.3-beta.1). CHANGELOG.md: a release is its newest numbered section; a beta is newer than that and
 has its entries under Unreleased. A beta calls itself "(beta)" in Home Assistant, a release doesn't.
+FIRMWARE_SINCE in the add-on: see firmware_problems().
 With --tag v1.2.3 (or 1.2.3) the tag must agree too. With --branch main a beta version is refused: main has releases only."""
 import argparse
 import pathlib
 import re
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 VERSION_H = "components/fastcon/version.h"
+SINCE = "addon/lampui/__init__.py"
+SINCE_LINE = re.compile(r'^(FIRMWARE_SINCE = ")([^"]*)(")', re.M)
+# What a bridge is built from. version.h itself changes with every version.
+FIRMWARE = ("components", "packages", f":!{VERSION_H}", ":!*.md", ":!*/LICENSE*")
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-beta\.([1-9]\d*))?")
 
 
@@ -84,6 +90,37 @@ def problems(root, tag=None, branch=None):
     return out
 
 
+def git(root, *args):
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8")
+
+
+def firmware_changed(root, since):
+    """Whether the firmware here differs from the one of that version. None: its tag is not here, so nobody can say."""
+    if git(root, "rev-parse", "-q", "--verify", f"v{since}^{{commit}}").returncode:
+        return None
+    return git(root, "diff", "--quiet", f"v{since}", "--", *FIRMWARE).returncode != 0
+
+
+def firmware_problems(root):
+    """FIRMWARE_SINCE is the newest version that changed the firmware: the add-on asks for a flash below it. Too old, and people miss a new
+    firmware; too new, and they flash for nothing. Needs the tags. Checked until this version has its own tag; after that the next one counts."""
+    ours = re.search(marks("0.0.0")[VERSION_H][0][0], (root / VERSION_H).read_text(encoding="utf-8"), re.M)["is"]
+    found = SINCE_LINE.search((root / SINCE).read_text(encoding="utf-8"))
+    if not found or not VERSION.fullmatch(found[2]) or order(found[2]) > order(ours):
+        return [f"{SINCE}: FIRMWARE_SINCE has to be a version up to {ours}"]
+    since, tags = found[2], [t[1:] for t in git(root, "tag", "--list", "v*").stdout.split() if VERSION.fullmatch(t[1:])]
+    if ours in tags:
+        return []
+    if since != ours:
+        changed = firmware_changed(root, since)
+        return [f"{SINCE}: FIRMWARE_SINCE is {since}, but " + ("that tag is not here (git fetch --tags)" if changed is None else
+                f"components/ or packages/ changed after it, so it should be {ours}")] if changed is not False else []
+    before = max((t for t in tags if order(t) < order(ours)), key=order, default=None)
+    if before and not firmware_changed(root, before):
+        return [f"{SINCE}: the firmware is the same as in {before}, so FIRMWARE_SINCE should stay as it was there"]
+    return []
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag")
@@ -91,6 +128,8 @@ if __name__ == "__main__":
     parser.add_argument("--root", type=pathlib.Path, default=ROOT)
     args = parser.parse_args()
     found = problems(args.root, args.tag, args.branch)
+    if not found and git(args.root, "rev-parse", "--is-shallow-repository").stdout.strip() == "false":   # CI has no tags; release.yml has
+        found = firmware_problems(args.root)
     for text in found:
         print(text, file=sys.stderr)
     if found:

@@ -31,7 +31,7 @@ MAX_WAITING, WAIT_S = 3, 3600    # previews that can still be downloaded
 CHIPS = ("ESP32-C61", "ESP32-C2", "ESP32-C3", "ESP32-C5", "ESP32-C6", "ESP32-H2", "ESP32-P4", "ESP32-S2", "ESP32-S3", "ESP8266", "ESP32")      # the last one is in the others
 MACHINES = ("x86_64", "aarch64", "armv7l", "amd64", "arm64")
 RESULTS = {"ok": "ok", "NotReady": "Home Assistant did not take it", "TimeoutError": "no answer from Home Assistant", "CancelledError": "ended before an answer"}
-FIRMWARE = {"current": "as this add-on", "update": "older than this add-on", "newer": "newer than this add-on"}
+FIRMWARE = {"current": "nothing newer to flash", "update": "there is a newer one"}
 STATUS = {"confirmed": "answered, as asked", "different": "answered, but differs from what was asked", "asking": "is being asked", "reported": "told its state",
           "answered": "answered", "no_answer": "does not answer", "unheard": "asked, but no bridge says that it listened", "sent": "command sent, not checked", "not_heard": "not heard yet since the bridge started", "unconfirmed": "not checked", "unknown": "nothing known"}
 VERDICTS = {"confirmed": "answered, as asked", "different": "answered, but differs from what was asked", "asking": "is being asked",

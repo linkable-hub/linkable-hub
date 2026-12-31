@@ -424,8 +424,9 @@ Open Bridges, "Get help". Without a connection to Home Assistant, the page has "
 **What is in it:** versions of the add-on, Home Assistant, ESPHome and the bridges' LinkaBLE Hub firmware, the bridges' chips, signal, which actions the bridges offer, how many networks are saved
 and whether they have a key, one line per lamp, and the events: commands, effects and their result, state changes, answers and signal, bridges that
 went offline, errors, and the add-on's own log.
-The file shows when lamps were switched, so it can tell when somebody was at home. All times are UTC. A bridge that
-is offline or has older firmware does not tell its firmware version; add it yourself if you know it.
+The file shows when lamps were switched, so it can tell when somebody was at home. All times are UTC. A bridge does not
+tell its firmware version if it is offline, if its firmware is older, or if its configuration has neither our packages nor `linkable_firmware:`, like the
+short examples. Add the version yourself if you know it.
 
 **What is left out:** keys, passwords, the Wi-Fi name, Bluetooth and network addresses, device IDs, rooms, user names, and the names of lamps, bridges,
 networks, groups and shows. A lamp is "Lamp 7", its number at its bridge.

@@ -15,7 +15,7 @@ sys.path.insert(0, str(HERE.parent.parent / "addon"))
 
 import newer                                                        # noqa: E402
 import test_addon                                                   # noqa: E402
-from lampui import hub as hubs, support, version, world             # noqa: E402
+from lampui import FIRMWARE_SINCE, hub as hubs, support, version, world             # noqa: E402
 from lampui.networks import Lamp, Networks                          # noqa: E402
 from lampui.store import Store                                      # noqa: E402
 
@@ -44,15 +44,21 @@ def row(raw, table, entity):
     return next(r for r in raw[table] if r["entity_id"] == entity)
 
 
+def only(raw, gone):
+    """Without this light."""
+    for rows in ("entities", "states"):
+        raw[rows] = [r for r in raw[rows] if r["entity_id"] != gone]
+
+
 class Version(unittest.TestCase):
     def says(self, value, own="0.2.0-beta.2"):
-        with mock.patch.object(world, "version", lambda: own):
+        with mock.patch.object(world, "FIRMWARE_SINCE", own):
             return of(home(lambda raw: row(raw, "states", SENSOR).update(state=value)))
 
     def test_older_same_and_newer(self):
         for said, own, state in (("0.2.0-beta.2", "0.2.0-beta.2", "current"), ("0.2.0-beta.1", "0.2.0-beta.2", "update"), ("0.2.0-beta.2", "0.2.0-beta.10", "update"),
-                                 ("0.2.0-beta.2", "0.2.0", "update"), ("0.9.0", "0.10.0", "update"), ("0.2.0", "0.2.0-beta.2", "newer"), ("0.2.0", "0.2.0", "current"),
-                                 ("0.3.0-beta.1", "0.2.0", "newer")):
+                                 ("0.2.0-beta.2", "0.2.0", "update"), ("0.9.0", "0.10.0", "update"), ("0.2.0", "0.2.0-beta.2", "current"), ("0.2.0", "0.2.0", "current"),
+                                 ("0.3.0-beta.1", "0.2.0", "current")):
             self.assertEqual(self.says(said, own), {"version": said, "newest": own, "state": state, "waiting": []}, (said, own))
 
     def test_no_guess(self):
@@ -64,18 +70,31 @@ class Version(unittest.TestCase):
             raw["entities"].remove(row(raw, "entities", SENSOR))
         for change in (gone, lambda raw: row(raw, "entities", SENSOR).update(disabled_by="user"), lambda raw: row(raw, "entities", SENSOR).update(platform="template"),
                        lambda raw: raw["states"].remove(row(raw, "states", SENSOR))):
-            self.assertEqual(of(home(change)), {**unknown, "newest": version()})
+            self.assertEqual(of(home(change)), {**unknown, "newest": FIRMWARE_SINCE})
         self.assertEqual({b["firmware"]["state"] for b in test_addon.preview().view()["bridges"]}, {"unknown"})     # firmware from before this sensor
 
     def test_the_made_up_home(self):
         hub = home()
         self.assertEqual((of(hub)["state"], of(hub, SOUTH)["state"], of(hub, SOUTH)["version"]), ("current", "update", "0.1.0"))
-        self.assertEqual(world.World._blank_bridge("x")["firmware"], {"version": None, "newest": version(), "state": "unknown", "waiting": []})
+        self.assertEqual(world.World._blank_bridge("x")["firmware"], {"version": None, "newest": FIRMWARE_SINCE, "state": "unknown", "waiting": []})
+
+    def test_the_sensor_alone_makes_a_bridge(self):
+        """A config with lamps of the other protocol only has none of the other marks."""
+        device = {"id": "d", "name": "Porch"}
+        there = world.World([device], [{"platform": "esphome", "entity_id": "sensor.v", "device_id": "d", "original_name": "LinkaBLE firmware"}],
+                            {"sensor.v": {"entity_id": "sensor.v", "state": "0.1.0", "attributes": {}}}, {}, set())
+        self.assertEqual(there.bridge_view("d")["firmware"]["version"], "0.1.0")
+
+    def test_not_for_the_radio_of_this_computer(self):
+        hub = home()
+        with mock.patch.object(world.World, "own_radio", lambda self, bridge: bridge == SOUTH):
+            self.assertIsNone(of(hub, SOUTH))
+            self.assertIsNotNone(of(hub, NORTH))
 
     def test_support_bundle(self):
         text = support.collect(home(), 0, 10 ** 10, False)()[0]
-        self.assertIn(f"    LinkaBLE Hub firmware {version()} (as this add-on)\n", text)
-        self.assertIn("    LinkaBLE Hub firmware 0.1.0 (older than this add-on)\n", text)
+        self.assertIn(f"    LinkaBLE Hub firmware {version()} (nothing newer to flash)\n", text)
+        self.assertIn("    LinkaBLE Hub firmware 0.1.0 (there is a newer one)\n", text)
 
 
 class Waiting(unittest.TestCase):
@@ -101,8 +120,9 @@ class Waiting(unittest.TestCase):
             reason, = of(self.hub, bridge)["waiting"]
             self.assertEqual((reason["kind"], reason["href"]), ("key", f"#/rekey/{self.id}"))
             self.assertIn("network Garden", reason["text"])
+            self.assertIn("goes away when you say that you have flashed it", reason["text"])
         self.hub.networks._networks[self.id] = dataclasses.replace(network, flash={NORTH: 2}, change=object())     # the page of that change says what is next
-        self.assertEqual(self.hub._flash_reasons(NORTH), [])
+        self.assertEqual(self.hub._flash_reasons(NORTH, set()), [])
         self.hub.networks._networks[self.id] = dataclasses.replace(network, flash={NORTH: 2, SOUTH: None})
         self.hub.networks.flashed(self.id, NORTH)
         self.assertEqual(of(self.hub)["waiting"], [])
@@ -128,17 +148,68 @@ class Waiting(unittest.TestCase):
             for state in raw["states"]:
                 if state["entity_id"] != "light.kitchen":
                     state["state"] = "unavailable"
-        for name, change in {"slots": slots("north"), "slots of the partner": slots("south"), "disabled": disabled, "untold": untold, "offline": offline}.items():
+
+        def alone(raw):                                 # the two bridges are not linked any more, so the other one is not asked if it is online
+            raw["entities"] = [e for e in raw["entities"] if e.get("original_name") != "Bridge link"]
+
+        def no_actions(raw):
+            raw["esphome_services"] = {s: v for s, v in raw["esphome_services"].items() if not s.startswith("ble_bridge_north_")}
+
+        def no_states(raw):                             # Home Assistant knows nothing of this bridge yet
+            own = {e["entity_id"] for e in raw["entities"] if e.get("device_id") == NORTH}
+            raw["states"] = [s for s in raw["states"] if s["entity_id"] not in own]
+
+        def disabled_there(raw, device=SOUTH):
+            alone(raw)
+            raw["entities"].append({**row(raw, "entities", "light.step"), "entity_id": "light.off", "original_name": "Off", "unique_id": "x-light-off", "disabled_by": "user", "device_id": device})
+
+        def disabled_sub_device(raw):
+            raw["devices"].append({"id": "sub", "name": "Terrace", "via_device_id": SOUTH})
+            disabled_there(raw, "sub")
+
+        def disabled_bridge(raw):
+            alone(raw)
+            for entity in raw["entities"]:
+                if entity.get("device_id") == SOUTH:
+                    entity["disabled_by"] = "device"
+
+        def untold_there(raw):
+            alone(raw)
+            raw["events"] = [e for e in raw["events"] if e["data"].get("object_id") != "step"]
+        self.assertEqual(len(self.waits(alone)), 1)
+        for name, change in {"no actions": no_actions, "no states": no_states, "disabled there": disabled_there, "disabled sub-device": disabled_sub_device,
+                             "disabled bridge": disabled_bridge, "untold there": untold_there, "slots": slots("north"), "slots of the partner": slots("south"), "disabled": disabled, "untold": untold, "offline": offline}.items():
             self.assertEqual(self.waits(change), [], name)
 
     def test_a_lamp_with_a_light(self):
         for number in (1, 21):                          # a light of this bridge, and one of the other bridge
             self.assertEqual(self.waits(lamps=(dataclasses.replace(NEW, number=number),)), [])
 
+        def typed(entity, number, kind=None):
+            def after(hub):
+                hub.store["numbers"][entity] = number
+                if kind:
+                    hub.store["kinds"][entity] = kind
+            return after
+        first = (dataclasses.replace(NEW, number=1),)
+        for change in (typed("light.oak_1", 55), typed("light.oak_1", 55, "group")):        # what the bridge told counts, whatever the user says
+            self.assertEqual(self.waits(lamps=first, change=lambda raw: only(raw, "light.all_oaks"), after=change), [])
+        self.assertEqual(self.waits(after=typed("light.oak_1", 90)), [])                     # and so does what the user typed
+
         def own(hub):
             hub.store["bluetooth"]["light.gate"] = f"linkable_{self.id}_90"
         with mock.patch.object(hubs.world, "bluetooth_lamp", lambda text: (self.id, 90)):
             self.assertEqual(self.waits(after=own), [])
+
+    def test_our_own_lights_tell_nothing(self):
+        """The add-on has their numbers itself, so they are no reason to be unsure about the bridges."""
+        hub = home()
+        known = hub._lamps_with_a_light()
+        self.assertLessEqual({1, 2, 10, 21}, known)
+        hub.world.lamps["light.gate"] = {"entity_id": "light.gate", "device_id": "radio", "unique_id": "own"}
+        self.assertIsNone(hub._lamps_with_a_light())
+        hub.world.bluetooth["light.gate"] = "own"
+        self.assertEqual(hub._lamps_with_a_light(), known)
 
     def test_the_bridge_paired_it_itself(self):
         def offers(text):

@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from check_version import marks, problems  # noqa: E402
+from check_version import SINCE, SINCE_LINE, firmware_problems, marks, problems  # noqa: E402
 from set_version import current, merge_log, merge_main, notes, set_version  # noqa: E402
 
 os.environ |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
@@ -36,7 +36,7 @@ def merged(root, ref):
 with tempfile.TemporaryDirectory() as d:
     root = pathlib.Path(d)
     # Starts at a made-up release, whatever this project's version is now.
-    for path in marks("9.0.0"):
+    for path in (*marks("9.0.0"), SINCE):
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text((ROOT / path).read_text(encoding="utf-8"), encoding="utf-8")
     log = root / "CHANGELOG.md"
@@ -90,6 +90,7 @@ with tempfile.TemporaryDirectory() as d:
     assert status == 0, said
     assert problems(root, branch="beta") == [] and current(root) == "9.1.0-beta.1"
     assert "ingress_port: 8100" in config.read_text(encoding="utf-8")
+    assert SINCE_LINE.search((root / SINCE).read_text(encoding="utf-8"))[2] == "9.1.0-beta.1"    # beta's own, without a conflict
     text = log.read_text(encoding="utf-8")
     assert [line for line in text.splitlines() if line.startswith(("## ", "- "))] == [
         "## Unreleased", "- New lamp.", "## 9.0.1 - 2026-01-03", "- Urgent fix.", "## 9.0.0 - 2026-01-01", "- Old."], text
@@ -133,6 +134,62 @@ with tempfile.TemporaryDirectory() as d:
     git("checkout", "-q", "beta")
     status, said = merged(root, "main")
     assert status == 1 and "README.md" in said and "config.yaml" not in said, said
+
+# FIRMWARE_SINCE: only a version with another firmware asks people to flash.
+with tempfile.TemporaryDirectory() as d:
+    root = pathlib.Path(d)
+    code, sheet = root / "components/fastcon/a.cpp", root / "packages/a.yaml"
+    for path in (*marks("9.0.0"), SINCE):
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text((ROOT / path).read_text(encoding="utf-8"), encoding="utf-8")
+    sheet.parent.mkdir()
+    code.write_text("1\n")
+    sheet.write_text("1\n")
+    (root / "CHANGELOG.md").write_text("# Changelog\n\n## Unreleased\n\n- New.\n")
+
+    def git(*args):
+        subprocess.run(["git", "-C", d, *args], check=True, capture_output=True)
+
+    def since():
+        return SINCE_LINE.search((root / SINCE).read_text(encoding="utf-8"))[2]
+
+    def version(text, tag=True):
+        git("add", "-A")
+        set_version(root, text, "2026-01-01")
+        found = firmware_problems(root)
+        git("add", "-A")
+        git("commit", "-qm", text)
+        if tag:
+            git("tag", f"v{text}")
+        assert found == [] == firmware_problems(root), found
+        return since()
+
+    def put(text):
+        file = root / SINCE
+        file.write_text(SINCE_LINE.sub(lambda m: m[1] + text + m[3], file.read_text(encoding="utf-8")), encoding="utf-8")
+
+    git("init", "-q", "-b", "beta")
+    assert version("9.0.0-beta.1") == "9.0.0-beta.1"                    # no tag to compare with
+    (root / "components/README.md").write_text("words\n")
+    (root / "addon/new.py").write_text("1\n")
+    assert version("9.0.0-beta.2") == "9.0.0-beta.1"                    # only the version, words and the add-on
+    code.write_text("2\n")
+    assert firmware_problems(root) == []                                # work for the next version: beta.2 is out
+    assert version("9.0.0-beta.3") == "9.0.0-beta.3"
+    sheet.write_text("2\n")
+    assert version("9.0.0-beta.4", tag=False) == "9.0.0-beta.4"
+    put("9.0.0-beta.3")
+    assert "changed after it, so it should be 9.0.0-beta.4" in firmware_problems(root)[0]
+    put("9.0.0-beta.4")
+    sheet.write_text("1\n")                                             # taken back before the release
+    assert "the same as in 9.0.0-beta.3" in firmware_problems(root)[0]
+    put("9.0.0-beta.3")
+    assert firmware_problems(root) == []
+    git("tag", "-d", "v9.0.0-beta.3")
+    assert "that tag is not here" in firmware_problems(root)[0]
+    for wrong in ("9.0.0", "soon", ""):
+        put(wrong)
+        assert "has to be a version up to 9.0.0-beta.4" in firmware_problems(root)[0], wrong
 
 assert merge_log("# C\n\n## 1.0.0\na\n", "# C\n\n## 1.0.0\nb\n", "# C\n\n## 1.0.0\nc\n") is None
 print("set_version tests: ok")
