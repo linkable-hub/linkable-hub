@@ -9,7 +9,8 @@ Thanks for helping. New lamp types and verified device reports are the most usef
 - Report a model that works or fails: use the "Compatibility report" issue form (3 reports from different people and no open
   does-not-work report verify a product), or the "New device" form for an unknown board. Adding a self-test
   report makes yours easier to check: [docs/SELF_TEST.md](docs/SELF_TEST.md).
-- Test a new version on your lamps: [docs/TESTING_ON_LAMPS.md](docs/TESTING_ON_LAMPS.md).
+- Test a new version on your lamps: [docs/TESTING_ON_LAMPS.md](docs/TESTING_ON_LAMPS.md). How to get the beta: [docs/BETA.md](docs/BETA.md).
+- **Open pull requests against `beta`,** not `main`. Until the branch `beta` exists, use `main`.
 - Using an AI coding agent? Point it at [CLAUDE.md](CLAUDE.md).
 
 Security problems are reported privately through GitHub private vulnerability reporting, never in
@@ -26,3 +27,44 @@ plus gitleaks). CI also runs these, and you can too: `scripts/sanitize_tests.sh`
 if you have ESPHome installed, `scripts/check_configs.sh` and `scripts/check_template.sh`. Say in the PR what you tested on real hardware; docs and the
 registry claim only what was verified. Never commit `secrets.yaml`, real Bluetooth addresses or
 personal data.
+
+## Branches and versions
+
+- **`main`** has released versions only, each with a tag such as `v0.1.0`. This starts with 0.2.0: until then `main` also has the lamp effects,
+  which came after 0.1.0 and are off unless you turn them on. A 0.1.1 would include them.
+- **`beta`** has the reviewed work for the next version. Its tags look like `v0.2.0-beta.1`.
+- **Your work** goes on a branch of its own that starts from `beta`, and into `beta` by pull request. Add a line under **Unreleased** in
+  `CHANGELOG.md`.
+- **Urgent fixes** for the released version may go to `main`. A maintainer adds the label `urgent-fix`; afterwards the fix is merged back into `beta`.
+
+The maintainers are [@tofuweasel](https://github.com/tofuweasel), [@Zoft123](https://github.com/Zoft123) and
+[@MajorMaxdom](https://github.com/MajorMaxdom). A pull request needs the approval of a maintainer who didn't write it. The exception: for bug
+fixes, tofuweasel may merge their own pull request without an approval. The tests have to pass in every case.
+
+**A breaking change** is one after which an existing setup stops building or acts differently. Tick the box in the pull request, and
+describe it in the changelog under the heading `### Breaking changes`, with what people have to do.
+
+## Releases
+
+A release is a pull request from `beta` to `main`, plus a tag. It needs two of the three maintainers. If it has breaking changes, one of the two is
+tofuweasel. For maintainers:
+
+**A beta**
+1. Pull request to `beta` with the result of `python3 scripts/set_version.py 0.2.0-beta.1`.
+2. When the tests on `beta` have passed: Actions, **Release**, Run workflow, branch `beta`, version `0.2.0-beta.1`. It makes the tag and a
+   draft. Read the draft and publish it.
+
+**A release**
+1. Pull request to `beta` with `python3 scripts/set_version.py 0.2.0`. This also turns the changelog's Unreleased entries into the section 0.2.0.
+2. Pull request from `beta` to `main`. Use "Create a merge commit".
+3. When the tests on `main` have passed: Actions, **Release**, Run workflow, branch `main`, version `0.2.0`. A second maintainer approves it there. Then read the
+   draft and publish it.
+4. Merge `main` back into `beta`, and start the next beta when there is something to test.
+
+**An urgent fix**
+1. Pull request to `main` with the fix, its changelog line and `python3 scripts/set_version.py 0.1.1`, with the label `urgent-fix`.
+2. Release it like step 3 above.
+3. Merge `main` back into `beta`.
+
+**Merging `main` back into `beta`:** on a new branch from `beta` run `python3 scripts/set_version.py --merge-main origin/main`, look at the result,
+commit, and open a pull request to `beta`. Use "Create a merge commit". The script keeps beta's version and name, so they don't conflict.

@@ -1,0 +1,39 @@
+name: Target branch
+# A pull request goes to beta. To main go only releases, which come from beta, and urgent fixes with the label "urgent-fix".
+# In a file of its own, because a new label must not start all other tests again.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+permissions:
+  contents: read
+concurrency:
+  group: target-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  target-branch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE: ${{ github.event.pull_request.base.ref }}
+      HEAD: ${{ github.event.pull_request.head.ref }}
+      SAME_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+      URGENT: ${{ contains(github.event.pull_request.labels.*.name, 'urgent-fix') }}
+    steps:
+    - name: Does this belong on main?
+      if: github.event.pull_request.base.ref == 'main'
+      run: |
+        if [ "$HEAD" = beta ] && [ "$SAME_REPOSITORY" = true ]; then echo "A release from beta."; exit; fi
+        if [ "$URGENT" = true ]; then echo "An urgent fix. Bring it back to beta afterwards (CONTRIBUTING.md, Releases)."; exit; fi
+        found=0
+        git ls-remote --exit-code --heads "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/beta > /dev/null || found=$?
+        case $found in
+          0) ;;
+          2) echo "There is no beta branch yet, so main is right."; exit ;;
+          *) echo "::error::Could not look up the branch beta. Please run this check again."; exit 1 ;;
+        esac
+        echo "::error title=Please change the target branch to beta::New work goes to beta first. Click Edit next to the title of this pull request and choose beta instead of main. For an urgent fix a maintainer adds the label urgent-fix. More: CONTRIBUTING.md, Branches and versions."
+        exit 1
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+      with: {python-version: "3.12"}
+    - run: python3 scripts/check_version.py --branch "$BASE"

@@ -6,7 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 # Changelog
 
 Notable changes, newest first. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
-Experimental features that live on unreleased branches are listed once they reach `main`.
+Experimental features that live on unreleased branches are listed once they reach `beta`.
 
 ## Unreleased
 
@@ -14,6 +14,8 @@ Experimental features that live on unreleased branches are listed once they reac
 - **Lamp effects in the light's own effect list.** With `lamp_effects: true` a color lamp's light lists 17 effects the
   lamp runs by itself, such as Rainbow. Single ones, with their own name and speed, go under `effects:` as `fastcon:`. The
   four flashes are only there if you add them that way, because flashing light can cause seizures.
+- **A beta to try the next version early.** `@beta` for the firmware, `#beta` at the end of the repository address for the add-on, and
+  the way back: [docs/BETA.md](docs/BETA.md). For contributors: work now goes to the branch `beta`; from 0.2.0 on `main` has releases only.
 
 ## 0.1.0 - 2026-12-30
 

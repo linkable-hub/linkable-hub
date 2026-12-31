@@ -62,6 +62,10 @@ GPL-3.0-or-later; `examples/` and `templates/` are MIT. New code files start wit
 Never remove or change someone's copyright line. After a merge or a new file run
 `python3 scripts/license_headers.py --write` (rules: the script and `CREDITS.md`).
 
+## Branches
+Work starts from `beta` and goes into `beta` by pull request (until that branch exists: `main`); from 0.2.0 on `main` has releases only (`CONTRIBUTING.md`). Never change the
+version by hand: `scripts/set_version.py`. Never start the Release workflow or make a tag without the human's explicit yes.
+
 ## Changelog
-Every change that reaches `main` adds a line under **Unreleased** in `CHANGELOG.md` (add that section if it is missing) (what changed and why it
+Every change that reaches `beta` adds a line under **Unreleased** in `CHANGELOG.md` (add that section if it is missing) (what changed and why it
 matters to a user or contributor, with numbers where there are any). PR descriptions say the same.
