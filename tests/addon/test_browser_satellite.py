@@ -91,8 +91,7 @@ class Satellite(unittest.TestCase):
         self.home(source=None, places={})
         page = self.open(kind="no")
         page.get_by_role("button", name="Satellite", exact=True).click()
-        expect(page.get_by_text("The map pictures come from New York State. That service learns your internet address and where your home is, because the map opens there.")).to_be_visible()
-        expect(page.get_by_text("The map pictures come from U.S. Geological Survey. That service learns")).to_be_visible()
+        expect(page.get_by_text("The map pictures come from U.S. Geological Survey. That service learns your internet address and where your home is, because the map opens there.")).to_be_visible()
         page.wait_for_timeout(500)
         self.assertEqual((self.service.asked, [u for _, u, _ in self.requests if "leaflet" in u or "frame" in u]), ([], []))
         page.get_by_label("Address").fill(OWN["url"])
@@ -106,7 +105,7 @@ class Satellite(unittest.TestCase):
         page.wait_for_function("() => [...document.querySelectorAll('.ground img')].every(i => i.complete && i.naturalWidth)")
         page.get_by_role("button", name="Done").click()
         page.get_by_role("button", name="Turn off").click()                                    # nothing is placed, so there is nothing to ask
-        expect(page.get_by_role("button", name="Turn on")).to_have_count(3)
+        expect(page.get_by_role("button", name="Turn on")).to_have_count(2)
         expect(page.locator("iframe")).to_have_count(0)
         asked = len(self.service.asked)
         page.wait_for_timeout(500)
@@ -277,6 +276,7 @@ class Satellite(unittest.TestCase):
         page = self.open()
         expect(page.get_by_role("heading", name="Place your bridges")).to_be_visible()
         expect(page.locator(".waiting .node")).to_have_count(3)                                # the lamps come later
+        expect(page.get_by_text("Where your home is comes from your Home Assistant settings.")).to_be_visible()
         self.assertGreaterEqual(min(z for z, _, _ in self.service.asked), 19)                  # it starts at the home, close
         x, y = self.middle(page)
         for i, name in enumerate(("House bridge", "Garden shed bridge", "Garage")):
@@ -435,7 +435,7 @@ class Satellite(unittest.TestCase):
         page = self.open()
         page.get_by_role("button", name="Turn off").click()
         page.get_by_role("dialog").get_by_role("button", name="Keep the places").click()
-        expect(page.get_by_role("button", name="Turn on")).to_have_count(3)
+        expect(page.get_by_role("button", name="Turn on")).to_have_count(2)
         page.get_by_label("Address").fill("http" + OWN["url"][5:])
         page.get_by_label("Whose pictures these are").fill("Me")
         page.get_by_role("button", name="Turn on").last.click()
@@ -446,7 +446,7 @@ class Satellite(unittest.TestCase):
         self.assertEqual(len(page.evaluate(DOTS)), 17)
         page.get_by_role("button", name="Turn off").click()
         page.get_by_role("dialog").get_by_role("button", name="Forget the places, too").click()
-        expect(page.get_by_role("button", name="Turn on")).to_have_count(3)
+        expect(page.get_by_role("button", name="Turn on")).to_have_count(2)
         self.assertEqual([(d["source"], d["forget"]) for d in self.sent("map/source") if not d["source"]], [(None, False), (None, True)])
         self.problems = [p for p in self.problems if "400" not in p]
 

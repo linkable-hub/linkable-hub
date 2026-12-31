@@ -203,7 +203,7 @@ class Networks(test_browser.Browser):
         self.look(page, "remove-network")
         self.assertEqual(self.sent("networks/delete"), [])
         self.confirm(page, "Remove it with 3 lamps")
-        expect(page.get_by_text("No network is saved yet.")).to_be_visible()
+        expect(page.get_by_text("No network is saved yet, so there is nothing to export.")).to_be_visible()
         expect(page.get_by_role("link", name="Export")).to_have_count(0)
 
     def export(self, page, password=None, keys=True):

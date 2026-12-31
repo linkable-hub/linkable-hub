@@ -39,7 +39,7 @@ export function networksPage({view, act}) {
       h("div", {class: "links-row between"}, h("a", {class: "tonal", href: "#/import", k: "import"}, icon("down"), "Import"),
         view.networks.length > 0 && h("a", {class: "tonal", href: "#/export", k: "export"}, icon("save"), "Export"),
         h("a", {class: "tonal", href: "#/pair", k: "pair"}, icon("add"), "Pair a lamp"))),
-    view.networks.length ? view.networks.map(one) : h("p", {class: "empty"}, "No network is saved yet."))};
+    view.networks.length ? view.networks.map(one) : h("p", {class: "empty"}, "No network is saved yet, so there is nothing to export."))};
 }
 
 // -- import ------------------------------------------------------------------------------------------------------------------

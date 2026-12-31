@@ -30,7 +30,7 @@ and flash again. ESPHome names an option it doesn't know.
 ## Home Assistant add-on
 
 1. In your present add-on, export your networks to a file: **Bridges**, **Networks**, **Export**. The beta is an add-on of its own and starts
-   without them.
+   without them. No Export there? Then no network is saved, and you can skip this step and step 4.
 2. Open the add-on store (newer versions call add-ons apps), then the menu at the top right, then **Repositories**, and add this address, with the end:
 
    ```

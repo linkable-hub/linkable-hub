@@ -144,13 +144,12 @@ service there. **The map pictures come from that service. It learns your interne
 | Service | Area | Terms |
 |---|---|---|
 | U.S. Geological Survey | United States. Sharp enough for houses; the closest pictures can take 20 seconds | "Free and in the public domain", with the credit that the map shows: [USGS](https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map) |
-| New York State | New York State, very sharp | "Available at no cost", also as web services: [NYS GIS](https://gis.ny.gov/orthoimagery-faqs). That page names no license |
 | Another map service | What it offers | You need the right to use it. Its pages say so |
 
 - **Another map service:** type a tile address with `{z}`, `{x}` and `{y}`, or a WMS address with `layers=`, and whose pictures these are. It has to begin with
   https. An address in your home network is only for a map server of your own. The service must also let other web pages read its pictures (CORS). Many WMS servers don't; then the map says that no pictures come.
   If the address has a key of yours in it, that key is in the backups, too.
-- **Start:** the map opens at the home location of Home Assistant. If there is none, move the map to your home.
+- **Start:** the map opens at the home location of Home Assistant (Settings, System, General). The add-on has no location of its own. If there is none, move the map to your home.
 - **Placing:** first the bridges, then the lamps: zoom in and tap the place of each one. Drag to correct it. Lamps that are close together come apart when you zoom in.
   The add-on never guesses a place. These places are separate from the ones on your own picture.
 - **Moving a bridge:** the add-on asks whether you moved the bridge itself or only correct the map. With the arrow keys it asks when you go on to something else. After a real move its
