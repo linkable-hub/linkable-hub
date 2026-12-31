@@ -162,16 +162,17 @@ importer from Zoft123's add-on is there.
 Not tried with a real lamp yet. It needs a bridge with the FastCon pairing actions and firmware that lists the lamps a search hears
 (see the [changelog](../CHANGELOG.md)). With older firmware the page can only say that something answered.
 
-1. Reset the lamp: delete it in the BRMesh app, then turn its power off and on. A new lamp needs no reset. Close the app.
+1. Reset the lamp: delete it in the BRMesh app, then turn its power off and leave it off. A new lamp needs no reset. Close the app.
 2. Choose the bridge, the network whose key it uses, and a free number. The add-on cannot check which key a bridge uses.
    It refuses a number that this bridge or its linked partner uses: once one of them has paired a lamp in a network, all numbers of that network.
    If another network has the number and the add-on does not know which bridge reaches that lamp, it only warns.
-3. Search. This lists the lamps that answer and pairs none.
-4. Pick one lamp, name it and confirm. Only that lamp is paired. A new network is saved only now, not by the search.
+3. Search, then switch the lamp on: it may answer only for a short time after that. The search lists the lamps that answer and pairs none.
+4. Turn the lamp off again. Pick it in the list, name it and confirm, then switch it on. Only that lamp is paired. A new network is saved only now, not by the search.
 5. Add the lamp to the bridge's configuration and flash it. Until then Home Assistant does not show the lamp.
 
 **A lamp in the list can be a neighbor's, or one already in use** whose power was off. The add-on marks those it knows and asks twice. To check,
-turn your lamp off and search again: it should be gone from the list. The BRMesh app loses a lamp you pair here, and there is no tested way back.
+turn your lamp off and search again: if it is still in the list, it is not yours. If it is gone, that alone proves little, because a lamp may
+answer only shortly after it is switched on. The BRMesh app loses a lamp you pair here, and there is no tested way back.
 
 **Home Assistant records what a search finds.** The bridge puts the device IDs of all lamps that answer, a neighbor's too, into its sensor
 "FastCon pairing", and Home Assistant keeps that sensor's history. The add-on's page shows only the last four characters. To keep the IDs out of the

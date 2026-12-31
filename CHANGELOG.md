@@ -72,7 +72,7 @@ The detailed entries follow. The fixes and changes are relative to earlier priva
   Tested with made-up lamps, not tried in Home Assistant's phone apps.
 - **FastCon: the pairing status sensor lists the lamps a search hears** (`0,<device id>,<type>,seen`). A search is
   `fastcon_pair_device` with the device ID `000000000000`, which pairs no lamp. Before, they were only in the bridge's log.
-  Host-tested, not tried with a lamp yet.
+  A search listed six RGBW lamps and paired none; the sensor's list itself is only host-tested.
 - **Group lights can use the groups made in the BRMesh app.** With `stored_group: <number>` a group light sends its
   command to the group stored in the lamps, so no selector goes first that a lamp could miss. With all lamps on or all
   off, a change is 3 or 6 frames instead of 6 to 9 (default `repeats`). Tried on one group of 12 RGBW
