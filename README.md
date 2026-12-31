@@ -103,7 +103,7 @@ Find the lamp's Bluetooth address with a scanner app (it shows as `MELK-OA21` pl
 
 ## License
 
-[GPLv3 or later](LICENSE). You may use, change and share LinkaBLE Hub, and selling it is allowed too. If you give it to
+[GPLv3 or later](LICENSE). You may use, change and share LinkaBLE Hub. If you give it to
 others, changed or not, also as firmware on a device, share the source under the same license. ESPHome's own C++ code
 is GPLv3 as well.
 

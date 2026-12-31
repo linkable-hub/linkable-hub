@@ -179,7 +179,7 @@ The detailed entries follow. The fixes and changes are relative to earlier priva
   (`fastcon_scan.cpp`) and the queries and diagnostic commands (`fastcon_diag.cpp`) moved out of
   `fastcon_pairing.cpp`. Queue warnings now log as `fastcon.queue`. Dropping queued query retries or pairing
   packets no longer changes whose turn is next.
-- **License: GPL-3.0-or-later.** You can use, change, share and sell it; if you give it to others, share the source under
+- **License: GPL-3.0-or-later.** You can use, change and share it; if you give it to others, share the source under
   the same license. Examples and templates are MIT, and older MIT code keeps its notices.
 - README says up front that the project is experimental and actively updated.
 - CREDITS lists who published which feature first, with dates.
