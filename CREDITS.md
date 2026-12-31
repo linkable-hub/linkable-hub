@@ -168,7 +168,7 @@ person. Dates are commit dates in public repositories.
 | A newer command for a lamp replaces an older one still waiting | 2025-11-26, [f422b84](https://github.com/tofuweasel/esphome-fastcon/commit/f422b84) | Zoft123, 2026-10-15 (v0.60.0); the scheduler used here is Zoft123's |
 | Pairing code for an ESP32, without the phone app | 2025-11-27, [2e83f5d](https://github.com/tofuweasel/esphome-fastcon/commit/2e83f5d); a first version that sends no lamp address | Zoft123, 2026-10-28 (v0.61.0); the pairing code used here started from Zoft123's |
 | Status queries and decoded lamp replies | 2026-12-19, found independently in the vendor SDK | [GregoryIvo](https://github.com/GregoryIvo/brmesh-esphome), 2026-10-21, published before this project; no code from that project is used here |
-| Lamps with a computer's own Bluetooth adapter, without an ESP32 or phone | 2026-12-29, for BlueZ, built on Zoft123's findings; not yet tried with a lamp | Zoft123, 2026-12-29, tried on Windows |
+| Lamps with a computer's own Bluetooth adapter, without an ESP32 or phone | 2026-12-29, for BlueZ, built on Zoft123's findings; tried by Zoft123 on 2026-12-31 | Zoft123, 2026-12-29, tried on Windows |
 
 ## Provenance of `addon/lampui/brmesh.py` (the reader behind `scripts/brmesh_import.py`)
 
