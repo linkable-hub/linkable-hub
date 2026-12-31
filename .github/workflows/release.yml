@@ -1,0 +1,88 @@
+name: Release
+# Started by hand by a maintainer: Actions, Release, Run workflow. Choose the branch main for a release and beta for a beta.
+# It checks everything, waits for the approval of the environment, makes the tag and a draft of the release. A maintainer
+# reads the draft and publishes it. Settings it needs: docs/BETA.md, For maintainers.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without v, for example 0.2.0 or 0.2.0-beta.1"
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: release
+  cancel-in-progress: false
+env:
+  VERSION: ${{ inputs.version }}
+  STARTER: ${{ github.triggering_actor }}
+defaults:
+  run:
+    shell: bash   # with pipefail, so a failed check in front of a pipe stops the job
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      environment: ${{ steps.kind.outputs.environment }}
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+      with: {python-version: "3.12"}
+    - name: Version, changelog, starter and tests of this commit
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&per_page=100" > "$RUNNER_TEMP/runs.json"
+        python3 scripts/release_check.py ready --version "$VERSION" --branch "${GITHUB_REF#refs/heads/}" --starter "$STARTER" \
+          --runs "$RUNNER_TEMP/runs.json" --notes "$RUNNER_TEMP/notes.md" | tee "$RUNNER_TEMP/said"
+        { echo "## $(cat "$RUNNER_TEMP/said")"; echo; echo "Commit $GITHUB_SHA on $GITHUB_REF_NAME, started by $STARTER."; echo; cat "$RUNNER_TEMP/notes.md"; } >> "$GITHUB_STEP_SUMMARY"
+    - name: A tag that exists must be on this commit
+      run: |
+        # Two lines for an annotated tag: the tag itself and, with ^{}, the commit it is on.
+        at=$(git ls-remote origin "refs/tags/v$VERSION" "refs/tags/v$VERSION^{}" | tail -n 1 | cut -f 1)
+        if [ -n "$at" ] && [ "$at" != "$GITHUB_SHA" ]; then echo "::error::v$VERSION exists already, on $at"; exit 1; fi
+    - id: kind
+      run: |
+        case "$VERSION" in *-beta.*) echo "environment=beta" ;; *) echo "environment=release" ;; esac >> "$GITHUB_OUTPUT"
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ needs.check.outputs.environment }}   # "release" waits here until a maintainer approves
+    permissions:
+      contents: write   # the draft
+      actions: read     # who approved
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - name: Is the key for tags there?
+      env:
+        KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      run: |
+        [ -n "$KEY" ] || { echo "::error::The secret RELEASE_DEPLOY_KEY is missing in this environment. See docs/BETA.md, For maintainers."; exit 1; }
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      with:
+        ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}   # only this key may make a v* tag
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+      with: {python-version: "3.12"}
+    - name: Did the right people agree?
+      run: |
+        gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" > "$RUNNER_TEMP/approvals.json"
+        python3 scripts/release_check.py approved --version "$VERSION" --starter "$STARTER" \
+          --approvals "$RUNNER_TEMP/approvals.json" --notes "$RUNNER_TEMP/notes.md"
+    - name: Tag
+      run: |
+        if git ls-remote --exit-code origin "refs/tags/v$VERSION" > /dev/null; then echo "The tag is there already."; exit; fi
+        git tag "v$VERSION" "$GITHUB_SHA"
+        git push origin "refs/tags/v$VERSION"
+    - name: Draft of the release
+      run: |
+        options=()
+        case "$VERSION" in *-beta.*) options=(--prerelease) ;; esac
+        gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$VERSION" \
+          --notes-file "$RUNNER_TEMP/notes.md" "${options[@]}"
+        echo "Read the draft and publish it: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases" >> "$GITHUB_STEP_SUMMARY"
