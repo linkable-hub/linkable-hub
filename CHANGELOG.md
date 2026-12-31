@@ -20,6 +20,10 @@ Experimental features that live on unreleased branches are listed once they reac
   Assistant. The lamps' own lights show only the first step, and the command that ends an effect is sent twice. Tried on one
   group of 12 RGBW lamps with nine effects, about 7 s each: after switching off, all 12 lamps said they were off, each time.
 
+### Documentation
+- **Lamps without an ESP32 were tried for real:** the add-on's `bluetooth` option controlled 21 lamps in one home. One or a few at a time
+  worked well; with 20 at once, 11 of 120 commands didn't arrive ([addon/DOCS.md](addon/DOCS.md#lamps-without-an-esp32)).
+
 ## 0.1.0 - 2026-12-30
 
 The first release. The short version is in the [release post](docs/releases/0.1.0.md).
