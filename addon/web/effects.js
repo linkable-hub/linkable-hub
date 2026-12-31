@@ -67,10 +67,10 @@ export function effectsPage({view, now, act, render, hold}) {
   // Lamps that were not picked here run one too, for example after the page was loaded again: Stop is for them as well, and says so.
   const picked = new Set(lamps.flatMap(l => [l.id, ...(l.members || []).map(m => m.id)])), others = running.some(l => !picked.has(l.id));
   const ends = [...new Set([...running, ...lamps].map(l => l.id))];
-  const speed = usable && preset && h("div", {class: "line-of"}, h("h2", null, "Speed"), slider({min: 1, max: view.speedMax, step: 1, k: "speed", live: v => {
+  const speed = usable && preset && h("div", {class: "line-of"}, h("h2", null, "Speed"), h("small", {"aria-hidden": "true"}, "Slow"), slider({min: 1, max: view.speedMax, step: 1, k: "speed", live: v => {
       const node = document.querySelector(".level");
       if (node) node.textContent = String(v);
-    }}, pick.speed, "Speed", v => `${v} of ${view.speedMax}`, v => set({speed: v}), hold), h("b", {class: "level"}, String(pick.speed)));
+    }}, pick.speed, "Speed", v => `${v} of ${view.speedMax}`, v => set({speed: v}), hold), h("small", {"aria-hidden": "true"}, "Fast"), h("b", {class: "level"}, String(pick.speed)));
   const start = usable && h("button", {type: "button", class: "big start", k: "start", onclick: () => act.effect(lamps.map(l => l.id), preset ? {preset: preset.key, speed: pick.speed} : pick.effect)}, icon("play"), "Start");
   const stop = ends.length > 0 && h("button", {type: "button", class: "big", k: "stop", onclick: () => act.effectEnd(ends)}, icon("stop"), others ? `Stop all (${count([...running, ...lamps].filter((l, i, all) => !l.members && all.indexOf(l) === i).length || ends.length, "light")})` : "Stop");
   return {top: topBar("Effects", {actions: help("About effects", "An effect runs inside each lamp, which goes on by itself. A show is played by the bridge across the lamps.", "Stop sends the look from before the effect.")}),

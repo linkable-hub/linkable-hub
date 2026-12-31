@@ -3,7 +3,7 @@
 // The list of single lamps: cards in three sizes and a table, search, filters, and choosing several. Groups have a page of their own.
 import {h, icon, iconButton, choose, natural, remember, remembered} from "./util.js";
 import {age, count} from "./text.js";
-import {badge, heard, power, reach, signalChip, stateText, statusMark, toggle, topBar} from "./parts.js";
+import {badge, heard, power, reach, signalChip, stateText, statusMark, switched, toggle, topBar} from "./parts.js";
 import {pickArea} from "./areas.js";
 import {sameNote} from "./same.js";
 
@@ -134,7 +134,7 @@ export function lampsPage({view, now, render, act, go}) {
   return {top: [top, search, chips], body, bar, wide: style === "table"};
 }
 
-export const onOff = (lamp, act) => power(lamp.reach === "ok" ? lamp.shown : null, change => act.light([lamp.id], change), {name: lamp.name, k: lamp.id, off: lamp.reach !== "ok"});
+export const onOff = (lamp, act) => power(switched(lamp), change => act.light([lamp.id], change), {name: lamp.name, k: lamp.id, off: lamp.reach !== "ok"});
 
 const pick = (lamp, render) => h("input", {type: "checkbox", k: `p-${lamp.id}`, "aria-label": `Select ${lamp.name}`,
   checked: list.picked.has(lamp.id), onchange: e => {

@@ -763,6 +763,8 @@ class World:
             reports, judges = [r for r in reports if r["verdict"] != "no_answer"], False       # what is left to compare is compared here
         question = asking.get(entity_id)
         area, own_area = self.area(entity_id)
+        status = self._status(shown, shown_at, asked, said, heard_at, silent_at, question, now,
+                              self._verdict([r for r in reports if r["at"] >= (asked["at"] if asked else 0)]), judges, listens=entity_id in self.bluetooth)
         return {
             "id": entity_id, "name": self.lamp_name(entity_id), "number": number, "kind": kind,
             "bridge": self.bridge_name(device_id), "device": device_id, "bluetooth": entity_id in self.bluetooth,
@@ -773,9 +775,8 @@ class World:
             "effects": [{"name": n} for n in self.own_effects(entity_id) if n not in effects.NO_EFFECT],
             "effect": self.effect_now(entity_id, running or {}),
             "reach": self._reach(device_id, state), "modes": self.modes(entity_id),
-            "shown": shown, "shownAt": shown_at, "asked": asked, "askedHolds": self._holds(asked, shown, shown_at), "said": said,
-            "status": self._status(shown, shown_at, asked, said, heard_at, silent_at, question, now,
-                                   self._verdict([r for r in reports if r["at"] >= (asked["at"] if asked else 0)]), judges, listens=entity_id in self.bluetooth),
+            "shown": shown, "shownAt": shown_at, "asked": asked, "askedHolds": self._holds(asked, shown, shown_at, status, said), "said": said,
+            "status": status,
             "silentAt": silent_at, "missed": self._missed({entity_id: number}, store), "heardAt": heard_at, "rssi": max((b["signal"] for b in bridges if b["signal"] is not None), default=None),
             "signals": bridges, "about": self._about(network, number, store), "askProblem": self.ask_problem(entity_id, store),
         }
@@ -823,7 +824,7 @@ class World:
         heard_at = max((t for t in heard.values() if t), default=None)
         status = self._status(shown, shown_at, asked, answer, heard_at, silent_at, max((asking[w] for w in ways if w in asking), default=None), now, report, judges, settle,
                               listens=any(w in asking and w in self.bluetooth for w in ways))
-        holds = self._holds(asked, shown, shown_at, settle)
+        holds = self._holds(asked, shown, shown_at, status, answer, settle)
         shown_by, changed = "light", max(self.changed_at(newest) or shown_at or 0, (store["asked"].get(newest) or {"at": 0})["at"])
         if answer and answer["at"] > changed and not (shown and same_look(shown, answer) is not False):
             shown, shown_at, shown_by = {k: answer[k] if answer[k] is not None else (shown or {}).get(k) if answer["on"] else None for k in ("on", "brightness", "color")}, answer["at"], "lamp"
@@ -937,9 +938,17 @@ class World:
         return about
 
     @staticmethod
-    def _holds(asked, shown, shown_at, settle=SETTLE_MS):
-        """Whether what was asked for on the page is still the last word. If not, or if nothing was asked there, "confirmed" by the bridge is about something else."""
-        return bool(asked and shown and (same_look(asked, shown) is not False or (shown_at or 0) <= asked["at"] + settle))
+    def _holds(asked, shown, shown_at, status, said, settle=SETTLE_MS):
+        """Whether what is said about the lamp is about what was asked for on the page. If not, "confirmed" and "different" are about what the bridge expects:
+        nothing was asked, or something else came since. That can also be more of the same, a color for a lamp that was only turned on. Then the lamp
+        differs from what was asked for only if its own answer since says so."""
+        if not asked or not shown:
+            return False
+        if (shown_at or 0) <= asked["at"] + settle:
+            return True
+        if same_look(asked, shown) is False:
+            return False
+        return status != "different" or bool(said and said["at"] >= shown_at and same_look(asked, said) is False)
 
     @staticmethod
     def _status(shown, shown_at, asked, said, heard_at, silent_at, question, now, report=None, judges=False, settle=SETTLE_MS, listens=False):

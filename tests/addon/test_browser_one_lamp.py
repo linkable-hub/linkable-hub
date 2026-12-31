@@ -26,6 +26,7 @@ A, B, N, W = "light.oak_1", "light.south_oak_1", "light.oak_2", "light.west_oak"
 class OneLamp(unittest.TestCase):
     setUpClass = classmethod(base.Browser.setUpClass.__func__)
     serve, open, tearDown, sent = base.Browser.serve, base.Browser.open, base.Browser.tearDown, base.Browser.sent
+    run, message = base.Browser.run, base.Browser.message
 
     def setUp(self):
         self.home()
@@ -358,6 +359,7 @@ class OneLamp(unittest.TestCase):
 class NetworkMap(unittest.TestCase):
     setUpClass = classmethod(base.Browser.setUpClass.__func__)
     serve, open_page, tearDown, sent = base.Browser.serve, base.Browser.open, base.Browser.tearDown, base.Browser.sent
+    run, message = base.Browser.run, base.Browser.message
 
     def home(self, change=None, **more):
         path, raw = pathlib.Path(self.newer).with_name("map.json"), home(**more)
@@ -408,7 +410,7 @@ class NetworkMap(unittest.TestCase):
         expect(panel.get_by_text("0 of 8 answered")).to_be_visible()
         expect(panel.get_by_text("230 ms on average, 88 to 760 ms")).to_have_count(1)
         expect(node).to_be_focused()
-        self.assertGreater(panel.bounding_box()["y"], node.bounding_box()["y"] + node.bounding_box()["height"])       # not behind the panel
+        self.assertGreater(base.box_of(panel)["y"], base.box_of(node)["y"] + base.box_of(node)["height"])       # not behind the panel
         page.keyboard.press("Escape")
         expect(panel).to_have_count(0)
         page.locator("svg.map .line", has=page.locator("title", has_text="Terrace, House bridge")).locator(".reach").dispatch_event("click")
@@ -451,7 +453,7 @@ class NetworkMap(unittest.TestCase):
     def test_the_result_can_be_read_in_the_table(self):
         self.home()
         page = self.open(width=390)
-        box = page.locator(".table-box").bounding_box()
+        box = base.box_of(page.locator(".table-box"))
         cell = page.locator("td.words", has_text="Not measured enough").first.evaluate("n => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect().right; }")
         self.assertLessEqual(cell, box["x"] + box["width"])
 
@@ -844,7 +846,7 @@ class NetworkMap(unittest.TestCase):
                 page = self.open(width=width)
                 self.choose(page, property_picture.photo(self.browser))
                 expect(page.get_by_text("17 left")).to_be_visible()
-                box = lambda: page.locator(".photo img").bounding_box()          # noqa: E731
+                box = lambda: base.box_of(page.locator(".photo img"))          # noqa: E731
                 # A tap on the lamp, and one on its place. Then it is the next one's turn.
                 self.node(page, "Bedroom").click()
                 expect(page.get_by_text("Tap where Bedroom is.")).to_be_visible()
@@ -855,8 +857,8 @@ class NetworkMap(unittest.TestCase):
                 expect(page.get_by_text("Tap where Carport is.")).to_be_visible()
                 # With the mouse or a finger.
                 page.wait_for_timeout(500)                                             # until it is saved: that draws the page anew
-                self.node(page, "Pond").scroll_into_view_if_needed()
-                dot, here = self.node(page, "Pond").locator(".dot").bounding_box(), box()
+                base.into_view(self.node(page, "Pond"))
+                dot, here = base.box_of(self.node(page, "Pond").locator(".dot")), box()
                 page.mouse.move(dot["x"] + dot["width"] / 2, dot["y"] + dot["height"] / 2)
                 page.mouse.down()
                 page.mouse.move(here["x"] + here["width"] * .5, here["y"] + here["height"] * .8, steps=5)

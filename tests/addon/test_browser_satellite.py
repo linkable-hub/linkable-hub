@@ -55,6 +55,7 @@ PINCH = """async ([from, to]) => {
 class Satellite(unittest.TestCase):
     setUpClass = classmethod(base.Browser.setUpClass.__func__)
     serve, open_page, tearDown, sent = base.Browser.serve, base.Browser.open, base.Browser.tearDown, base.Browser.sent
+    run, message = base.Browser.run, base.Browser.message
     node, THROUGH = staticmethod(test_browser_one_lamp.NetworkMap.node), test_browser_one_lamp.NetworkMap.THROUGH.replace("far(c, points[0])", "far(c, points[0]) + c.r").replace("far(c, points[steps])", "far(c, points[steps]) + c.r")
 
     def home(self, **more):
@@ -78,7 +79,7 @@ class Satellite(unittest.TestCase):
 
     @staticmethod
     def middle(page):
-        box = page.locator(".ground").bounding_box()
+        box = base.box_of(page.locator(".ground"))
         return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
 
     def zoom(self, page, name, times=1):
@@ -334,16 +335,14 @@ class Satellite(unittest.TestCase):
         x, y = self.middle(page)
 
         def drag(name, to):
-            box = None
-            while not box:                                                                     # none while the page is drawn again
-                box = self.node(page, name).locator(".dot").bounding_box()
+            box = base.box_of(self.node(page, name).locator(".dot"))
             page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
             page.mouse.down()
             page.mouse.move(*to, steps=5)
             page.mouse.up()
             page.wait_for_timeout(300)
         before = page.evaluate(DOTS)
-        self.node(page, "Pond").scroll_into_view_if_needed()
+        base.into_view(self.node(page, "Pond"))
         x, y = self.middle(page)
         drag("Pond", (x + 40, y + 200))                                                        # from below the map onto it
         self.assertEqual(self.sent("map/spot")[-1]["thing"], named(GARDEN, 8))
@@ -373,7 +372,7 @@ class Satellite(unittest.TestCase):
         page = self.open(width=1280, height=1000)
 
         def drag():
-            box = self.node(page, "Garden shed bridge").locator(".dot").bounding_box()
+            box = base.box_of(self.node(page, "Garden shed bridge").locator(".dot"))
             page.mouse.move(box["x"] + 24, box["y"] + 24)
             page.mouse.down()
             page.mouse.move(box["x"] + 24, box["y"] + 74, steps=5)

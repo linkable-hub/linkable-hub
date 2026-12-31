@@ -3,7 +3,7 @@
 // One lamp, or the controls for several lamps at once.
 import {h, icon, iconButton, choose, askNumber, rgbOf, hueOf, say, toast} from "./util.js";
 import {ASK_PROBLEM, COLORS, age, count, levelOf, look, percent, sentence, signal} from "./text.js";
-import {badge, card, fold, power, reach, rows, stateText, topBar} from "./parts.js";
+import {badge, card, fold, power, reach, rows, stateText, switched, topBar} from "./parts.js";
 import {list} from "./lamps.js";
 import {savedCard} from "./network.js";
 import {pickArea} from "./areas.js";
@@ -49,12 +49,12 @@ export function controls(ids, modes, shown, {act, hold}, {onOff} = {}) {
   const parts = [onOff && line("Power", power(null, send))];
 
   if (modes.brightness) {
-    const level = shown ? shown.on ? shown.brightness && percent(shown.brightness) : 0 : null, unset = level === null || level === undefined;
+    const level = shown ? shown.on ? shown.brightness && percent(shown.brightness) : 0 : null, unset = level === null || level === undefined, open = onOff ? "" : "Not known yet";
     const dim = p => send(p ? {on: true, brightness: levelOf(p)} : {on: false});
-    parts.push(line("Brightness", slider({min: 0, max: 100, step: 1, k: "dim", class: unset ? "unset" : "", live: v => {
+    parts.push(line("Brightness", slider({min: 0, max: 100, step: 1, k: "dim", class: unset ? "unset" : "", "aria-valuetext": unset ? open || "Not chosen yet" : `${level}%`, live: v => {
       const node = document.querySelector(".level");
-      if (node) node.textContent = `${v}%`;
-    }}, level ?? 50, "Brightness", v => `${v}%`, dim, hold), h("b", {class: "level"}, unset ? "" : `${level}%`)),
+      if (node) { node.textContent = `${v}%`; node.classList.remove("open"); }
+    }}, level ?? 50, "Brightness", v => `${v}%`, dim, hold), h("b", {class: `level ${unset ? "open" : ""}`}, unset ? open : `${level}%`)),
     h("div", {class: "buttons"}, [0, 25, 50, 75, 100].map(p => h("button", {type: "button", class: "tonal", k: `p-${p}`, onclick: () => dim(p)}, `${p}%`))));
   }
   if (modes.color) {
@@ -129,11 +129,11 @@ export const effectNote = (lamp, act) => lamp.effect && [
 
 // What the light does now, how sure that is, and what can be asked. more: details, shown behind an arrow; open: shown at first.
 export function nowCard({now, act, render}, lamp, {chips, ask, identify, more, open}) {
-  const about = more && fold(`d-${lamp.id}`, "Details", render, open), said = lamp.kind === "group" ? null : sentence(lamp);
+  const about = more && fold(`d-${lamp.id}`, "Details", render, open), said = lamp.kind === "group" && lamp.reach === "ok" ? null : sentence(lamp);
   const verb = (k, sign, text, label, go) => h("button", {type: "button", class: "plain", k, "aria-label": label, onclick: go}, icon(sign), text);
   const known = [...chips || [], ...reach(lamp, now)].filter(Boolean);
   return card({class: "card now"}, h("div", {class: "sum"}, badge(lamp, "normal"), h("b", null, lamp.reach === "ok" && !lamp.effect ? look(lamp.shown, true) || "State not known" : stateText(lamp)),
-    power(lamp.reach === "ok" ? lamp.shown : null, change => act.light([lamp.id], change))),
+    power(switched(lamp), change => act.light([lamp.id], change))),
   said && h("p", {class: `status ${said[2]}`}, said[1] && icon(said[1]), h("span", null, said[0])),
   lamp.reach === "ok" && effectNote(lamp, act),
   lamp.askProblem && h("p", {class: "quiet"}, ASK_PROBLEM[lamp.askProblem]),

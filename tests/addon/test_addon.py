@@ -295,8 +295,21 @@ class View(unittest.TestCase):
         self.assertEqual(status({**red, "at": 1000}, None, off, shown_at=90_000), "unconfirmed")     # changed elsewhere since
         # Only what was asked for on the page and still counts may be called "what you asked for".
         holds = world.World._holds
-        self.assertEqual([holds({**red, "at": 1000}, red, 1000), holds({**red, "at": 1000}, red, 90_000), holds({**red, "at": 1000}, off, 1500)], [True] * 3)
-        self.assertEqual([holds(None, red, 1000), holds({**red, "at": 1000}, off, 90_000), holds({**red, "at": 1000}, None, None)], [False] * 3)
+        for verdict in ("confirmed", "different"):
+            self.assertIs(holds({**red, "at": 1000}, red, 1000, verdict, None), True)
+            self.assertIs(holds({**red, "at": 1000}, off, 1500, verdict, None), True)                # Home Assistant needs a moment
+            for asked, shown, at in ((None, red, 1000), ({**red, "at": 1000}, off, 90_000), ({**red, "at": 1000}, None, None)):
+                self.assertIs(holds(asked, shown, at, verdict, {**off, "at": 95_000}), False)
+        self.assertIs(holds({**red, "at": 1000}, red, 90_000, "confirmed", None), True)
+        self.assertIs(holds({**red, "at": 1000}, {**red, "color": None}, 90_000, "confirmed", None), True)     # no color to compare is no other color
+        # Only "on" was asked for, and Home Assistant set a color since. That the lamp has another one is no news about "on".
+        on, blue = {"on": True, "at": 1000}, {"on": True, "brightness": 26, "color": {"rgb": [0, 0, 255]}}
+        self.assertIs(holds(on, blue, 90_000, "different", {**red, "at": 95_000}), False)
+        self.assertIs(holds(on, blue, 90_000, "different", None), False)
+        self.assertIs(holds(on, blue, 90_000, "different", {**off, "at": 95_000}), True)            # but off is
+        self.assertIs(holds(on, blue, 90_000, "different", {**off, "at": 50_000}), False)           # not if it was off before the color came
+        self.assertIs(holds(on, blue, 1000, "different", {**red, "at": 2000}), True)                # nothing came since
+        self.assertIs(holds(on, blue, 90_000, "confirmed", {**blue, "at": 95_000}), True)
         self.assertEqual(status(None, None, red, question=99_000), "asking")
         self.assertEqual(status(None, None, red, question=50_000), "unheard")                       # nobody says that a bridge listened
         self.assertEqual(status(None, None, red, question=50_000, listens=True), "no_answer")
@@ -314,6 +327,19 @@ class View(unittest.TestCase):
         self.assertNotEqual(status(None, None, off, heard=95_000, report=new), "not_heard")
         self.assertNotEqual(status({**red, "at": 95_000}, None, red, report=new), "not_heard")
         self.assertIn(oak, self.hub.world.lamps)
+
+    def test_differs_from_what(self):
+        """Asked on the page: only "on". Home Assistant then sets blue, and the lamp answers that it is red: that is not what its bridge expects."""
+        hub = preview()
+        hub.store["asked"]["light.oak_1"] = {"on": True, "at": 1_000_000}
+        state = hub.world.states["light.oak_1"]
+        state.update(state="on", last_updated="1970-01-01T00:20:00+00:00")                  # 1200 s
+        state["attributes"].update(brightness=26, rgb_color=[0, 0, 255], color_mode="rgb")
+        hub.store["reports"][f"{NORTH}/1"] = {"verdict": "different", "at": 1_300_000, "heardAt": 1_300_000, "signal": None, "best": None, "by": "this", "known": True}
+        for answer, holds in (({"on": True, "brightness": 255, "color": {"rgb": [255, 0, 0]}}, False), ({"on": False, "brightness": None, "color": None}, True)):
+            hub.store["replies"]["light.oak_1"] = {**answer, "at": 1_300_000}
+            lamp = by_name(hub.view(1_301_000), "Oak 1")
+            self.assertEqual((lamp["status"], lamp["askedHolds"]), ("different", holds))
 
     def test_no_answer_needs_a_bridge_that_listened(self):
         """Porch was asked and nothing came. Most bridges ask and do not listen, and then that says nothing."""
