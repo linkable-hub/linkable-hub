@@ -3,6 +3,13 @@
 esphome:
   name: ble-bridge-fastcon
   friendly_name: BLE Bridge (FastCon)
+  # For "Garden light" instead of "BLE Bridge (FastCon) Garden light" in Home Assistant: uncomment these lines, and the
+  # one in the light below. Only for new lights! For lights that Home Assistant already has, read "A device for each lamp"
+  # in docs/protocols/fastcon.md first.
+  # devices:
+  # - id: garden_lamp
+  #   name: "Garden light"
+  #   relation: via         # leave this line out if your ESPHome is older than 2026.12
 
 esp32:
   board: esp32dev
@@ -40,7 +47,8 @@ light:
 - platform: fastcon
   controller_id: fastcon_controller
   light_id: 1               # the lamp's light ID in your BRMesh network
-  name: "Garden light"
+  name: "Garden light"      # with a device of its own: name: None
+  # device_id: garden_lamp
   light_type: rgbw          # verified so far; rgbcw, rgb, cct and dimmable are untested
   default_transition_length: 0s   # every transition step would be a BLE command
   gamma_correct: 1.0

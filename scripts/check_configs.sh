@@ -336,6 +336,17 @@ for want in 'ESPHOME_DEVICE_COUNT 4' 'ESPHOME_ENTITY_LIGHT_COUNT 6' 'USE_FASTCON
 done
 # The lamps get their lights after the ones in the YAML have taken their light IDs: the last thing before App.setup().
 grep -B2 'App.setup()' "$main" | grep -q -- '->begin();' || { echo "begin() is not last" >&2; exit 1; }
+echo "== a device for each lamp: the lines in fastcon-basic.yaml, uncommented"
+sed -E 's/^( *)# (devices:|- id: garden_lamp|  name: "Garden light"|  relation: via|device_id: garden_lamp)/\1\2/; s/^  name: "Garden light" .*/  name: None/' fastcon-basic.yaml > own.yaml
+[ -n "$relation" ] || sed -i '/^    relation: via/d' own.yaml
+(ulimit -v 16000000; timeout -k 5 300 "$E" compile --only-generate own.yaml > "$tmp/out.txt" 2>&1) || { cat "$tmp/out.txt"; exit 1; }
+main=$(find "$tmp/examples/.esphome" -name main.cpp | xargs grep -l 'garden_lamp')
+for want in 'garden_lamp->set_name("Garden light")' '->set_device_(garden_lamp)'; do
+  grep -qF -- "$want" "$main" || { echo "not in main.cpp: $want" >&2; exit 1; }
+done
+# The light itself has no name. ESPHome 2026.12 writes configure_light(..., ESPHOME_PSTR("")), older ones register_light(..., "").
+grep -qE '_light\(light_lightstate_id, (ESPHOME_PSTR\()?""' "$main" || { echo "the light has a name of its own" >&2; exit 1; }
+rm own.yaml
 echo "== the older name melk: the same firmware as with elk_bledom"
 own='
 bridge_link: {secondary_address: 02:00:00:00:00:01}
