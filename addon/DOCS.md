@@ -376,8 +376,12 @@ The add-on's own Bluetooth lights use the right key for each lamp by themselves.
 
 ## Lamps without an ESP32
 
-**Not yet tried with a real lamp.** With the option `bluetooth`, the add-on controls and asks FastCon lamps with the Bluetooth adapter of the computer
+**Tried in one home, with 21 lamps and one adapter** (types 43050 and 43169, [report](https://github.com/linkable-hub/linkable-hub/issues/37)).
+With the option `bluetooth`, the add-on controls and asks FastCon lamps with the Bluetooth adapter of the computer
 that runs Home Assistant. Zoft123 found out that an ordinary adapter can do this ([CREDITS.md](../CREDITS.md)).
+
+One lamp, or a few, worked well. With 20 lamps commanded at once, 11 of 120 commands didn't arrive; one lamp every 2 seconds, 2 of 60. The add-on doesn't
+send such a command again, but it asks the lamp, so Home Assistant then shows what the lamp really does. Not tried: days of running, and other adapters.
 
 An ESP32 bridge is still the better choice: it can stand near the lamps, sends faster, and does pairing, shows and groups.
 

@@ -68,6 +68,10 @@ Experimental features that live on unreleased branches are listed once they reac
   numbers for the next power cut, within about a minute. After 49 days without a restart, a command from weeks ago can no
   longer pass for a recent one. A group command right after a restart gets a number of its own, so that a lamp doesn't take it for one it already had.
 
+### Documentation
+- **Lamps without an ESP32 were tried for real:** the add-on's `bluetooth` option controlled 21 lamps in one home. One or a few at a time
+  worked well; with 20 at once, 11 of 120 commands didn't arrive ([addon/DOCS.md](addon/DOCS.md#lamps-without-an-esp32)).
+
 ## 0.1.0 - 2026-12-30
 
 The first release. The short version is in the [release post](docs/releases/0.1.0.md).
