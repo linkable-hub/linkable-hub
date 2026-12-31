@@ -405,6 +405,13 @@ static void test_send_from_then_a_new_transition() {
   const size_t here = lamp_frames(b, 0).size();
   for (int i = 1; i <= 5; i++) {
     set21(b, true, 0.2f + 0.04f * i);
+    const auto step = b.primary_fc.lamp_frame(21, b.light21.light_bytes_(b.state21.current_values));
+    bool found = false;  // the step itself, not the end of the transition five times (without header and CRC: every frame has a number)
+    for (const auto &slot : b.primary_fc.queue_.slots_)
+      for (const auto &sub : slot.submissions)
+        for (const auto &p : sub.packets)
+          found |= p.data.size() == step.size() && std::equal(step.begin() + 10, step.end() - 2, p.data.begin() + 10);
+    CHECK(found);
     b.run(1000);
   }
   CHECK(different(lamp_frames(b, 0), here) >= 5);
