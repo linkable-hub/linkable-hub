@@ -351,6 +351,11 @@ minimal 'melk, elk_bledom' 'melk:
 elk_bledom:'
 if config minimal.yaml; then echo "not refused" >&2; exit 1; fi
 grep -q 'two names for the same block' "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
+echo "== the package elk_bledom.yaml and a leftover melk: block: must be refused, and say why"
+printf '%s\n' 'esphome: {name: minimal}' 'esp32: {board: esp32dev, framework: {type: esp-idf}}' 'logger:' 'wifi: {ssid: a, password: "12345678"}' \
+  'packages: {elk_bledom: !include ../packages/elk_bledom.yaml}' 'melk: {idle_timeout: 0s}' > minimal.yaml
+if config minimal.yaml; then echo "not refused" >&2; exit 1; fi
+grep -q 'two names for the same block' "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
 rm minimal.yaml
 echo "== too old ESPHome"
 "$PY" "$here/tests/esphome/test_old_esphome.py"

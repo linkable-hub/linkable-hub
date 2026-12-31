@@ -11,7 +11,7 @@ external_components:
 - source:
     type: local
     path: ../components
-  components: [elk_bledom]
+  components: [elk_bledom, melk]   # melk is the older name: with it, a leftover `melk:` block gets a clear message
 
 esp32_ble:
 

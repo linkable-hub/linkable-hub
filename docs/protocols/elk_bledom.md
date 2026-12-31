@@ -24,6 +24,7 @@ name. To change to the new one, replace these:
 | `id(self_test).start_melk(...)` | `id(self_test).start_elk_bledom(...)` |
 
 Change all of them together: `melk:` and `elk_bledom:` in one config are refused, because they are the same block.
+Use only one of the packages `elk_bledom.yaml` and `melk.yaml`, too.
 
 Two things have the new name with either config: the log tag (`elk_bledom` instead of `melk`, if you set a level for it under
 `logger: logs:`), and the line `protocol:` in a self-test report.
@@ -275,7 +276,7 @@ What that says about an ELK lamp:
   bytes differ. Whether a lamp cares about them is unknown.
 - **Effects** have a category in the fifth byte: `06` for MELK models, `03` for ELK models. Our effect list is the MELK one, so expect it to be
   wrong on an ELK lamp.
-- **Two different lamps advertise as ELK-BLEDOM,** so the name alone doesn't say which bytes a lamp needs.
+- **elkbledom lists two entries named ELK-BLEDOM** with different bytes, so the name alone doesn't say which bytes a lamp needs.
 - **Some lamps may want a few frames first,** before they obey: elkbledom lists such a start for MELK lamps, `7E 07 83` and
   `7E 04 04` for the MELK-OA21 and others for the MELK-OF21. The MELK-OA21 here works without it.
 
