@@ -168,6 +168,9 @@ service there. **The map pictures come from that service. It learns your interne
 Areas belong to Home Assistant; the add-on keeps none. It shows a light's own area, else the area of its bridge. When you set an area here, it is
 written to Home Assistant, and a change made there shows here at once. New areas are made in Home Assistant.
 
+If a lamp is [a device of its own](../docs/protocols/fastcon.md#a-device-for-each-lamp), Home Assistant keeps the area at that device, so the add-on sets it there.
+Other entities on the same device move along. The area of the bridge doesn't count for such a lamp.
+
 ## Networks
 
 A network is a set of lamps that share one key. The add-on keeps several side by side, and two of them may use the same lamp numbers.
@@ -470,7 +473,8 @@ It switches the bridges' lights, starts and stops the lamps' own effects from a 
 tells a bridge to stop resending older commands, and plays or stops shows. It pairs the one lamp you have confirmed, and stops a pairing. By force (although the bridge knows its number with another key) only a
 lamp that you move to another key.
 While you change a key it tells a bridge the new key, which key a lamp has, and which key to forget. Only exactly the call that such a step needs is let through.
-In Home Assistant's registry it changes one thing: the area of a light it shows, to an area that exists.
+In Home Assistant's registry it changes one thing: the area of a light it shows, to an area that exists. For a lamp that is a device of its own that is the area of
+this device, never that of a bridge.
 Everything else is refused in [one place](lampui/calls.py): no raw frames through a bridge, no other keys to a bridge, no lamp settings or resets.
 Only administrators see the page, and only through Home Assistant.
 

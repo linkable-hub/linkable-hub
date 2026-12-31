@@ -26,6 +26,18 @@ def new_home(change=None):
     return hubs.FixtureHub(Store(), raw, "garden")
 
 
+def own_devices(raw):
+    """Two lamps that are devices of their own below the North bridge (devices: in the YAML, name: None), one of them renamed in Home Assistant; a lamp that is
+    not, on the same bridge, and the bridge's own light without a name. None has an area."""
+    raw = copy.deepcopy(raw)
+    like = next(r for r in raw["entities"] if r["entity_id"] == "light.oak_1")
+    raw["devices"] += [{"id": f"dev-{n.lower()}", "name": n, "name_by_user": by_user, "area_id": None, "via_device_id": NORTH} for n, by_user in (("Mailbox", None), ("Gate", "Garden gate"))]
+    raw["entities"] += [{**like, "area_id": None, "entity_id": f"light.{lamp}", "device_id": device, "original_name": name, "unique_id": f"02:00:00:00:00:01/{sub}/light/{name or ''}"}
+                        for lamp, device, name, sub in (("mailbox", "dev-mailbox", None, 7), ("mailbox_lid", "dev-mailbox", "Lid", 7), ("gate", "dev-gate", None, 8),
+                                                        ("plain", NORTH, "Plain", 0), ("bare", NORTH, None, 0))]
+    return raw
+
+
 class AllowList(unittest.TestCase):
     def setUp(self):
         self.allowed = new_home().world.allowed()
@@ -78,6 +90,20 @@ class AllowList(unittest.TestCase):
                 check_area(change, self.allowed)
         self.no("config", "entity_registry/update", {"entity_id": "light.oak_1", "area_id": "shed"})
 
+    def test_the_area_of_a_lamp_with_its_own_device(self):
+        """Home Assistant takes none for a light without a name, so the device gets it. Never the bridge, which has other lamps."""
+        raw = own_devices(NEWER)
+        next(r for r in raw["entities"] if r["entity_id"] == "light.gate")["name"] = "Mine"       # named by the user: an ordinary light again
+        allowed = hubs.FixtureHub(Store(), raw, "garden").world.allowed()
+        self.assertEqual(allowed.devices, {("light.mailbox", "dev-mailbox")})
+        for area in ("shed", None):
+            self.assertEqual(check_area(AreaChange("light.mailbox", area), allowed), {"entity_id": "light.mailbox", "device_id": "dev-mailbox", "area_id": area})
+            for lamp in ("light.gate", "light.mailbox_lid", "light.plain", "light.bare"):
+                self.assertEqual(check_area(AreaChange(lamp, area), allowed), {"entity_id": lamp, "area_id": area})
+        for change in (AreaChange("light.mailbox", "attic"), AreaChange("dev-mailbox", "shed")):
+            with self.assertRaises(Refused, msg=change):
+                check_area(change, allowed)
+
 
 class Reports(unittest.TestCase):
     def setUp(self):
@@ -111,6 +137,19 @@ class Reports(unittest.TestCase):
                 self.hub.on_event("esphome.fastcon_light_entity", {"device_id": NORTH, "name": "Light", "object_id": "light", "sub_device": wrong,
                                                                    "group": "false", "light_ids": "50"}, 5)
             self.assertNotIn("50", str([v["lights"] for v in self.hub.store["entities"].values()]))
+
+    def test_names_of_lamps_with_their_own_device(self):
+        """Also while Home Assistant has no state of them."""
+        raw = own_devices(NEWER)
+        home = hubs.FixtureHub(Store(), raw, "garden").world
+        self.assertEqual([home.lamp_name(f"light.{i}") for i in ("mailbox", "gate", "mailbox_lid", "plain", "bare")], ["Mailbox", "Garden gate", "Lid", "Plain", "light.bare"])
+        for row in raw["entities"]:
+            if row["entity_id"] in ("light.gate", "light.plain"):
+                row["original_name"] = "Light"                           # a lamp slot: every lamp's light is called that
+        home = hubs.FixtureHub(Store(), raw, "garden").world
+        self.assertEqual([home.lamp_name(f"light.{i}") for i in ("gate", "plain")], ["Garden gate", "Light"])
+        next(r for r in raw["entities"] if r["entity_id"] == "light.gate")["name"] = "Mine"
+        self.assertEqual(hubs.FixtureHub(Store(), raw, "garden").world.lamp_name("light.gate"), "Mine")
 
     def test_groups(self):
         oaks, drive = by_name(self.view, "All oaks"), by_name(self.view, "Drive lights")
@@ -250,6 +289,19 @@ class Requests(Web):
                      {"lamps": [], "area": "shed"}, {"lamps": ["light.oak_1"]}, {"lamps": ["light.oak_1"], "area": "shed", "name": "x"}):
             await self.send(hub, client, "area", data, 400)
         self.assertEqual((hub.sent, hub.areas_sent), ([], []))
+
+    async def test_area_of_lamps_with_their_own_device(self):
+        hub = hubs.FixtureHub(Store(), own_devices(NEWER), "garden")
+        client = await self.client(hub)
+        shown = lambda i: next((l["areaId"], l["areaOwn"]) for l in hub.view()["lamps"] if l["id"] == f"light.{i}")
+        hub.world.lamps["light.mailbox"]["area_id"] = "drive"            # from before the lamp had its own device
+        before = {i: shown(i) for i in ("gate", "plain", "bare", "oak_1")}
+        await self.send(hub, client, "area", {"lamps": ["light.mailbox"], "area": "shed"})
+        self.assertEqual(hub.areas_sent, [{"entity_id": "light.mailbox", "device_id": "dev-mailbox", "area_id": "shed"}])
+        self.assertEqual(shown("mailbox"), ("shed", True))
+        self.assertEqual({i: shown(i) for i in before}, before)          # the other lamps of the bridge stay where they are
+        await self.send(hub, client, "area", {"lamps": ["light.mailbox"], "area": None})
+        self.assertEqual(shown("mailbox"), (None, False))
 
     async def test_area_of_only_some(self):
         hub = new_home()
@@ -837,6 +889,20 @@ class LiveTabs(Live):
         with self.assertRaises(Refused):
             await hub._read("config/entity_registry/update")
         self.assertEqual(len([c for c in self.fake.commands if "update" in c["type"]]), 1)
+
+    async def test_the_area_of_a_lamp_with_its_own_device(self):
+        self.fake.raw = own_devices(self.fake.raw)
+        next(r for r in self.fake.raw["entities"] if r["entity_id"] == "light.gate")["area_id"] = "drive"       # one from before, which would hide the new one
+        hub = await self.hub()
+        await until(lambda: hub.world)
+        self.fake.commands.clear()
+        await hub.set_area(["light.mailbox", "light.gate", "light.plain"], "shed")
+        device, entity = "config/device_registry/update", "config/entity_registry/update"
+        self.assertEqual([{k: v for k, v in c.items() if k != "id"} for c in self.fake.commands if c["type"] in (device, entity)], [
+            {"type": device, "device_id": "dev-mailbox", "area_id": "shed"},
+            {"type": device, "device_id": "dev-gate", "area_id": "shed"}, {"type": entity, "entity_id": "light.gate", "area_id": None},
+            {"type": entity, "entity_id": "light.plain", "area_id": "shed"}])
+        self.assertEqual({hub.world.area(f"light.{i}") for i in ("mailbox", "gate", "plain")}, {("shed", True)})
 
     async def test_an_area_set_in_home_assistant_appears(self):
         hub = await self.hub()

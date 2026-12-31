@@ -57,6 +57,10 @@ Experimental features that live on unreleased branches are listed once they reac
 - **ESPHome light effects on group lights** (`effects:`). Each step is one command for all lamps, at the brightness set in Home
   Assistant. The lamps' own lights show only the first step, and the command that ends an effect is sent twice. Tried on one
   group of 12 RGBW lamps with nine effects, about 7 s each: after switching off, all 12 lamps said they were off, each time.
+- **A device for each lamp, so Home Assistant shows "Mailbox" and not "Garden bridge Mailbox".** ESPHome can do it, and the add-on now works with it: it sets the
+  area at the lamp's own device, where it failed before, and knows the lamp's name also while the light has no state. Lamps in lamp slots show their own names, not all "Light".
+  **Don't change existing lights in one flash:** they lose their names, areas and labels. [The safe way](docs/protocols/fastcon.md#a-device-for-each-lamp).
+  Tried with a simulated bridge, not with a real one.
 - **Docs: a [Something doesn't work](docs/TROUBLESHOOTING.md) page,** and first-time steps in the README: first bridge, switching
   from another FastCon component, no app or no ESP32.
 
