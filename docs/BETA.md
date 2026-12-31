@@ -3,7 +3,7 @@
 **The first beta will be 0.2.0-beta.1. Until it is on the [releases page](https://github.com/linkable-hub/linkable-hub/releases), these steps
 don't work yet.**
 
-The beta has the next version's work, already reviewed but tried by few people. Things can break, and options can still change.
+The beta has the next version's work. It passed the tests, but few people have tried it. Things can break, and options can still change.
 The released version stays the better choice for lamps you depend on. What is new is under **Unreleased** in the
 [beta's changelog](https://github.com/linkable-hub/linkable-hub/blob/beta/CHANGELOG.md).
 
@@ -54,7 +54,9 @@ such as 0.2.0-beta.1. To test step by step: [Testing on lamps](TESTING_ON_LAMPS.
 How to release: [CONTRIBUTING.md](../CONTRIBUTING.md#releases). The release workflow needs these settings on GitHub:
 
 - **Branch rules** for `main` and `beta`: no deleting, no force push, changes only by pull request, and the checks `secrets`, `licenses`,
-  `host-tests`, `compile-pr` and `target-branch` have to pass, and a maintainer who didn't write it has to approve. `main` takes merge commits only: with a rebase, `main` and `beta` would drift apart.
+  `host-tests`, `compile-pr` and `target-branch` have to pass.
+- **Only for `main`:** a maintainer who didn't write it has to approve, and it takes merge commits only: with a rebase, `main` and `beta`
+  would drift apart.
 - **An environment `release`** for the branch `main` only, with the maintainers as required reviewers and "Prevent self-review" on. GitHub waits for one of
   them; together with the person who starts the workflow that makes two. The workflow checks this itself and stops if it isn't so.
 - **An environment `beta`** for the branch `beta` only, without reviewers.

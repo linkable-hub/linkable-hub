@@ -32,14 +32,17 @@ personal data.
 
 - **`main`** has released versions only, each with a tag such as `v0.1.0`. This starts with 0.2.0: until then `main` also has the lamp effects,
   which came after 0.1.0 and are off unless you turn them on. A 0.1.1 would include them.
-- **`beta`** has the reviewed work for the next version. Its tags look like `v0.2.0-beta.1`.
+- **`beta`** has the work for the next version. Its tags look like `v0.2.0-beta.1`.
 - **Your work** goes on a branch of its own that starts from `beta`, and into `beta` by pull request. Add a line under **Unreleased** in
   `CHANGELOG.md`.
 - **Urgent fixes** for the released version may go to `main`. A maintainer adds the label `urgent-fix`; afterwards the fix is merged back into `beta`.
 
 The maintainers are [@tofuweasel](https://github.com/tofuweasel), [@Zoft123](https://github.com/Zoft123) and
-[@MajorMaxdom](https://github.com/MajorMaxdom). A pull request needs the approval of a maintainer who didn't write it. The exception: for bug
-fixes, tofuweasel may merge their own pull request without an approval. The tests have to pass in every case.
+[@MajorMaxdom](https://github.com/MajorMaxdom). The tests have to pass for every pull request.
+
+- **Into `beta`:** maintainers may merge their own pull requests. Ask for a review when you want a second look. Everyone else's pull requests
+  are merged by a maintainer.
+- **Into `main`:** a maintainer who didn't write it has to approve. This goes for urgent fixes too.
 
 **A breaking change** is one after which an existing setup stops building or acts differently. Tick the box in the pull request, and
 describe it in the changelog under the heading `### Breaking changes`, with what people have to do.
