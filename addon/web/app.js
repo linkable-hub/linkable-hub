@@ -16,6 +16,7 @@ import {pairPage} from "./pair.js";
 import {forgetRekey, rekeyPage} from "./rekey.js";
 import {forgetMap, leaveMap, mapPage} from "./map.js";
 import {samePage} from "./same.js";
+import {forgetStartOver, nothingAdded, restorePage, startOverPage} from "./startover.js";
 import {forgetSupport, supportLink, supportPage} from "./support.js";
 
 const app = document.getElementById("app");
@@ -166,11 +167,16 @@ function route() {
   const [, name, id, from] = location.hash.split("/");
   let lamp = "";
   try { lamp = decodeURIComponent(id || ""); } catch { /* not an address of ours */ }
+  if (view?.ready && !view.bridges.length && view.found.length && [undefined, "", "lights", "lamps", "groups", "effects", "shows"].includes(name)) {
+    const [href, , title] = NAV.find(([to]) => to === `#/${name}`) || NAV[0];
+    return [() => nothingAdded(title), "", href];
+  }
   const group = name === "lamp" && view?.lamps?.find(l => l.id === lamp && l.kind === "group");
   if (group) return [context => groupPage(context, group), lamp, "#/groups"];
   const parent = name === "lamp" && from && view?.lamps?.find(l => l.kind === "group" && encodeURIComponent(l.id) === from);
   if (parent) return [context => lampPage(context, lamp, `#/lamp/${from}`), lamp, "#/groups"];
   if (name === "groups") return [groupsPage, "", "#/groups"];
+  if (name === "start-over" || name === "restore") return [name === "restore" ? restorePage : startOverPage, "", "#/bridges"];
   if (name === "effects") return [effectsPage, "", "#/effects"];
   return name === "lamp" ? [lampPage, lamp, "#/lights"] : name === "several" ? [severalPage, "", "#/lights"] : name === "same" ? [samePage, "", "#/lights"] : name === "shows" ? [showsPage, "", "#/shows"]
     : name === "order" ? [orderPage, "", "#/shows"] : name === "bridges" ? [bridgesPage, "", "#/bridges"] : name === "networks" ? [networksPage, "", "#/bridges"]
@@ -257,6 +263,7 @@ addEventListener("hashchange", () => {
   forgetExport();
   forgetRekey();
   forgetSupport();
+  forgetStartOver();
   forgetMap();
   held = pressed = false;
   forgetColors();

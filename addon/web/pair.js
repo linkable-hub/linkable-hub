@@ -10,6 +10,7 @@ const NEW = "new";
 const form = {bridge: null, network: null, chosen: false, newName: "", number: "", pick: null, name: "", session: null, busy: false};
 
 const PROBLEM = {actions: "The add-on does not know this bridge's actions yet", cannot: "This bridge has no pairing for this page", offline: "Offline",
+  apart: "The bridge that it is linked to is not added here. Add that one first",
   busy: "Searching or pairing already"};
 
 export function ending(s) {

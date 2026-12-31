@@ -28,6 +28,7 @@ GONE_S = 120                 # after a restart: how long to wait for Home Assist
 MAX_FOUND = 64
 SPARE_NUMBERS = 4            # how many free numbers a search tries that is not about a new lamp
 ACTIVE = ("searching", "joining")
+APART = "The bridge that this one is linked to is not added here. Add it first, so that no lamp number is used twice."
 TROUBLE = (NotReady, Refused, aiohttp.ClientError, OSError, asyncio.TimeoutError)
 
 
@@ -74,6 +75,8 @@ class Pairing:
         names = [f"{there.prefix[bridge]}_{a}" for a in (PAIR, "fastcon_stop_pairing", "fastcon_clear_pairing")]
         if not there.has_pairing(bridge) or not all(n in there.services for n in names):
             return "cannot"
+        if there.apart(bridge):                  # nobody here knows which numbers that one uses
+            return "apart"
         if there.online(bridge) is not True:
             return "offline"
         report = there.pairing_report(bridge)
@@ -186,7 +189,7 @@ class Pairing:
             raise Problem("Choose a bridge and a network.")
         problem = self.bridge_problem(bridge)
         if problem:
-            raise Problem({"busy": "This bridge is searching or pairing already. Stop that first.", "offline": "This bridge is offline."}
+            raise Problem({"busy": "This bridge is searching or pairing already. Stop that first.", "offline": "This bridge is offline.", "apart": APART}
                           .get(problem, "This bridge cannot pair lamps from here."))
         # The bridge wants a free number for a search as well, although nobody gets it.
         problem = self.number_problem(bridge, network, number, network.unsure[number].device_id if number in network.unsure else None)

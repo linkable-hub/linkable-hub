@@ -35,11 +35,46 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
   Under "what needs you" is also what waits for a new flash of the bridge: newer firmware, a new key, or a paired lamp that has no light yet. The hint
   about the lamp stays away as long as any light on any of your bridges has not told its lamp number, so you never see it if a bridge also has a MELK
   light. Lights that can only be switched on and off, such as a status LED, don't count.
+  Bridges that Home Assistant has and the add-on doesn't show yet are under [Bridges found](#add-and-remove-bridges).
 - **Network map (experimental):** which bridge hears which lamp, and how well. See [Network map](#network-map).
 - **Networks:** the lamps and keys the add-on keeps. Import them from the BRMesh app, pair one lamp, rename, remove, export them to a file, and
   give a network a new key.
 
 What nobody told Home Assistant reads "Not known yet". The add-on never guesses.
+
+## Add and remove bridges
+
+The page shows and commands only the bridges you added, and their lamps.
+
+- **After an update** all your bridges count as added. In a new installation the first bridges are there at once, too.
+- **A bridge that comes later** is under "Bridges found" on the Bridges page. Press Add, or Add all.
+- **Remove from this page** is in a bridge's details. What you set for its lamps is kept for when you add it again.
+- Nothing changes in Home Assistant, on the bridge or on a lamp. A removed bridge keeps working, also in your automations.
+- A bridge linked to one that isn't added can't pair a lamp: the add-on couldn't tell which numbers are free. Before you
+  [change the key](#change-the-key), add every bridge that has it. The add-on doesn't give the new key to one that isn't added.
+
+## Backup and start over
+
+Open Bridges, "Backup and start over". It empties the page, so that you can add your bridges again.
+
+1. **Save a backup.** One file with your settings, the picture of the map and all networks with their keys. **Whoever has this file can control your lamps.
+   Treat it like a password.** You can protect it with one. Nobody can recover a forgotten password.
+2. **Start over.** It wants a backup of how things are now: after a change or a restart of the add-on, make a new one.
+   The networks and their keys stay, unless you take away the tick.
+3. **Add your bridges.** Lights, groups and areas come back from Home Assistant.
+4. **Restore a backup** (on the Bridges page) brings back what only you can tell: the order, lamp numbers and kinds you typed, answers about the
+   same lamp, chosen bridges, the map with its picture, and networks that are missing.
+
+- Nothing is removed from Home Assistant or a bridge, no bridge is flashed, and no lamp gets a command. An effect or a show that runs goes on, but the page forgets
+  that the add-on started the effect.
+- Not while you change a key or pair a lamp.
+- Restore shows what is in the file first. It replaces what you set for the same lights since; the rest stays. A saved network stays as it is now.
+  Two lights of one bridge never get the same number: then the typed one is left out, and the page says how many.
+- Signals and what lamps told are in the file but aren't restored: the bridges tell it again.
+- The events for the [support bundle](#support-bundle) aren't in the file, and starting over keeps them.
+- With the option `bluetooth` the networks have to stay if they have lamps, because they make those lights in Home Assistant.
+
+The format is described in [NETWORKS_FILE.md](../docs/NETWORKS_FILE.md#the-full-backup). Not tried with a real Home Assistant yet, nor in its phone app, which may not save files.
 
 ## Lamp numbers
 
@@ -483,7 +518,7 @@ Home Assistant shows two rights when you install it. They are only used with the
   add-on talks to the Bluetooth service only, as an ordinary user and not as root.
 - **MQTT (`mqtt:want`):** the address and password of your MQTT broker. Whoever may write to that broker can switch these lamps, as with every MQTT light.
 
-A mesh key is never logged, sent to MQTT or shown on the page. It leaves the add-on only in the file that you export with the keys in it, and when you change a
+A mesh key is never logged, sent to MQTT or shown on the page. It leaves the add-on only in a file that you save with the keys in it (export or backup), and when you change a
 key: to the bridges you choose (through Home Assistant, see [its history](#change-the-key)) and in the file for ESPHome.
 
 ## Try it without Home Assistant
