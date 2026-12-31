@@ -9,7 +9,7 @@ import logging
 import re
 from datetime import datetime
 
-from . import effects, twins
+from . import effects, sender, twins
 from .calls import SHOWS_MAX, Allowed
 
 LOG = logging.getLogger("lampui.world")
@@ -443,6 +443,7 @@ class World:
         return linked[1 - linked.index(device_id)]
 
     def _role(self, device_id):
+        """Its end of the bridge link: "primary", "secondary" or None if that is not known."""
         prefix = self.prefix.get(device_id)
         return next((role for role, action in LINK_ROLES.items() if f"{prefix}_{action}" in self.services), None)
 
@@ -770,6 +771,7 @@ class World:
         lamp.update(ways=[], used=lead, pinned=None, shownBy="light", notSame=[
             {"lamps": [{"id": i, "name": self.lamp_name(i), "bridge": self.bridge_name(self.lamps[i]["device_id"])} for i in sorted(set(others), key=lambda i: self.twins.place.get(i, 0))],
              "pairs": [list(p) for p in pairs]} for others, pairs in (self.twins.told_apart(lead) if self.twins else ())])
+        lamp["sender"] = sender.view(self, lead, store)
         return {**lamp, **self._merged(lead, lamp, ways, store, asking, now, running)} if len(ways) > 1 else lamp
 
     def _merged(self, lead, lamp, ways, store, asking, now, running):
@@ -849,7 +851,7 @@ class World:
             "effectBy": None, "effects": [], "effect": None, "ways": [], "used": entity_id, "pinned": None, "shownBy": "light", "notSame": [],
             "modes": {"known": False, "brightness": False, "color": False, "white": False, "warm": None, "mixedWhite": False},
             "shown": None, "shownAt": None, "asked": None, "said": None, "status": "unknown", "silentAt": None, "missed": None, "heardAt": None,
-            "rssi": None, "signals": [], "askProblem": "number",
+            "rssi": None, "signals": [], "askProblem": "number", "sender": None,
             "about": {"type": None, "typeText": None, "version": None, "caps": None, "group": None, "at": None}}
 
     def _signal(self, device_id, number, store):

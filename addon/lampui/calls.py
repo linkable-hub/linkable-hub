@@ -91,6 +91,8 @@ BRIDGE_ACTIONS = {
                        "speed": _int(1, SPEED_MAX), "jump": lambda v: v is False},
     # Ends the resending of an older command at a bridge, before another bridge changes the lamp. Sends nothing to a lamp.
     "fastcon_delivery_cancel": {"light_ids": _light_ids},
+    # Which of two linked bridges sends for a light (sender.py). Sends nothing to a lamp.
+    "fastcon_send_from": {"light_id": _int(1, 255), "from": lambda v: type(v) is str and v in ("this", "other", "default")},
     "lamp_show_pick": {"show": _int(0, SHOWS_MAX), "hold_s": _int(0, 60)},
     "lamp_show_stop": {"hold_s": _int(0, 60)},
     "light_show_stop": {},       # only stopping: light_show_start is not here

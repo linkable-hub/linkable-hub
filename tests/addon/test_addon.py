@@ -87,7 +87,7 @@ class AllowList(unittest.TestCase):
         names = set(re.findall(r"-\s*action:\s*([a-z0-9_]+)\s*$", text, re.M))
         # The fixture has the real names, of bridges whose firmware is older: without these.
         newer = {"fastcon_lamp_report", "fastcon_timers_read", "fastcon_timer_set", "fastcon_timer_clear", "light_show_start", "light_show_stop",
-                 "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore", "fastcon_offer_forget_ignored"}
+                 "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore", "fastcon_offer_forget_ignored", "fastcon_send_from"}
         newer |= {f"fastcon_slot_{a}" for a in ("pair", "add", "rename", "set_type", "list", "remove")}
         self.assertEqual({s.partition("_north_")[2] or s.partition("_south_")[2] for s in FIXTURE["esphome_services"]} | newer,
                          names | {"lamp_show_pick", "lamp_show_stop"})
@@ -100,7 +100,7 @@ class AllowList(unittest.TestCase):
                 "lamp_show_pick": {"show": 1, "hold_s": 1}, "lamp_show_stop": {"hold_s": 1}, "light_show_stop": {}, "fastcon_lamp_report": {"light_ids": []},
                 "fastcon_effect": {"light_ids": [1], "preset": "rg_color", "steps_hex": "", "speed": 50, "jump": False},
                 "fastcon_pair_device": {"light_id": 1, "seconds": 60, "device_id": "0" * 12, "force": False}, "fastcon_stop_pairing": {},
-                "fastcon_clear_pairing": {}, "fastcon_delivery_cancel": {"light_ids": [1]},
+                "fastcon_clear_pairing": {}, "fastcon_delivery_cancel": {"light_ids": [1]}, "fastcon_send_from": {"light_id": 1, "from": "other"},
                 "fastcon_pairing_mode": {"mode": "ask", "minutes": 0}, "fastcon_offer_accept": {"lamp": "0" * 12, "light_id": 1, "name": ""},
                 "fastcon_offer_ignore": {"lamp": "0" * 12}}
         for name in names - set(good):
@@ -112,7 +112,7 @@ class AllowList(unittest.TestCase):
         """Whoever makes the list longer has to change this test too."""
         self.assertEqual(set(BRIDGE_ACTIONS), {"fastcon_query_state", "fastcon_lamp_info", "fastcon_lamp_identify", "fastcon_link_stats",
                                                "fastcon_lamp_report", "fastcon_effect", "lamp_show_pick", "lamp_show_stop", "light_show_stop",
-                                               "fastcon_pair_device", "fastcon_stop_pairing", "fastcon_clear_pairing", "fastcon_delivery_cancel",
+                                               "fastcon_pair_device", "fastcon_stop_pairing", "fastcon_clear_pairing", "fastcon_delivery_cancel", "fastcon_send_from",
                                                "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore"})
         self.assertEqual(set(LIGHT_FIELDS), {"brightness", "white", "color_temp_kelvin", "rgb_color"})
 

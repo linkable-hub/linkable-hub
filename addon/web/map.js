@@ -343,15 +343,25 @@ function sign(x, y, name) {
 
 // -- the panel ---------------------------------------------------------------------------------------------------------------
 
+// Which bridge sends for the lamp: the same words as on its page. null: its bridge does not tell.
+function sentBy(lamp) {
+  const {sender, ways, pinned, used} = lamp, name = (sender.choices.find(c => c.id === sender.now) || {}).name || (ways.find(w => w.id === used) || {}).bridge;
+  return name ? `Sent by ${name}${ways.length < 2 ? "" : pinned ? ", because you chose it" : ". The add-on chose it"}.` : null;
+}
+const pickSender = (act, lamp) => choose("Send commands from", lamp.sender.choices.map(c => [c.id, c.name, Number.isFinite(c.signal) ? `${c.signal} dBm` : "Signal not known"]), lamp.sender.now,
+  bridge => { if (bridge !== lamp.sender.now) act.call("lamp/sender", {lamp: lamp.id, bridge}); });
+
 function lampPanel(context, lamp, bridges) {
   const {view, now, act} = context, entry = lamp.entry, name = id => bridges.find(b => b.id === id)?.name || "Bridge";
   const lines = [...lamp.lines].sort((a, b) => (b.bridge === open.bridge) - (a.bridge === open.bridge) || (b.bridge === lamp.place) - (a.bridge === lamp.place));
   const used = entry.ways.find(w => w.id === entry.used), pinned = entry.ways.find(w => w.id === entry.pinned);
   return [h("div", {class: "links-row"},
     h("a", {class: "tonal", href: `#/lamp/${encodeURIComponent(lamp.id)}`, k: "to-lamp"}, "Open lamp"),
-    entry.ways.length > 1 && h("button", {type: "button", class: "tonal", k: "pin", onclick: () => pickWay(act, entry)}, icon("pin"), pinned ? "Change bridge" : "Choose bridge"),
+    entry.sender?.can && h("button", {type: "button", class: "tonal", k: "pin", onclick: () => entry.ways.length > 1 ? pickWay(act, entry) : pickSender(act, entry)}, icon("pin"), pinned ? "Change bridge" : "Choose bridge"),
     !entry.askProblem && !run && h("button", {type: "button", class: "tonal", k: "measure-lamp", onclick: () => measure(context, [lamp], view.map.enough)}, `Ask ${view.map.enough} times`)),
-  entry.ways.length > 1 && h("p", null, pinned ? `Commands go through ${pinned.bridge}, because you chose it.` : `Commands go through ${used.bridge}. The add-on chose it.`),
+  entry.sender?.choices.length > 1 && h("p", null, sentBy(entry)),
+  entry.sender?.note && h("p", {class: "caution"}, icon("warn"), entry.sender.note),
+  entry.sender?.choices.length > 1 && !entry.sender.can && h("p", {class: "quiet"}, entry.sender.why),
   pinned && pinned !== used && h("p", {class: "caution"}, icon("warn"), `${pinned.bridge} can't reach the lamp now. Until it can, commands go through ${used.bridge}.`),
   lamp.changes && h("p", {class: "caution"}, icon("warn"), `The add-on changed the bridge for this lamp ${lamp.changes} times in the last 24 hours. If that is a problem, choose one bridge.`),
   entry.askProblem && h("p", {class: "quiet"}, entry.askProblem === "number" ? "The add-on does not know this lamp's number, so nothing can be measured. Set it on the lamp's page." : ASK_PROBLEM[entry.askProblem]),

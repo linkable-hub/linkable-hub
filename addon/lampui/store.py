@@ -6,7 +6,7 @@ import logging
 import os
 import pathlib
 
-from . import imagery
+from . import imagery, sender
 from .effects import PRESETS, SPEED_MAX
 
 LOG = logging.getLogger("lampui.store")
@@ -93,8 +93,9 @@ def _report(value):
 
 
 def good_entity(value):
-    """Which lamps a light of a bridge stands for (esphome.fastcon_light_entity)."""
-    return (type(value) is dict and set(value) == {"group", "lights"} and type(value["group"]) is bool and type(value["lights"]) is list
+    """Which lamps a light of a bridge stands for (esphome.fastcon_light_entity). from, why: which bridge sends for it (sender.py); older firmware does not say it."""
+    return (type(value) is dict and {"group", "lights"} <= set(value) <= {"group", "lights", "from", "why"} and value.get("from") in (None, *sender.ROUTES)
+            and value.get("why") in (None, *sender.WHY) and type(value["group"]) is bool and type(value["lights"]) is list
             and 1 <= len(value["lights"]) <= MEMBERS_MAX and all(_whole(i, 1, 255) for i in value["lights"])
             and len(set(value["lights"])) == len(value["lights"]) and (value["group"] or len(value["lights"]) == 1))
 

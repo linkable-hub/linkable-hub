@@ -403,11 +403,33 @@ class NetworkMap(unittest.TestCase):
         page.get_by_role("button", name="Choose bridge").click()
         page.get_by_role("dialog").get_by_role("button", name="House bridge").click()
         expect(page.locator("svg.map .pin")).to_have_count(1)
-        expect(page.get_by_text("Commands go through House bridge, because you chose it.")).to_be_visible()
+        expect(page.get_by_text("Sent by House bridge, because you chose it.")).to_be_visible()
         page.get_by_role("button", name="Change bridge").click()
         page.get_by_role("dialog").get_by_role("button", name="Automatic").click()
         expect(page.locator("svg.map .pin")).to_have_count(0)
         self.assertEqual([d["way"] for d in self.sent("way")], ["light.house_bridge_9", None])
+
+    def test_choosing_for_a_light_at_one_bridge(self):
+        """Its bridge lets the other end of the link send. The same words as on the lamp's page."""
+        raw = home()
+        raw["esphome_services"]["house_bridge_fastcon_send_from"] = {}
+        raw["events"] += [{**e, "data": {**e["data"], "send_from": "this", "send_from_why": ""}} for e in (entity(HOUSE, "house_bridge_5", "5"),)]
+        path = pathlib.Path(self.newer).with_name("map.json")
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        self.serve(path)
+        page = self.open()
+        self.node(page, "Bedroom").click()
+        expect(page.get_by_text("Sent by House bridge.")).to_be_visible()
+        page.get_by_role("button", name="Choose bridge").click()
+        dialog = page.get_by_role("dialog", name="Send commands from")
+        expect(dialog.get_by_role("button", name="House bridge")).to_contain_text("-69 dBm")
+        dialog.get_by_role("button", name="Garden shed bridge").click()
+        expect(page.get_by_text("Sent by Garden shed bridge.")).to_be_visible()
+        self.assertEqual(self.sent("lamp/sender"), [{"lamp": "light.house_bridge_5", "bridge": GARDEN}])
+        page.keyboard.press("Escape")
+        self.node(page, "Pond").click()                    # its light is at the other end
+        expect(page.get_by_text("This light is at Garden shed bridge. Only a light at House bridge can use either bridge.")).to_be_visible()
+        expect(page.get_by_role("button", name="Choose bridge")).to_have_count(0)
 
     def test_a_bridge_that_is_offline(self):
         self.home(offline=[GARDEN], pins=[(GARDEN, 9)])

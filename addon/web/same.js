@@ -21,7 +21,7 @@ export const signalParts = (s, now) => [
   rows([["Answers", s.queries ? `${s.answered ?? 0} of ${count(s.queries, "question")}` : null], ["Last heard", age(s.heardAt, now)],
     s.verdict && ["Last command", JUDGED[s.verdict]]])];
 
-export const pickWay = (act, lamp) => choose("Send commands through", [[null, "Automatic", "The bridge that reaches the lamp best."],
+export const pickWay = (act, lamp) => choose("Send commands from", [[null, "Automatic", "The bridge that reaches the lamp best."],
   ...lamp.ways.map(w => [w.id, w.bridge, w.reach === "ok" ? null : "Offline now"])], lamp.pinned, way => act.way(lamp.id, way));
 
 export function waysCard({view, now, act}, lamp) {

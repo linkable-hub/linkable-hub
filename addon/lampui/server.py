@@ -13,7 +13,7 @@ import re
 import aiohttp
 from aiohttp import web
 
-from . import ROOT, brmesh, exporting, imagery, importers, picture, support, version
+from . import ROOT, brmesh, exporting, imagery, importers, picture, sender, support, version
 from .calls import Refused
 from .effects import PRESETS, SPEED_MAX
 from .hub import AskFirst, Busy, NotReady, PartlyDone, Stopped, where
@@ -290,7 +290,25 @@ async def post_way(request):
     lamp = lamp_list(hub, [data["lamp"]])[0]
     if data["way"] is not None and (type(data["way"]) is not str or data["way"] not in hub.world.ways(lamp)):
         raise BadRequest("This lamp is not reached that way.")
+    if data["way"] and (step := sender.again(hub.world, data["way"], hub.store)):
+        await hub.send_from(lamp, step)      # this light's bridge let the other one send
     hub.pin(lamp, data["way"])
+    save(hub)
+    return web.json_response({"done": 1})
+
+
+async def post_sender(request):
+    """{"lamp", "bridge": the device ID of the bridge that sends its commands from now on}"""
+    data = await body(request, "lamp", "bridge")
+    hub = ready(request)
+    lamp = lamp_list(hub, [data["lamp"]])[0]
+    now = sender.view(hub.world, lamp, hub.store)
+    if type(data["bridge"]) is not str or not now or data["bridge"] not in {c["id"] for c in now["choices"]}:
+        raise BadRequest("This lamp can't be controlled from that bridge.")
+    step = sender.step(hub.world, lamp, data["bridge"], hub.store) if now["can"] else None
+    if not step:
+        raise BadRequest(now["why"] or "This lamp can't be controlled from that bridge now.")
+    await hub.send_from(lamp, step)
     save(hub)
     return web.json_response({"done": 1})
 
@@ -719,7 +737,7 @@ def make_app(hub, preview_port=None):
     for path, handler in {
         "light": post_light, "ask": lamp_action("ask"), "identify": lamp_action("identify"), "stats": lamp_action("read_stats"),
         "info": lamp_action("read_info"), "shows/play": post_play, "shows/stop": post_stop, "order": post_order,
-        "lamp": post_lamp, "same": post_same, "way": post_way, "map/picture": post_picture, "map/place": post_place, "map/source": post_source, "map/spot": post_spot, "bridge": post_bridge, "import/read": post_import_read, "import/save": post_import_save, "networks/block": post_block,
+        "lamp": post_lamp, "same": post_same, "way": post_way, "lamp/sender": post_sender, "map/picture": post_picture, "map/place": post_place, "map/source": post_source, "map/spot": post_spot, "bridge": post_bridge, "import/read": post_import_read, "import/save": post_import_save, "networks/block": post_block,
         "networks/start-over": post_start_over, **network_api.ROUTES,
         "pair/search": post_pair_search, "pair/join": post_pair_join, "pair/stop": post_pair_stop, "pair/end": post_pair_end,
         "offer/mode": post_offer_mode, "offer/accept": post_offer_accept, "offer/ignore": post_offer_ignore,

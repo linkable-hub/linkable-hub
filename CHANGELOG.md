@@ -39,6 +39,9 @@ Experimental features that live on unreleased branches are listed once they reac
   second bridge send its commands; if the link is down, the first one does. The default is as before. When both bridges
   send to one lamp, it can ignore a command now and then. Tried with two bridges and five lamps. See
   [the documentation](docs/BRIDGE_LINK.md#lights-that-send-from-the-second-bridge).
+- **Choose the sending bridge in the add-on.** With two linked bridges you pick for each lamp which one sends, without changing the YAML or
+  flashing again. The bridge remembers it. For your own automations there is the action `fastcon_send_from`. Update the primary bridge first.
+  Tested with made-up lamps only, not on real bridges yet. See [the documentation](docs/BRIDGE_LINK.md#change-it-without-a-new-build).
 - **FastCon: confirmed commands for the light of a single lamp (`confirm: true`, needs `delivery:`).** The bridge asks the
   lamp whether it shows the last change and sends it again if not, as it already does for groups and `fastcon_lamp_set`. For
   lamps that miss a lot there is a new setting, `fast_max_gap`, for more tries. Also with `delivery:`: silent lamps take

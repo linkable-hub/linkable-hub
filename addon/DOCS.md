@@ -85,6 +85,19 @@ So it does not go back and forth. The 10 minutes and the 10 dB are estimates, no
 A command that failed is not sent again by itself: the next one takes the other bridge.
 If you select a group and a lamp of it together, the lamp goes through the group's bridge. An effect is stopped through the bridge that started it, as long as that one can be reached.
 
+### Choose the bridge for a lamp with one light
+
+Two linked bridges can share a light: it is in the primary's YAML, and either bridge can send its commands. Choose which one on the lamp's page
+or on the network map. The primary remembers it, also after a restart, and it counts for Home Assistant and your automations too. You don't need to change the YAML.
+
+- Nothing is sent to the lamp when you choose. The next command takes the new way.
+- While the link is down, the primary sends.
+- If it can't be chosen, the page says why. For example: the primary needs newer firmware, the light belongs to the secondary, or the lamp is brightness-only.
+- If the lamp has a light at both bridges, your choice sets both: which light the add-on uses, and who sends for the primary's light. "Automatic" is about the add-on only.
+- Tested with made-up lamps only, not yet with real ones. See [Lights that send from the second bridge](../docs/BRIDGE_LINK.md#lights-that-send-from-the-second-bridge).
+
+### More about one lamp at several bridges
+
 **What the lamp shows:** the newest of all bridges counts, and an answer of the lamp itself more than an older state in Home Assistant.
 "Confirmed" needs an answer that came after the command.
 
@@ -134,7 +147,7 @@ lines between lamps.
 Every bridge that is online asks. If a question fails, the others still go out, and at the end the page says how many failed. After 3 failures in a row it stops.
 
 **Choose bridge** sets the bridge for a lamp's commands, as on the lamp's page; a pin marks it. While that bridge can't reach the lamp, another one is used, and
-the map says so. It needs a light for the lamp at two bridges or more. If the add-on changed a lamp's bridge three times or more in the last 24 hours, the lamp gets a mark with two arrows.
+the map says so. It needs a light for the lamp at two bridges or more, or [two linked bridges](#choose-the-bridge-for-a-lamp-with-one-light). If it can't be chosen, the map says why. If the add-on changed a lamp's bridge three times or more in the last 24 hours, the lamp gets a mark with two arrows.
 
 ### Satellite map
 
@@ -461,7 +474,7 @@ Stop runs `script.garden_show_stop` (without a working one it ends the show scri
 ## What it may do
 
 It switches the bridges' lights, starts and stops the lamps' own effects from a fixed list, asks and identifies lamps, reads what the bridges know,
-tells a bridge to stop resending older commands, and plays or stops shows. It pairs the one lamp you have confirmed, and stops a pairing. By force (although the bridge knows its number with another key) only a
+tells a bridge to stop resending older commands and which of two linked bridges sends for a lamp, and plays or stops shows. It pairs the one lamp you have confirmed, and stops a pairing. By force (although the bridge knows its number with another key) only a
 lamp that you move to another key.
 While you change a key it tells a bridge the new key, which key a lamp has, and which key to forget. Only exactly the call that such a step needs is let through.
 In Home Assistant's registry it changes one thing: the area of a light it shows, to an area that exists.
