@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 // License: LICENSE (GPL-3.0-or-later). Provenance: CREDITS.md.
-// Host test of the MELK self-test driver (self_test_melk.cpp) with the self-test runner, against the real
-// MelkController and MelkLight and a fake ESP-IDF stack that answers by itself (tests/melk/fake/ headers): every
+// Host test of the MELK self-test driver (self_test_elk_bledom.cpp) with the self-test runner, against the real
+// ElkBledomController and ElkBledomLight and a fake ESP-IDF stack that answers by itself (tests/elk_bledom/fake/ headers): every
 // step and the restore go out as power, color and brightness frames only (no scene, effect, settings or raw frames),
 // the state put back is the last one the bridge sent (never one the entity only restored at boot), nothing is put back
 // when that is unknown, an effect is not claimed to be restarted, the advertised name is cut to its model
@@ -15,13 +15,13 @@
 #include <regex>
 #include <string>
 #include <vector>
-#include "melk.h"
-#include "melk_light.h"
-#include "self_test_melk.h"
+#include "elk_bledom.h"
+#include "elk_bledom_light.h"
+#include "self_test_elk_bledom.h"
 #include "esphome/core/hal.h"
 
 using namespace esphome;
-using namespace esphome::melk;
+using namespace esphome::elk_bledom;
 using namespace esphome::bridge_self_test;
 typedef std::vector<uint8_t> F;
 
@@ -61,7 +61,7 @@ esp_err_t esp_ble_gap_set_scan_params(esp_ble_scan_params_t *) { pend_param = tr
 esp_err_t esp_ble_gap_start_scanning(uint32_t) { pend_start = true; return ESP_OK; }
 esp_err_t esp_ble_gap_stop_scanning() { return ESP_OK; }
 
-static void stack_tick(MelkController &c) {
+static void stack_tick(ElkBledomController &c) {
   esp_ble_gattc_cb_param_t p{};
   if (pend_reg) {
     pend_reg = false;
@@ -125,8 +125,8 @@ static void stack_tick(MelkController &c) {
 
 // ---- rig ----
 struct Rig {
-  MelkController c;
-  MelkSelfTest d{&c};
+  ElkBledomController c;
+  ElkBledomSelfTest d{&c};
   Runner r;
   uint8_t salt[SALT_LEN];
   Rig() {
@@ -178,13 +178,13 @@ struct Rig {
   }
 };
 
-// A light entity. On a device it lives forever, and MelkLight keeps a list of all of them; here it is retired at the
+// A light entity. On a device it lives forever, and ElkBledomLight keeps a list of all of them; here it is retired at the
 // end of a test (no address: never found again) but kept until the program ends, so that list never points at freed
 // memory.
-static std::deque<MelkLight> all_lights;
+static std::deque<ElkBledomLight> all_lights;
 static std::deque<light::LightState> all_states;
 struct Entity {
-  MelkLight *light = &all_lights.emplace_back();
+  ElkBledomLight *light = &all_lights.emplace_back();
   light::LightState *st = &all_states.emplace_back();
   ~Entity() { light->set_mac("retired"); }
 };
@@ -198,7 +198,7 @@ static bool light_frame(const F &f) {
 }
 static bool has(const std::string &s, const std::string &n) { return s.find(n) != std::string::npos; }
 
-static void boot_entity(MelkLight &light, light::LightState &st, MelkController &c, bool on, float r, float g, float b,
+static void boot_entity(ElkBledomLight &light, light::LightState &st, ElkBledomController &c, bool on, float r, float g, float b,
                         float bri) {
   light.set_controller(&c);
   light.set_mac("BE:28:4A:00:00:01");
@@ -212,7 +212,7 @@ static void boot_entity(MelkLight &light, light::LightState &st, MelkController 
 }
 
 // Home Assistant sets the light; it reaches the lamp and the link goes idle.
-static void command(Rig &rig, MelkLight &light, light::LightState &st, bool on, float r, float g, float b, float bri) {
+static void command(Rig &rig, ElkBledomLight &light, light::LightState &st, bool on, float r, float g, float b, float bri) {
   st.current_values.on = on;
   st.current_values.red = r;
   st.current_values.green = g;
@@ -225,7 +225,7 @@ static void command(Rig &rig, MelkLight &light, light::LightState &st, bool on, 
 static void test_full_with_entity() {
   Rig rig;
   Entity e;
-  MelkLight &light = *e.light;
+  ElkBledomLight &light = *e.light;
   light::LightState &st = *e.st;
   boot_entity(light, st, rig.c, true, 1, 0, 0, 0.5f);
   CHECK(writes.empty(), "boot restore sends nothing");
@@ -249,16 +249,16 @@ static void test_full_with_entity() {
   CHECK(!writes.empty(), "frames written");
   for (const F &f : writes) CHECK(light_frame(f), "only power, color and brightness frames");
   // The last frames put back red at 50 %: power on, red, brightness 50 (the lamp was off after the last step).
-  const std::vector<F> tail = {melk_frame_power(true), melk_frame_rgb(255, 0, 0), melk_frame_brightness(50)};
+  const std::vector<F> tail = {elk_bledom_frame_power(true), elk_bledom_frame_rgb(255, 0, 0), elk_bledom_frame_brightness(50)};
   CHECK(writes.size() >= 3 && std::vector<F>(writes.end() - 3, writes.end()) == tail, "red at 50 % again");
   // The steps in order: white 100, red, green, blue, 25 %, 100 %, off.
   bool saw_red = false, saw_green = false, saw_blue = false, saw_25 = false, saw_off = false;
   for (const F &f : writes) {
-    saw_red |= f == melk_frame_rgb(255, 0, 0);
-    saw_green |= f == melk_frame_rgb(0, 255, 0);
-    saw_blue |= f == melk_frame_rgb(0, 0, 255);
-    saw_25 |= f == melk_frame_brightness(25);
-    saw_off |= f == melk_frame_power(false);
+    saw_red |= f == elk_bledom_frame_rgb(255, 0, 0);
+    saw_green |= f == elk_bledom_frame_rgb(0, 255, 0);
+    saw_blue |= f == elk_bledom_frame_rgb(0, 0, 255);
+    saw_25 |= f == elk_bledom_frame_brightness(25);
+    saw_off |= f == elk_bledom_frame_power(false);
   }
   CHECK(saw_red && saw_green && saw_blue && saw_25 && saw_off, "every step reached the lamp");
   CHECK(light.write_count() == 2, "the entity was not written by the test");
@@ -277,7 +277,7 @@ static void test_boot_state_not_restored() {
   const std::string rep = rig.report();
   CHECK(has(rep, "\nstate_before: light_entity=yes commanded=no\n"), "not commanded since boot");
   CHECK(has(rep, "\nrestore: sent=no result=skipped note=state_before_unknown\n"), "nothing put back");
-  CHECK(writes.back() == melk_frame_power(false), "the lamp stays off");
+  CHECK(writes.back() == elk_bledom_frame_power(false), "the lamp stays off");
 }
 
 // A command that never reached the lamp is not its state: the one before it is put back.
@@ -290,7 +290,7 @@ static void test_undelivered_state_not_restored() {
   command(rig, *e.light, *e.st, true, 1, 0, 0, 0.5f);
   reachable = true;
   CHECK(rig.start() && rig.run_to_end(), "runs");
-  CHECK(last_frames(3) == (std::vector<F>{melk_frame_power(true), melk_frame_rgb(0, 0, 255), melk_frame_brightness(40)}),
+  CHECK(last_frames(3) == (std::vector<F>{elk_bledom_frame_power(true), elk_bledom_frame_rgb(0, 0, 255), elk_bledom_frame_brightness(40)}),
         "blue at 40 %, the last state that went out");
 }
 
@@ -304,7 +304,7 @@ static void test_queued_state_restored() {
   e.light->write_state(e.st);
   CHECK(rig.start() && rig.run_to_end(), "runs");
   CHECK(has(rig.report(), "\nstate_before: light_entity=yes commanded=yes\n"), "commanded");
-  CHECK(last_frames(3) == (std::vector<F>{melk_frame_power(true), melk_frame_rgb(255, 0, 0), melk_frame_brightness(100)}),
+  CHECK(last_frames(3) == (std::vector<F>{elk_bledom_frame_power(true), elk_bledom_frame_rgb(255, 0, 0), elk_bledom_frame_brightness(100)}),
         "red at 100 %");
 }
 
@@ -325,7 +325,7 @@ static void test_effect_running() {
   Rig rig;
   Entity e;
   boot_entity(*e.light, *e.st, rig.c, false, 1, 1, 1, 1.0f);
-  MelkEffect fx("Rainbow");
+  ElkBledomEffect fx("Rainbow");
   fx.set_controller(&rig.c);
   fx.set_mac("BE:28:4A:00:00:01");
   fx.set_scene(11);
@@ -334,13 +334,13 @@ static void test_effect_running() {
   fx.start();
   command(rig, *e.light, *e.st, true, 0, 1, 0, 1.0f);
   command(rig, *e.light, *e.st, true, 0, 1, 0, 0.6f);  // brightness only: the effect goes on
-  CHECK(!writes.empty() && writes.back() == melk_frame_brightness(60), "effect dimmed");
+  CHECK(!writes.empty() && writes.back() == elk_bledom_frame_brightness(60), "effect dimmed");
   CHECK(rig.start() && rig.run_to_end(), "runs");
   const std::string rep = rig.report();
   CHECK(has(rep, "\nstate_before: light_entity=yes commanded=effect\n"), "an effect ran");
   CHECK(has(rep, "\nrestore: sent=yes result=sent") && has(rep, " from=commanded note=effect_not_restarted\n"),
         "says the effect is not back");
-  CHECK(last_frames(3) == (std::vector<F>{melk_frame_power(true), melk_frame_rgb(0, 255, 0), melk_frame_brightness(60)}),
+  CHECK(last_frames(3) == (std::vector<F>{elk_bledom_frame_power(true), elk_bledom_frame_rgb(0, 255, 0), elk_bledom_frame_brightness(60)}),
         "on again, green at 60 %");
 }
 
@@ -351,7 +351,7 @@ static void test_no_entity() {
   const std::string rep = rig.report();
   CHECK(has(rep, "\nrestore: sent=no result=skipped note=state_before_unknown\n"), "nothing to put back");
   CHECK(has(rep, "\nstate_before: light_entity=no commanded=no\n"), "no entity");
-  CHECK(!writes.empty() && writes.back() == melk_frame_power(false), "the lamp is left off (the last step)");
+  CHECK(!writes.empty() && writes.back() == elk_bledom_frame_power(false), "the lamp is left off (the last step)");
 }
 
 static void test_unreachable() {
@@ -397,7 +397,7 @@ static void test_refusals() {
 static void test_interrupted() {
   Rig rig;
   Entity e;
-  MelkLight &light = *e.light;
+  ElkBledomLight &light = *e.light;
   light::LightState &st = *e.st;
   boot_entity(light, st, rig.c, true, 0, 0, 1, 1.0f);
   rig.start();
@@ -410,7 +410,7 @@ static void test_interrupted() {
   CHECK(has(rep, "\noutcome: interrupted "), "interrupted");
   CHECK(has(rep, "\nrestore: sent=no result=skipped note=interrupted\n"), "no restore over it");
   for (int i = 0; i < 3000; i++) rig.tick();
-  CHECK(writes.back() != melk_frame_rgb(0, 0, 255), "the old blue state is not put back");
+  CHECK(writes.back() != elk_bledom_frame_rgb(0, 0, 255), "the old blue state is not put back");
 }
 
 // A cancel 200 ms into step 1, while its job is still queued/connecting (connecting takes longer): the frames may
@@ -433,7 +433,7 @@ static void test_cancel_mid_step() {
 static void test_step_job_replaced() {
   Rig rig;
   Entity e;
-  MelkLight &light = *e.light;
+  ElkBledomLight &light = *e.light;
   light::LightState &st = *e.st;
   boot_entity(light, st, rig.c, true, 0, 0, 1, 1.0f);
   CHECK(rig.start(), "starts");
@@ -451,7 +451,7 @@ static void test_step_job_replaced() {
   CHECK(has(rep, "\noutcome: interrupted "), "interrupted");
   CHECK(has(rep, "\nstep 1 on: sent=unknown result=interrupted"), "replaced job: sent=unknown, not yes");
   bool white = false, red = false;
-  for (const auto &f : writes) { white |= f == melk_frame_rgb(255, 255, 255); red |= f == melk_frame_rgb(255, 0, 0); }
+  for (const auto &f : writes) { white |= f == elk_bledom_frame_rgb(255, 255, 255); red |= f == elk_bledom_frame_rgb(255, 0, 0); }
   CHECK(red && !white, "step 1's white never aired; Home Assistant's red did");
 }
 
@@ -470,8 +470,8 @@ static void test_cancel_after_written() {
 }
 
 static void test_no_salt_label() {
-  MelkController c;
-  MelkSelfTest d(&c);
+  ElkBledomController c;
+  ElkBledomSelfTest d(&c);
   d.configure("BE:28:4A:00:00:01");
   CHECK(d.label() == "lamp unknown", "no salt: no ID");
   uint8_t salt[SALT_LEN] = {1};
@@ -499,6 +499,6 @@ int main() {
     printf("%d failure(s)\n", failures);
     return 1;
   }
-  printf("self-test melk: all passed\n");
+  printf("self-test elk_bledom: all passed\n");
   return 0;
 }

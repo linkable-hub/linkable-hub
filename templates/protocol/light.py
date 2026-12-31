@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Chris Valentino
 """TEMPLATE: light platform for a new protocol. Rename and fill in.
 
-See components/melk/light.py for a working platform (RGB light, effects, assumed state). Only expose
+See components/elk_bledom/light.py for a working platform (RGB light, effects, assumed state). Only expose
 features that were verified on a lamp. Replace every TEMPLATE marker.
 """
 import esphome.config_validation as cv

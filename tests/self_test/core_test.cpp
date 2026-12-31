@@ -419,7 +419,7 @@ static void test_report() {
   snprintf(crc_hex, sizeof(crc_hex), "%08x", (unsigned) crc);
   CHECK(sum.find("6 of 7 confirmed") != std::string::npos && sum.find(crc_hex) != std::string::npos, "summary text");
   ReportInput m = sample();
-  m.protocol = "melk";
+  m.protocol = "elk_bledom";
   for (auto &s : m.steps) s.result = Result::SENT;
   CHECK(build_summary(m, "lamp 1a2b3c4d", 0).find("7 of 7 sent (no readback)") != std::string::npos, "MELK summary");
 }

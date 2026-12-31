@@ -17,9 +17,9 @@ const WHY = {weak: "Its signal is weak, so it may be a neighbor's.", many: "Many
   known: "This bridge has paired it before. It was probably reset.", refused: "The bridge could not start. It may be busy, or the number is in use."};
 const form = {open: null, name: "", number: "", busy: false};
 
-export const modeLine = (offers, {act}) => h("div", {class: "part"}, h("h3", null, "New lamps"),
-  h("p", null, offers.mode ? NOW[offers.mode] : "Not known yet", offers.mode === "timed" && `, then “${NOW[offers.after]}” again`),
-  h("button", {type: "button", class: "outlined", k: `mode-${offers.bridge}`, disabled: !offers.able || !offers.mode, onclick: () => choose("When a new lamp offers itself",
+export const modeLine = (offers, {act}) => h("div", {class: "setting"}, h("span", {class: "quiet"}, "New lamps"),
+  h("span", null, offers.mode ? NOW[offers.mode] : "Not known yet", offers.mode === "timed" && `, then “${NOW[offers.after]}” again`),
+  h("button", {type: "button", class: "plain", k: `mode-${offers.bridge}`, disabled: !offers.able || !offers.mode, onclick: () => choose("When a new lamp offers itself",
     MODES.map((m, i) => [i, m[2], m[3]]), MODES.findIndex(m => m[0] === offers.mode && !m[1]),
     i => act.call("offer/mode", {bridge: offers.bridge, mode: MODES[i][0], minutes: MODES[i][1]}))}, "Change"));
 

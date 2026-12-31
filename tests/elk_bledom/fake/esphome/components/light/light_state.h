@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 #pragma once
-// Host-test stand-in for the parts of ESPHome's light component that components/melk/melk_light.cpp uses.
+// Host-test stand-in for the parts of ESPHome's light component that components/elk_bledom/elk_bledom_light.cpp uses.
 // The test sets current_values, the effect index and the transformer flag, then calls the output's
 // write_state, the way LightState::loop() does.
 #include <cstdint>

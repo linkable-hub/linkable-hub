@@ -2,7 +2,7 @@
 
 # LinkaBLE Hub: Wi-Fi control for Bluetooth-only lights
 
-An ESPHome component that puts BRMesh / FastCon and MELK Bluetooth lamps in Home Assistant, with an ESP32 near the lamps.
+An ESPHome component that puts BRMesh / FastCon and MELK (ELK-BLEDOM) Bluetooth lamps in Home Assistant, with an ESP32 near the lamps.
 Local, no cloud account. By **Chris Valentino** ([@tofuweasel](https://github.com/tofuweasel)), building on the work of
 [many others](CREDITS.md). It continues my add-on ESP BLE Bridge under a new name.
 
@@ -15,7 +15,7 @@ Ask for help, show your lamps or just say hello. Bugs and decisions stay on GitH
 
 ## What works
 
-| | BRMesh / FastCon (RGBW) | MELK-OA21 |
+| | BRMesh / FastCon (RGBW) | ELK-BLEDOM (MELK-OA21) |
 |---|---|---|
 | On/off, brightness, color | yes | yes |
 | White | yes | - |
@@ -57,17 +57,17 @@ Examples:
 | You have | Start from |
 |---|---|
 | BRMesh / FastCon lamps | [examples/fastcon-basic.yaml](examples/fastcon-basic.yaml) |
-| MELK lamps | [examples/melk-basic.yaml](examples/melk-basic.yaml) |
-| Both, on one ESP32 | [examples/melk-fastcon.yaml](examples/melk-fastcon.yaml) |
+| MELK lamps | [examples/elk-bledom-basic.yaml](examples/elk-bledom-basic.yaml) |
+| Both, on one ESP32 | [examples/elk-bledom-fastcon.yaml](examples/elk-bledom-fastcon.yaml) |
 | Lamps one ESP32 can't all reach | [primary](examples/bridge-link-primary.yaml) and [secondary](examples/bridge-link-secondary.yaml) |
 
 **ESP32-S3 board and nothing shows over USB?** Many have a separate USB-serial chip (CH340 and similar). Add
 `hardware_uart: UART0` under `logger:`. Logs over Wi-Fi work either way.
 
-Then, if you like, add the [Home Assistant add-on](addon/DOCS.md#install) (experimental): one page with your lamps, groups,
+Then, if you like, add the [Home Assistant add-on (beta)](addon/DOCS.md#install) (experimental): one page with your lamps, groups,
 effects, shows and bridges.
 
-[![Add the repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Flinkable-hub%2Flinkable-hub)
+[![Add the repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Flinkable-hub%2Flinkable-hub%23beta)
 
 ### FastCon / BRMesh
 
@@ -89,7 +89,7 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://linkable-hub/linkable-hub@v0.2.0-beta.1
+  - source: github://linkable-hub/linkable-hub@v0.2.0-beta.2
     components: [fastcon]
 
 esp32_ble:
@@ -176,8 +176,12 @@ ESP BLE Bridge add-on? There is [an importer](docs/protocols/fastcon.md#importin
 ### MELK
 
 Find the lamp's Bluetooth address with a scanner app (it shows as `MELK-OA21` plus two characters), put it in
-[the example](examples/melk-basic.yaml), and close the phone app: a lamp takes one connection at a time. The other steps are the same as for the
+[the example](examples/elk-bledom-basic.yaml), and close the phone app: a lamp takes one connection at a time. The other steps are the same as for the
 [first bridge](#first-bridge-step-by-step), without the import.
+
+Their protocol is called ELK-BLEDOM, so in the config it is `elk_bledom`. Configs with the older name `melk` keep working
+([changing to the new name](docs/protocols/elk_bledom.md#from-melk-to-elk_bledom)). Lamps that advertise as `ELK-BLEDOM` or another
+`ELK-` name are the same family, not tested.
 
 ## Flashing lights
 

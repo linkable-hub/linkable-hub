@@ -591,8 +591,50 @@ class Browser(unittest.TestCase):
     def test_bridges(self):
         page = self.open("#/bridges")
         north = page.locator(".bridge", has_text="North bridge").first
-        for text in ("Online", "-58 dBm", "2026.12.2", "Connected", "-71 dBm", "Not known yet"):
+        for text in ("-58 dBm", "-71 dBm"):
             expect(north.get_by_text(text).first).to_be_visible()
+        expect(north.get_by_text("Online", exact=True)).to_have_count(1)                   # for screen readers; the green dot says it to the others
+        expect(north.get_by_text("2026.12.2")).to_have_count(0)
+        more = north.get_by_role("button", name="Details of North bridge")
+        for shown in (1, 0):
+            more.click()
+            expect(more).to_have_attribute("aria-expanded", "true" if shown else "false")
+            for text in ("2026.12.2", "Firmware built on", "1,200 sent, 1,188 received"):
+                expect(north.get_by_text(text)).to_have_count(shown)
+
+    def test_what_a_bridge_needs(self):
+        says = {"dev-north": {"version": "0.2.0-beta.1", "newest": "0.2.0", "state": "update", "waiting": [{"kind": "key", "text": "New key: flash this bridge", "href": "#/networks"}]},
+                "dev-south": {"version": None, "newest": "0.2.0", "state": "unknown", "waiting": []}}
+
+        def firmware(view):
+            for b in view["bridges"]:
+                b["firmware"] = says.get(b["id"])
+        page = self.open("#/bridges")
+        self.altered(page, firmware)
+        north, others = page.locator(".bridge", has_text="North bridge").first, page.locator(".bridge").filter(has_not_text="North bridge")
+        expect(north.locator(".fact", has_text="Firmware")).to_have_text("Firmware0.2.0-beta.1")
+        expect(north.locator(".todo")).to_have_text(["New key: flash this bridge", "Firmware 0.2.0 is available"])
+        expect(others.locator(".fact", has_text="Firmware")).to_have_count(0)               # what nobody knows is no news
+        north.get_by_role("link", name="New key: flash this bridge").click()
+        expect(page.get_by_role("heading", name="Networks")).to_be_visible()
+
+    def test_a_bridge_in_trouble(self):
+        def trouble(view):
+            north = next(b for b in view["bridges"] if b["id"] == "dev-north")
+            north.update(online=False, wifi=None, actions=None, freeActions=["north_bridge"], firmware={"version": "9" * 200, "state": "update", "waiting": [{"kind": "key"}]})
+            north["link"].update(up=False)
+        page = self.open("#/bridges")
+        self.altered(page, trouble)
+        north = page.locator(".bridge", has_text="North bridge").first
+        expect(north.get_by_text("Offline", exact=True)).to_be_visible()
+        expect(north.locator(".dot")).to_have_class("dot bad")
+        expect(north.locator(".fact", has_text="Last report")).to_contain_text("just now")
+        expect(north.locator(".fact", has_text="Wi-Fi")).to_have_text("Wi-FiNot known yet")
+        expect(north.locator(".fact", has_text="Link")).to_have_text("LinkNot connected")
+        expect(north.locator("p.todo")).to_have_text(["Newer firmware is available"])
+        self.assertEqual(page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+        north.get_by_role("button", name="Choose").click()
+        expect(page.get_by_text("Actions of North bridge")).to_be_visible()
 
     def test_keyboard_only(self):
         page = self.open(view="normal")

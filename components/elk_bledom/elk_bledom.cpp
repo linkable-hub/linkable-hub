@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Chris Valentino
 #ifdef USE_ESP32
 
-#include "melk.h"
+#include "elk_bledom.h"
 #include <cinttypes>
 #include <cstring>
 #include "esphome/core/hal.h"
@@ -10,10 +10,10 @@
 #include "esphome/core/log.h"
 
 namespace esphome {
-namespace melk {
+namespace elk_bledom {
 
-static const char *const TAG = "melk";
-static const uint16_t MELK_APP_ID = 0x4D4C;  // "ML"
+static const char *const TAG = "elk_bledom";
+static const uint16_t ELK_BLEDOM_APP_ID = 0x4D4C;  // "ML"
 static const uint16_t SVC_FFF0 = 0xFFF0;
 static const uint16_t CHR_FFF3 = 0xFFF3;
 static const uint16_t NO_CONN = 0xFFFF;
@@ -43,7 +43,7 @@ static bool hexval(char c, uint8_t &v) {
   return true;
 }
 
-const char *melk_parse_frames(const std::string &in, std::vector<std::vector<uint8_t>> &out) {
+const char *elk_bledom_parse_frames(const std::string &in, std::vector<std::vector<uint8_t>> &out) {
   out.clear();
   std::vector<uint8_t> cur;
   bool half = false;
@@ -56,7 +56,7 @@ const char *melk_parse_frames(const std::string &in, std::vector<std::vector<uin
     bool plain = cur.size() == 9 && cur[0] == 0x7E && (cur[8] == 0xEF || cur[1] == 0x33);
     bool enc = cur.size() == 21 && cur[0] == 0xAA && cur[20] == 0x55;
     if (!plain && !enc) return "frame must be 9 bytes 7E..EF (or 21 bytes AA..55)";
-    if (out.size() >= MELK_MAX_FRAMES) return "too many frames";
+    if (out.size() >= ELK_BLEDOM_MAX_FRAMES) return "too many frames";
     out.push_back(cur);
     cur.clear();
     return nullptr;
@@ -78,22 +78,22 @@ const char *melk_parse_frames(const std::string &in, std::vector<std::vector<uin
   return err;
 }
 
-void MelkController::setup() {}
+void ElkBledomController::setup() {}
 
 // ---- MELK scan -------------------------------------------------------------------------------------------------
 
-void MelkController::scan_refuse_(int32_t seconds, const char *reason) {
+void ElkBledomController::scan_refuse_(int32_t seconds, const char *reason) {
   ESP_LOGW(TAG, "MELK scan refused: %s", reason);
-  MelkScanSummary s;
+  ElkBledomScanSummary s;
   s.status = "refused";
   s.reason = reason;
   s.seconds = seconds;
   this->done_cb_.call(s);
 }
 
-void MelkController::scan(int32_t seconds) {
+void ElkBledomController::scan(int32_t seconds) {
   // Every check comes first: a refused scan changes nothing.
-  if (seconds < MELK_SCAN_MIN_S || seconds > MELK_SCAN_MAX_S) {
+  if (seconds < ELK_BLEDOM_SCAN_MIN_S || seconds > ELK_BLEDOM_SCAN_MAX_S) {
     this->scan_refuse_(seconds, "seconds must be 1 to 30");
     return;
   }
@@ -125,7 +125,7 @@ void MelkController::scan(int32_t seconds) {
   esp_err_t err = esp_ble_gap_set_scan_params(&params);
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "MELK scan: setting scan parameters failed: %d", err);
-    MelkScanSummary s;
+    ElkBledomScanSummary s;
     s.status = "failed";
     s.reason = "scan parameters refused";
     s.seconds = seconds;
@@ -143,7 +143,7 @@ void MelkController::scan(int32_t seconds) {
     ESP_LOGI(TAG, "MELK scan for %d s (passive, nothing sent)", (int) seconds);
 }
 
-void MelkController::gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
+void ElkBledomController::gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
   if (event == ESP_GAP_BLE_SCAN_PARAM_SET_COMPLETE_EVT && this->scan_state_ == ScanState::SETTING) {
     if (param->scan_param_cmpl.status != ESP_BT_STATUS_SUCCESS) {
       this->scan_finish_("failed", "scan parameters refused by the stack");
@@ -162,16 +162,16 @@ void MelkController::gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap
   }
 }
 
-void MelkController::gap_scan_event_handler(const esp32_ble::BLEScanResult &r) {
+void ElkBledomController::gap_scan_event_handler(const esp32_ble::BLEScanResult &r) {
   if (this->scan_state_ != ScanState::SCANNING || r.search_evt != ESP_GAP_SEARCH_INQ_RES_EVT) return;
   this->scan_table_.add(r.bda, r.rssi, r.ble_adv, (size_t) r.adv_data_len + r.scan_rsp_len);
 }
 
-void MelkController::scan_finish_(const char *status, const char *reason) {
+void ElkBledomController::scan_finish_(const char *status, const char *reason) {
   // The scanner is ours in SETTING and SCANNING: stop it (stopping sends nothing).
   if (this->scan_state_ == ScanState::SETTING || this->scan_state_ == ScanState::SCANNING) esp_ble_gap_stop_scanning();
-  MelkScanSummary &s = this->scan_summary_;
-  s = MelkScanSummary{};
+  ElkBledomScanSummary &s = this->scan_summary_;
+  s = ElkBledomScanSummary{};
   s.status = status;
   s.reason = reason;
   s.seconds = this->scan_seconds_;
@@ -189,7 +189,7 @@ void MelkController::scan_finish_(const char *status, const char *reason) {
   this->scan_state_ = ScanState::REPORTING;
 }
 
-void MelkController::scan_loop_(uint32_t now) {
+void ElkBledomController::scan_loop_(uint32_t now) {
   switch (this->scan_state_) {
     case ScanState::SETTING:
       if (now - this->scan_since_ > SCAN_START_GUARD_MS) this->scan_finish_("failed", "the stack did not confirm the scan");
@@ -200,14 +200,14 @@ void MelkController::scan_loop_(uint32_t now) {
     case ScanState::REPORTING: {
       // One lamp per loop pass, so the API queue gets one event at a time.
       if (this->scan_report_next_ < this->scan_table_.size()) {
-        const MelkSeen &l = this->scan_table_.at(this->scan_report_next_++);
+        const ElkBledomSeen &l = this->scan_table_.at(this->scan_report_next_++);
         ESP_LOGI(TAG, "MELK seen %s '%s' rssi min/avg/max %d/%.1f/%d dBm, %" PRIu32 " adverts (%s)",
                  l.address().c_str(), l.name, l.rssi_min, (double) l.rssi_avg(), l.rssi_max, l.count,
-                 melk_match_str(l.match));
+                 elk_bledom_match_str(l.match));
         this->seen_cb_.call(l);
         return;
       }
-      const MelkScanSummary &s = this->scan_summary_;
+      const ElkBledomScanSummary &s = this->scan_summary_;
       ESP_LOGI(TAG,
                "MELK scan done: %d s, %" PRIu32 " lamp(s), %" PRIu32 " MELK adverts, %" PRIu32
                " other adverts%s",
@@ -221,7 +221,7 @@ void MelkController::scan_loop_(uint32_t now) {
   }
 }
 
-void MelkController::dump_config() {
+void ElkBledomController::dump_config() {
   if (this->idle_timeout_ == 0) {
     ESP_LOGCONFIG(TAG, "MELK lamps (GATT 0xFFF0/0xFFF3), stay connected, write spacing %" PRIu32 " ms",
                   this->write_spacing_);
@@ -233,21 +233,21 @@ void MelkController::dump_config() {
     ESP_LOGCONFIG(TAG, "  Persistent commands allowed (raw writes may change stored lamp settings)");
 }
 
-bool MelkController::parse_mac_(const std::string &s, uint8_t out[6]) { return melk_parse_mac(s, out); }
+bool ElkBledomController::parse_mac_(const std::string &s, uint8_t out[6]) { return elk_bledom_parse_mac(s, out); }
 
-std::string MelkController::mac_str_(const uint8_t m[6]) const {
+std::string ElkBledomController::mac_str_(const uint8_t m[6]) const {
   char b[18];
   snprintf(b, sizeof(b), "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
   return b;
 }
 
-void MelkController::status_for_(const uint8_t mac[6], const char *status) {
+void ElkBledomController::status_for_(const uint8_t mac[6], const char *status) {
   std::string m = this->mac_str_(mac);
   ESP_LOGI(TAG, "[%s] %s", m.c_str(), status);
   this->queue_status_(std::move(m), status);
 }
 
-void MelkController::queue_status_(std::string mac, const char *status) {
+void ElkBledomController::queue_status_(std::string mac, const char *status) {
   if (this->statuses_.size() >= MAX_STATUSES) {
     ESP_LOGW(TAG, "Status %s not reported: too many waiting", status);
     return;
@@ -258,7 +258,7 @@ void MelkController::queue_status_(std::string mac, const char *status) {
 // Callbacks run only here, never in the middle of a method: an on_status automation may disconnect or queue commands,
 // which changes the job list and the connection state. Only the statuses waiting now are delivered; those a callback
 // causes wait for the next call, so an automation that re-sends on every failure can't keep the main loop here.
-void MelkController::deliver_statuses_() {
+void ElkBledomController::deliver_statuses_() {
   if (this->delivering_) return;
   this->delivering_ = true;
   for (size_t n = this->statuses_.size(); n > 0; n--) {
@@ -269,9 +269,9 @@ void MelkController::deliver_statuses_() {
   this->delivering_ = false;
 }
 
-void MelkController::status_(const char *status) { this->status_for_(this->bda_, status); }
+void ElkBledomController::status_(const char *status) { this->status_for_(this->bda_, status); }
 
-void MelkController::fail_front_(const char *status, bool count) {
+void ElkBledomController::fail_front_(const char *status, bool count) {
   if (this->jobs_.empty()) return;
   // A job that failed before it had a working link (connect, discovery, give-up) backs off stay-connected
   // reconnects to that lamp, so a switched-off lamp is not retried in a tight loop.
@@ -280,7 +280,7 @@ void MelkController::fail_front_(const char *status, bool count) {
   this->jobs_.pop_front();
 }
 
-void MelkController::fail_all_(const char *status) {
+void ElkBledomController::fail_all_(const char *status) {
   // One backoff step for the kept lamp, however many of its jobs fail together.
   bool kept = false;
   for (auto &j : this->jobs_)
@@ -290,27 +290,27 @@ void MelkController::fail_all_(const char *status) {
     this->fail_front_(status, false);
 }
 
-void MelkController::write(const std::string &mac, const std::string &data_hex) {
+void ElkBledomController::write(const std::string &mac, const std::string &data_hex) {
   StatusFlush flush{this};
-  MelkJob job;
+  ElkBledomJob job;
   if (!this->parse_mac_(mac, job.mac)) {
     ESP_LOGW(TAG, "Bad MAC '%s'", mac.c_str());
     this->queue_status_(mac, "bad_mac");
     return;
   }
-  const char *err = melk_parse_frames(data_hex, job.frames);
+  const char *err = elk_bledom_parse_frames(data_hex, job.frames);
   if (err != nullptr) {
     ESP_LOGW(TAG, "Write rejected: %s", err);
     this->status_for_(job.mac, "bad_input");
     return;
   }
-  // Every frame is checked before anything is queued (allowlist, melk_gate_reason): one frame that is not a known live
+  // Every frame is checked before anything is queued (allowlist, elk_bledom_gate_reason): one frame that is not a known live
   // command refuses the whole request, so nothing of it goes on air.
   if (!this->allow_persistent_) {
     for (size_t i = 0; i < job.frames.size(); i++) {
       uint8_t op;
       char buf[64];
-      const char *why = melk_gate_reason(job.frames[i], op, buf, sizeof(buf));
+      const char *why = elk_bledom_gate_reason(job.frames[i], op, buf, sizeof(buf));
       if (why == nullptr) continue;
       ESP_LOGW(TAG, "Write refused: frame %u is %s, which is not on the list of live commands; set "
                "allow_persistent_commands: true to allow", (unsigned) (i + 1), why);
@@ -325,30 +325,30 @@ void MelkController::write(const std::string &mac, const std::string &data_hex) 
   this->jobs_.push_back(std::move(job));
 }
 
-void MelkController::write_frames(const uint8_t mac[6], std::vector<std::vector<uint8_t>> frames, uint8_t tag) {
+void ElkBledomController::write_frames(const uint8_t mac[6], std::vector<std::vector<uint8_t>> frames, uint8_t tag) {
   StatusFlush flush{this};
-  MelkJob job;
+  ElkBledomJob job;
   memcpy(job.mac, mac, 6);
   job.frames = std::move(frames);
   job.tag = tag;
-  if (melk_enqueue(this->jobs_, std::move(job), MAX_JOBS) == MelkEnqueue::FULL) this->status_for_(mac, "queue_full");
+  if (elk_bledom_enqueue(this->jobs_, std::move(job), MAX_JOBS) == ElkBledomEnqueue::FULL) this->status_for_(mac, "queue_full");
 }
 
-void MelkController::write_state(const uint8_t mac[6], bool on, const MelkSnap &snap, bool fade_end) {
+void ElkBledomController::write_state(const uint8_t mac[6], bool on, const ElkBledomSnap &snap, bool fade_end) {
   StatusFlush flush{this};
-  MelkJob job;
+  ElkBledomJob job;
   memcpy(job.mac, mac, 6);
   job.light = true;
   job.on = on;
   job.snap = snap;
   job.fade_end = fade_end;
-  job.tag = MELK_TAG_LIGHT;
-  if (melk_enqueue(this->jobs_, std::move(job), MAX_JOBS) == MelkEnqueue::FULL) this->status_for_(mac, "queue_full");
+  job.tag = ELK_BLEDOM_TAG_LIGHT;
+  if (elk_bledom_enqueue(this->jobs_, std::move(job), MAX_JOBS) == ElkBledomEnqueue::FULL) this->status_for_(mac, "queue_full");
 }
 
-void MelkController::read(const std::string &mac) {
+void ElkBledomController::read(const std::string &mac) {
   StatusFlush flush{this};
-  MelkJob job;
+  ElkBledomJob job;
   if (!this->parse_mac_(mac, job.mac)) {
     ESP_LOGW(TAG, "Bad MAC '%s'", mac.c_str());
     this->queue_status_(mac, "bad_mac");
@@ -362,19 +362,19 @@ void MelkController::read(const std::string &mac) {
   this->jobs_.push_back(std::move(job));
 }
 
-MelkSent *MelkController::find_sent_(const uint8_t mac[6]) {
+ElkBledomSent *ElkBledomController::find_sent_(const uint8_t mac[6]) {
   for (auto &s : this->sent_)
     if (memcmp(s.mac, mac, 6) == 0) return &s;
   return nullptr;
 }
 
 // done = false: the job's first frame went out. Until its last one has too, the lamp may be between two states.
-void MelkController::remember_sent_(const MelkJob &job, bool done) {
-  MelkSent *s = this->find_sent_(job.mac);
-  const MelkSentKind kind = melk_sent_kind(job, s != nullptr ? s->kind : MelkSentKind::NONE);
-  const bool keeps = job.tag == MELK_TAG_BRIGHTNESS && kind == MelkSentKind::EFFECT;
+void ElkBledomController::remember_sent_(const ElkBledomJob &job, bool done) {
+  ElkBledomSent *s = this->find_sent_(job.mac);
+  const ElkBledomSentKind kind = elk_bledom_sent_kind(job, s != nullptr ? s->kind : ElkBledomSentKind::NONE);
+  const bool keeps = job.tag == ELK_BLEDOM_TAG_BRIGHTNESS && kind == ElkBledomSentKind::EFFECT;
   if (keeps) return;
-  if (!done || kind == MelkSentKind::NONE) {
+  if (!done || kind == ElkBledomSentKind::NONE) {
     if (s != nullptr) this->sent_.erase(this->sent_.begin() + (s - this->sent_.data()));
     return;
   }
@@ -389,38 +389,38 @@ void MelkController::remember_sent_(const MelkJob &job, bool done) {
   s->snap = job.snap;
 }
 
-MelkSentKind MelkController::last_command(const uint8_t mac[6], bool &on, MelkSnap &snap) const {
-  MelkSent last;
+ElkBledomSentKind ElkBledomController::last_command(const uint8_t mac[6], bool &on, ElkBledomSnap &snap) const {
+  ElkBledomSent last;
   for (const auto &s : this->sent_)
     if (memcmp(s.mac, mac, 6) == 0) last = s;
   for (const auto &j : this->jobs_) {
     if (memcmp(j.mac, mac, 6) != 0 || (!j.light && j.frames.empty())) continue;  // reads and reconnects send nothing
-    last.kind = melk_sent_kind(j, last.kind);
+    last.kind = elk_bledom_sent_kind(j, last.kind);
     last.on = j.on;
     last.snap = j.snap;
   }
-  if (last.kind == MelkSentKind::STATE) {
+  if (last.kind == ElkBledomSentKind::STATE) {
     on = last.on;
     snap = last.snap;
   }
   return last.kind;
 }
 
-void MelkController::disconnect() {
+void ElkBledomController::disconnect() {
   this->jobs_.clear();
   this->keep_valid_ = false;  // an explicit disconnect also ends stay-connected until the next command
   this->close_();
 }
 
-void MelkController::keep_failed_(const uint8_t mac[6]) {
+void ElkBledomController::keep_failed_(const uint8_t mac[6]) {
   if (this->idle_timeout_ != 0 || !this->keep_valid_ || memcmp(mac, this->keep_mac_, 6) != 0) return;
   if (this->keep_failures_ < 255) this->keep_failures_++;
-  this->reconnect_at_ = millis() + melk_reconnect_delay_ms(this->keep_failures_);
+  this->reconnect_at_ = millis() + elk_bledom_reconnect_delay_ms(this->keep_failures_);
 }
 
-void MelkController::start_connect_() {
-  MelkJob &job = this->jobs_.front();
-  // A stay-connected reconnect (MELK_TAG_KEEPALIVE) is never retried here: every failure path drops it at once
+void ElkBledomController::start_connect_() {
+  ElkBledomJob &job = this->jobs_.front();
+  // A stay-connected reconnect (ELK_BLEDOM_TAG_KEEPALIVE) is never retried here: every failure path drops it at once
   // (open failure, connect timeout, drop before discovery ends), and the backoff repeats it. So real commands
   // never wait for a second 20 s attempt at a lamp that is switched off.
   if (job.attempts >= MAX_ATTEMPTS) {
@@ -431,7 +431,7 @@ void MelkController::start_connect_() {
   job.next = 0;  // a retry resends the whole sequence, never just its tail
   job.planned = false;
   this->write_errors_ = 0;
-  this->landed_ = MelkLanded{};  // a new connection: the lamp's state is unknown until a full state is sent
+  this->landed_ = ElkBledomLanded{};  // a new connection: the lamp's state is unknown until a full state is sent
   memcpy(this->bda_, job.mac, 6);
   this->fff3_handle_ = 0;
   this->svc_start_ = this->svc_end_ = 0;
@@ -449,7 +449,7 @@ void MelkController::start_connect_() {
   this->status_("connecting");
 }
 
-void MelkController::close_() {
+void ElkBledomController::close_() {
   switch (this->state_) {
     case State::CONNECTING:
       // A pending connect can't be cancelled through Bluedroid; close it as soon as its OPEN_EVT arrives.
@@ -468,12 +468,12 @@ void MelkController::close_() {
 
 // A write or read call failed: close a link that is dead (it may have dropped without a disconnect event) or keeps
 // failing, so the next command (or the stay-connected reconnect) opens a fresh one.
-void MelkController::write_error_(esp_err_t err) {
+void ElkBledomController::write_error_(esp_err_t err) {
   if (this->write_errors_ < 255) this->write_errors_++;
-  if (melk_close_after_write_error(err == ESP_ERR_INVALID_STATE, this->write_errors_)) this->close_();
+  if (elk_bledom_close_after_write_error(err == ESP_ERR_INVALID_STATE, this->write_errors_)) this->close_();
 }
 
-void MelkController::set_idle_() {
+void ElkBledomController::set_idle_() {
   this->state_ = State::IDLE;
   this->conn_id_ = NO_CONN;
   this->fff3_handle_ = 0;
@@ -482,7 +482,7 @@ void MelkController::set_idle_() {
   this->state_since_ = millis();
 }
 
-void MelkController::ble_before_disabled_event_handler() {
+void ElkBledomController::ble_before_disabled_event_handler() {
   // The stack is going down: interface ids and connections become invalid, and a scan ends.
   if (this->scan_running()) this->scan_finish_("failed", "Bluetooth was disabled");
   this->gattc_if_ = ESP_GATT_IF_NONE;
@@ -493,7 +493,7 @@ void MelkController::ble_before_disabled_event_handler() {
   this->register_retry_at_ = 0;
 }
 
-void MelkController::loop() {
+void ElkBledomController::loop() {
   StatusFlush flush{this};
   const uint32_t now = millis();
   this->scan_loop_(now);
@@ -501,7 +501,7 @@ void MelkController::loop() {
     case State::UNREGISTERED:
       if (this->jobs_.empty()) return;  // register only once MELK is actually used
       if (this->register_retry_at_ != 0 && (int32_t) (now - this->register_retry_at_) < 0) return;
-      if (esp_ble_gattc_app_register(MELK_APP_ID) == ESP_OK) {
+      if (esp_ble_gattc_app_register(ELK_BLEDOM_APP_ID) == ESP_OK) {
         this->state_ = State::REGISTERING;
         this->state_since_ = now;
       } else {
@@ -519,10 +519,10 @@ void MelkController::loop() {
     case State::IDLE:
       // No new connection while a MELK scan has the scanner: queued jobs (and stay-connected reconnects) wait.
       if (this->scan_running()) return;
-      if (melk_keepalive_due(this->idle_timeout_, this->keep_valid_, this->jobs_.empty(), now, this->reconnect_at_)) {
-        MelkJob job;
+      if (elk_bledom_keepalive_due(this->idle_timeout_, this->keep_valid_, this->jobs_.empty(), now, this->reconnect_at_)) {
+        ElkBledomJob job;
         memcpy(job.mac, this->keep_mac_, 6);
-        job.tag = MELK_TAG_KEEPALIVE;
+        job.tag = ELK_BLEDOM_TAG_KEEPALIVE;
         this->jobs_.push_back(std::move(job));
       }
       if (!this->jobs_.empty()) this->start_connect_();
@@ -556,20 +556,20 @@ void MelkController::loop() {
     return;
   }
   if (this->jobs_.empty()) {
-    if (melk_idle_expired(this->idle_timeout_, now, this->last_activity_)) {
+    if (elk_bledom_idle_expired(this->idle_timeout_, now, this->last_activity_)) {
       this->status_("idle_disconnect");
       this->close_();
     }
     return;
   }
-  MelkJob &job = this->jobs_.front();
+  ElkBledomJob &job = this->jobs_.front();
   if (memcmp(job.mac, this->bda_, 6) != 0) {
     this->close_();
     return;
   }
   // A transition end whose state is already on the lamp plans no frames; it is popped below without a write.
-  if (!job.planned) melk_plan_job(job, this->landed_);
-  if (!melk_write_due(now, this->last_write_, this->write_spacing_)) return;
+  if (!job.planned) elk_bledom_plan_job(job, this->landed_);
+  if (!elk_bledom_write_due(now, this->last_write_, this->write_spacing_)) return;
   if (job.next < job.frames.size()) {
     std::vector<uint8_t> &f = job.frames[job.next];
     esp_err_t err = esp_ble_gattc_write_char(this->gattc_if_, this->conn_id_, this->fff3_handle_, f.size(), f.data(),
@@ -577,7 +577,7 @@ void MelkController::loop() {
     this->last_write_ = this->last_activity_ = now;
     if (err != ESP_OK) {
       ESP_LOGW(TAG, "write failed: %d", err);
-      this->landed_ = MelkLanded{};       // part of a state may have landed: resend it all next time
+      this->landed_ = ElkBledomLanded{};       // part of a state may have landed: resend it all next time
       this->fail_front_("write_failed");  // the rest of this job is dropped (frames already sent stay sent)
       this->write_error_(err);
       return;
@@ -588,7 +588,7 @@ void MelkController::loop() {
     job.next++;
     if (job.next < job.frames.size()) return;
     this->remember_sent_(job, true);
-    this->landed_ = melk_landed_after(job, this->landed_);
+    this->landed_ = elk_bledom_landed_after(job, this->landed_);
     if (job.read) return;
     this->status_("written");
   } else if (job.read) {
@@ -607,11 +607,11 @@ void MelkController::loop() {
   this->jobs_.pop_front();
 }
 
-void MelkController::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_if,
+void ElkBledomController::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_if,
                                          esp_ble_gattc_cb_param_t *param) {
   StatusFlush flush{this};
   if (event == ESP_GATTC_REG_EVT) {
-    if (param->reg.app_id != MELK_APP_ID) return;
+    if (param->reg.app_id != ELK_BLEDOM_APP_ID) return;
     if (this->state_ != State::REGISTERING) {
       // Late answer after our 5 s guard: adopt a success (Bluedroid's client would otherwise keep a second slot).
       if (this->state_ == State::UNREGISTERED && param->reg.status == ESP_GATT_OK) {
@@ -658,14 +658,14 @@ void MelkController::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
         this->set_idle_();
         if (cancelled) return;
         // A stay-connected reconnect is dropped now (one status per try); the backoff repeats it.
-        if (!this->jobs_.empty() && this->jobs_.front().tag == MELK_TAG_KEEPALIVE) {
+        if (!this->jobs_.empty() && this->jobs_.front().tag == ELK_BLEDOM_TAG_KEEPALIVE) {
           this->fail_front_("reconnect_failed");
           return;
         }
         // Keep the job for a second attempt (start_connect_ gives up after MAX_ATTEMPTS).
         // Other lamps go first, so this one can't hold them up.
         this->status_("connect_failed");
-        melk_yield_lamp(this->jobs_, this->bda_);
+        elk_bledom_yield_lamp(this->jobs_, this->bda_);
         return;
       }
       this->conn_id_ = param->open.conn_id;
@@ -707,7 +707,7 @@ void MelkController::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
       this->fff3_handle_ = elem.char_handle;
       this->state_ = State::READY;
       // Stay-connected mode holds the lamp it last reached. Its failure count is not cleared here: a drop clears
-      // it only if the link held for MELK_LINK_GOOD_MS (melk_failures_after_drop), so a lamp that drops every
+      // it only if the link held for ELK_BLEDOM_LINK_GOOD_MS (elk_bledom_failures_after_drop), so a lamp that drops every
       // new link keeps backing off.
       if (!this->keep_valid_ || memcmp(this->keep_mac_, this->bda_, 6) != 0) this->keep_failures_ = 0;
       memcpy(this->keep_mac_, this->bda_, 6);
@@ -746,17 +746,17 @@ void MelkController::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
       this->set_idle_();
       if (unexpected) this->status_("disconnected");
       // A stay-connected reconnect that dropped is not retried (the backoff repeats it).
-      if (unexpected && !this->jobs_.empty() && this->jobs_.front().tag == MELK_TAG_KEEPALIVE)
+      if (unexpected && !this->jobs_.empty() && this->jobs_.front().tag == ELK_BLEDOM_TAG_KEEPALIVE)
         this->jobs_.pop_front();
       // Any other unexpected drop keeps the front job; start_connect_ retries it once, then gives up. A lamp that
       // drops the link before it is usable lets other lamps go first, as after a failed connect.
-      if (unexpected && !was_ready) melk_yield_lamp(this->jobs_, this->bda_);
+      if (unexpected && !was_ready) elk_bledom_yield_lamp(this->jobs_, this->bda_);
       if (this->idle_timeout_ == 0 && this->keep_valid_ && memcmp(this->bda_, this->keep_mac_, 6) == 0)
         this->keep_failures_ =
-            melk_failures_after_drop(this->keep_failures_, unexpected, was_ready, now - this->ready_since_);
+            elk_bledom_failures_after_drop(this->keep_failures_, unexpected, was_ready, now - this->ready_since_);
       // Stay-connected mode: reconnect soon (1 s after a good link, backing off after short ones) even with
       // nothing queued, so the next command finds a link.
-      this->reconnect_at_ = now + melk_reconnect_delay_ms(this->keep_failures_);
+      this->reconnect_at_ = now + elk_bledom_reconnect_delay_ms(this->keep_failures_);
       return;
     }
     default:
@@ -764,7 +764,7 @@ void MelkController::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
   }
 }
 
-}  // namespace melk
+}  // namespace elk_bledom
 }  // namespace esphome
 
 #endif

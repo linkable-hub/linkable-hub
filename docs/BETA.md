@@ -1,7 +1,7 @@
 # Try the beta
 
-**The first beta will be 0.2.0-beta.1. Until it is on the [releases page](https://github.com/linkable-hub/linkable-hub/releases), these steps
-don't work yet.**
+**The 0.2.0 betas are not on the [releases page](https://github.com/linkable-hub/linkable-hub/releases) yet**, so use `@beta` for the firmware, not
+a tag. The add-on doesn't need the releases page.
 
 The beta has the next version's work. It passed the tests, but few people have tried it. Things can break, and options can still change.
 The released version stays the better choice for lamps you depend on. What is new is under **Unreleased** in the
@@ -31,7 +31,12 @@ and flash again. ESPHome names an option it doesn't know.
 
 1. In your present add-on, export your networks to a file: **Bridges**, **Networks**, **Export**. The beta is an add-on of its own and starts
    without them. No Export there? Then no network is saved, and you can skip this step and step 4.
-2. Open the add-on store (newer versions call add-ons apps), then the menu at the top right, then **Repositories**, and add this address, with the end:
+2. Press this button. It opens your own Home Assistant, which asks before it adds the beta repository.
+
+   [![Add the beta repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Flinkable-hub%2Flinkable-hub%23beta)
+
+   Or by hand: open the add-on store (newer versions call add-ons apps), then the menu at the top right, then **Repositories**, and add this
+   address, with the end:
 
    ```
    https://github.com/linkable-hub/linkable-hub#beta

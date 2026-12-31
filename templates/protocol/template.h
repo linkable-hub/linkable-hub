@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Chris Valentino
 #pragma once
 // TEMPLATE: controller. Owns the BLE connection to one lamp at a time: connect on demand, write the frame
-// bytes, disconnect after an idle timeout. See components/melk/melk.h and melk.cpp for the working
+// bytes, disconnect after an idle timeout. See components/elk_bledom/elk_bledom.h and elk_bledom.cpp for the working
 // version (open, discover service, write, idle disconnect).
 #ifdef USE_ESP32
 

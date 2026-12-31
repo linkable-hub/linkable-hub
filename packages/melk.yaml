@@ -1,73 +1,14 @@
-# MELK protocol package: loads the melk component and exposes raw API actions to Home Assistant.
-# Include it from a local copy of this repo with `packages: melk: !include packages/melk.yaml`.
-# Lights themselves are declared in your own YAML (see examples/melk-basic.yaml).
+# The name of packages/elk_bledom.yaml up to 0.1.0. It keeps working, with the block `melk:` and the ID melk_controller, so
+# your own `melk:` options and lambdas need no change. New configs use packages/elk_bledom.yaml.
+substitutions:
+  elk_bledom_block: melk
+  elk_bledom_controller_id: melk_controller
+
 external_components:
 - source:
     type: local
     path: ../components
   components: [melk]
 
-esp32_ble:
-
-melk:
-  id: melk_controller
-  idle_timeout: 10s   # 0s = stay connected (faster first command, but the lamp's app can't connect)
-  # melk_write sends only live commands (brightness, speed, effect, power, color, scene, DIY query) and scene DIY
-  # frames; anything else (stored settings, clock sync, unknown commands, 21-byte AA..55 frames) refuses the whole
-  # request, status refused_persistent. true allows every frame.
-  allow_persistent_commands: false
-  # MELK scan (melk_scan action below): one Home Assistant event per lamp heard, then one summary event.
-  # Fields are strings; rssi_* in dBm (avg with one decimal), count = adverts heard, match = "name" (advertised name
-  # starts with MELK) or "oui" (address in the MELK block, no name heard). No extra HA permission is needed for an
-  # esphome.* event (HA adds the device_id, so two bridges' results can be told apart).
-  on_scan_seen:
-  - homeassistant.event:
-      event: esphome.melk_seen
-      data:
-        address: !lambda return lamp.address();
-        name: !lambda return lamp.name_str();
-        rssi_min: !lambda return to_string(lamp.rssi_min);
-        rssi_avg: !lambda return lamp.rssi_avg_str();
-        rssi_max: !lambda return to_string(lamp.rssi_max);
-        count: !lambda return to_string(lamp.count);
-        match: !lambda return lamp.match_str();
-  # status: done | refused | failed; reason says why it did not run (e.g. a FastCon listen is running).
-  on_scan_done:
-  - homeassistant.event:
-      event: esphome.melk_scan_done
-      data:
-        status: !lambda return scan.status;
-        reason: !lambda return scan.reason;
-        seconds: !lambda return to_string(scan.seconds);
-        lamps: !lambda return to_string(scan.lamps);
-        adverts: !lambda return to_string(scan.adverts);
-        others: !lambda return to_string(scan.others);
-        dropped: !lambda return to_string(scan.dropped);
-
-api:
-  actions:
-  # Send frames to a lamp. data_hex: one or more 9-byte frames (7E .. EF), separated by ';' or ','.
-  # Refused as a whole (status refused_persistent) if any frame is not a known live command, unless
-  # allow_persistent_commands: true above (docs/protocols/melk.md).
-  - action: melk_write
-    variables:
-      mac: string
-      data_hex: string
-    then:
-    - lambda: id(melk_controller).write(mac, data_hex);
-  # Read the lamp's 22-byte "last response" buffer (result arrives through the melk on_read trigger).
-  - action: melk_read
-    variables:
-      mac: string
-    then:
-    - lambda: id(melk_controller).read(mac);
-  # Read-only: a passive scan for `seconds` (1..30) that reports the MELK lamps heard and their signal (events above).
-  # Sends nothing. Refused while FastCon pairs or listens, or while a MELK connection is being set up.
-  - action: melk_scan
-    variables:
-      seconds: int
-    then:
-    - lambda: id(melk_controller).scan(seconds);
-  - action: melk_disconnect
-    then:
-    - lambda: id(melk_controller).disconnect();
+packages:
+  elk_bledom: !include elk_bledom.yaml

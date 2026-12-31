@@ -6,11 +6,11 @@ Experimental. One page in Home Assistant with the lamps, groups, effects, shows 
 
 The button does steps 1 and 2 for you: it opens your own Home Assistant, which asks before it adds the repository.
 
-[![Add the repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Flinkable-hub%2Flinkable-hub)
+[![Add the repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Flinkable-hub%2Flinkable-hub%23beta)
 
 1. In Home Assistant, open the add-on store (newer versions call add-ons apps), then the menu at the top right, then **Repositories**.
-2. Add `https://github.com/linkable-hub/linkable-hub`.
-3. Pick **LinkaBLE Hub**, install it and start it. Home Assistant builds it on your computer, which can take a few minutes.
+2. Add `https://github.com/linkable-hub/linkable-hub#beta`.
+3. Pick **LinkaBLE Hub (beta)**, install it and start it. Home Assistant builds it on your computer, which can take a few minutes.
 
 An [ESP32 bridge](../README.md#quick-start) is recommended. Without one, the add-on can try this computer's own Bluetooth (option `bluetooth`,
 [not tried with a real lamp yet](#lamps-without-an-esp32)). That way can't pair a lamp: it needs lamps whose key the add-on has, from an [import](#import).
@@ -31,7 +31,7 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
   end an effect some other way, for example in Home Assistant, the page goes on listing it and says that Home Assistant shows something else. A lamp that
   Home Assistant shows as off since the start stays off when you press Stop. A group may hold a lamp without a light of its own in Home Assistant: nobody knows how that one looked before, so check it after Stop.
 - **Shows:** played by the bridge across the lamps. Play and stop. If you have scripts for the shows, the add-on uses those.
-- **Bridges:** online or not, the link between two bridges, versions.
+- **Bridges:** one compact card each: online or not, lights, signals, and what needs you. The arrow shows the rest, such as the board and the messages of the link.
 - **Network map (experimental):** which bridge hears which lamp, and how well. See [Network map](#network-map).
 - **Networks:** the lamps and keys the add-on keeps. Import them from the BRMesh app, pair one lamp, rename, remove, export them to a file, and
   give a network a new key.
@@ -414,7 +414,7 @@ ordinary user, may use Bluetooth: that shows only with the option on.
 ## Support bundle
 
 A text file that shows others what your bridges and lamps did, made to be posted in public, for example on Discord.
-Open Bridges, "Something not working?". It works without a connection to Home Assistant too.
+Open Bridges, "Get help". Without a connection to Home Assistant, the page has "Something not working?" instead.
 
 1. Choose a time: the last 15 minutes, hour or 24 hours, or from and to.
 2. Look at the text. It is exactly what you download or copy.

@@ -2,7 +2,8 @@
 
 One directory per protocol, each a self-contained ESPHome external component:
 
-- `melk/` : MELK lamps. Working on MELK-OA21; other MELK models untested.
+- `elk_bledom/` : lamps of the ELK-BLEDOM family. Working on MELK-OA21; other MELK models and ELK lamps untested.
+- `melk/` : the older name of `elk_bledom`, so that existing configs keep working. It has no code of its own.
 - `fastcon/` : BRMesh / FastCon lamps (commands as BLE advertisements). Ported from Dennis George's
   `esphome-fastcon` and Zoft123's `ha-esp-ble-bridge` (MIT, see [../CREDITS.md](../CREDITS.md)). Lamp control works;
   single status replies are intermittent. See [../docs/protocols/fastcon.md](../docs/protocols/fastcon.md).
@@ -19,11 +20,11 @@ purpose so ESPHome never loads it.
 
 ## Sharing one ESP32 between protocols
 
-`melk` and `fastcon` build into the same firmware:
+`elk_bledom` and `fastcon` build into the same firmware:
 
 | | BLE connection slots | Advertising | Scanning |
 |---|---|---|---|
-| `melk` | 1 (one lamp connection at a time) | no | only during `melk_scan` (passive, 1 to 30 s, on request) |
+| `elk_bledom` | 1 (one lamp connection at a time) | no | only during `melk_scan` (passive, 1 to 30 s, on request) |
 | `fastcon` | 0 (never connects) | yes, while sending commands | only while pairing, listening for replies or with `pairing_watch` |
 | `bridge_link`, primary | 1 | no | never (gives way to MELK connections and to all scans) |
 | `bridge_link`, secondary | 2 | only while not linked, and never while `fastcon` sends | never |
@@ -33,5 +34,5 @@ The ESP32 default of 3 connection slots fits all three (not together with `bridg
 the slots). `fastcon` cannot be combined with `esp32_ble_server` or `esp32_ble_beacon` (they advertise too); validation
 refuses that. With the proxy on, FastCon's own scans compete with the tracker's, so pairing and status replies may be
 unreliable (a validation warning says so); plain light commands are not affected. `melk_scan` and FastCon's scans never
-run at the same time: each refuses to start while the other scans (docs/protocols/melk.md, "MELK scan"). The MELK scan
+run at the same time: each refuses to start while the other scans (docs/protocols/elk_bledom.md, "MELK scan"). The MELK scan
 does not coordinate with the proxy's tracker.

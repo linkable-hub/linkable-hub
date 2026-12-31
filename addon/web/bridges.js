@@ -1,37 +1,63 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 import {h, choose, icon} from "./util.js";
-import {age, count} from "./text.js";
-import {card, rows, signalChip, topBar} from "./parts.js";
+import {age, signal} from "./text.js";
+import {card, rows, topBar} from "./parts.js";
 import {modeLine, offerCards} from "./offers.js";
-import {supportLink} from "./support.js";
+
+const open = new Set();          // bridges whose details are shown, until the page is loaded again
+
+const chip = (label, kind, ...value) => h("span", {class: `fact ${kind || ""}`}, h("small", null, label), h("span", null, value));
+const bars = rssi => { const [text, lit, kind] = signal(rssi); return [kind, h("span", {class: "bars", "aria-hidden": "true"}, [1, 2, 3].map(i => h("i", {class: i <= lit ? "lit" : ""}))), h("span", {class: "hidden"}, `${text}, `), `${rssi} dBm`]; };
+const strength = (label, rssi, more) => { const [kind, ...text] = bars(rssi); return chip(label, kind, more, ...text); };
+const ONLINE = b => b.online ? ["good", "Online"] : b.online === null ? ["none", "Not known yet"] : ["bad", "Offline"];
+
+function firmwareChip(b) {
+  const f = b.firmware;
+  if (!f?.version) return null;
+  return chip("Firmware", "", h("span", {class: "cut"}, f.version));
+}
+
+// What the user can do something about. Everything else is a chip or a detail.
+function todo(b) {
+  const f = b.firmware, line = (key, text, href) => h(href ? "a" : "p", {class: "todo", href: href || null, k: `todo-${b.id}-${key}`}, icon("warn"), h("span", null, text), href && icon("right"));
+  return [...(f?.waiting || []).filter(w => w.text).map(w => line(w.kind, w.text, w.href)),
+    f?.state === "update" && line("update", f.newest ? `Firmware ${f.newest} is available` : "Newer firmware is available", null)].filter(Boolean);
+}
 
 export function bridgesPage(ctx) {
-  const {view, now, act} = ctx, modes = b => view.offers?.find(o => o.bridge === b.id);
+  const {view, now, act, render} = ctx, modes = b => view.offers?.find(o => o.bridge === b.id);
   const day = at => at ? new Date(at).toLocaleString("en-US", {dateStyle: "medium", timeStyle: "short"}) : null;
-  const one = b => card({class: "card bridge"},
-    h("div", {class: "head"}, h("div", null, h("h2", null, b.name), h("p", null, count(b.lamps, "light"))),
-      h("span", {class: `pill ${b.online ? "good" : b.online === null ? "none" : "bad"}`}, b.online ? "Online" : b.online === null ? "Not known yet" : "Offline")),
-    !b.bluetooth && rows([["Last report", age(b.reportAt, now)], ["Wi-Fi signal", b.wifi === null ? null : `${b.wifi} dBm`], ["ESPHome version", b.esphome],
-      ["Bridge firmware version", null], ["Built", day(b.built)], ["Board", b.model]]),
-    b.link ? h("div", {class: "part"}, h("h3", null, b.link.to ? `Link to ${b.link.to}` : "Link to another bridge"),
-      !b.link.to && h("p", {class: "quiet"}, "The bridge does not say which one. The add-on keeps their lamps apart."),
-      h("p", {class: "line"}, h("span", {class: `pill ${b.link.up ? "good" : b.link.up === null ? "none" : "bad"}`},
-        b.link.up ? "Connected" : b.link.up === null ? "Not known yet" : "Not connected"), signalChip(b.link.rssi), b.link.rssi !== null && `${b.link.rssi} dBm`),
-      rows([["Other bridge heard", age(b.link.heardAt, now)], ["Messages sent", b.link.sent?.toLocaleString("en-US")],
-        ["Messages received", b.link.received?.toLocaleString("en-US")]]))
-      : h("p", {class: "quiet"}, b.bluetooth ? "The Bluetooth adapter of the computer that runs Home Assistant." : "This bridge has no link to another bridge."),
-    modes(b) && modeLine(modes(b), ctx),
-    !b.actions && h("div", {class: "part"}, h("p", null, "The add-on does not know which of Home Assistant's actions belong to this bridge, so it cannot ask lamps here."),
-      b.freeActions.length > 0 && h("button", {type: "button", class: "outlined", k: `a-${b.id}`, onclick: () => choose(`Actions of ${b.name}`,
-        b.freeActions.map(a => [a, `esphome.${a}_…`]), null, actions => act.bridge({bridge: b.id, actions}))}, "Choose")));
+  const details = b => h("div", {class: "part", id: `about-${b.id}`},
+    !b.bluetooth && rows([["Last report", age(b.reportAt, now)], b.firmware && !b.firmware.version && ["Firmware", null], ["Firmware built on", day(b.built)], ["ESPHome version", b.esphome], ["Board", b.model]]),
+    b.bluetooth && h("p", {class: "quiet"}, "The Bluetooth adapter of the computer that runs Home Assistant."),
+    b.link && rows([["Linked to", b.link.to], ["Other bridge heard", age(b.link.heardAt, now)],
+      ["Messages", b.link.sent === null && b.link.received === null ? null : `${b.link.sent?.toLocaleString("en-US") ?? "?"} sent, ${b.link.received?.toLocaleString("en-US") ?? "?"} received`]]),
+    b.link && !b.link.to && h("p", {class: "quiet"}, "The bridge does not say which one. The add-on keeps their lamps apart."),
+    modes(b) && modeLine(modes(b), ctx));
+  const one = b => {
+    const shown = open.has(b.id), [kind, state] = ONLINE(b), last = b.online === false && age(b.reportAt, now);
+    return card({class: "card bridge"},
+      h("div", {class: "head"}, h("span", {class: `dot ${kind}`, "aria-hidden": "true"}), h("h2", null, b.name),
+        h("span", {class: b.online ? "hidden" : `pill ${kind}`}, state),
+        h("button", {type: "button", class: "icon-button", k: `more-${b.id}`, "aria-expanded": String(shown), "aria-controls": `about-${b.id}`, "aria-label": `Details of ${b.name}`,
+          onclick: () => { if (!open.delete(b.id)) open.add(b.id); render(); }}, icon(shown ? "up" : "down"))),
+      h("div", {class: "facts"}, last && chip("Last report", "", last), chip("Lights", "", String(b.lamps)),
+        !b.bluetooth && (Number.isFinite(b.wifi) ? strength("Wi-Fi", b.wifi) : chip("Wi-Fi", "none", "Not known yet")),
+        b.link && (b.link.up && b.link.rssi !== null ? strength("Link", b.link.rssi, b.link.to && h("span", {class: "cut"}, b.link.to))
+          : chip("Link", b.link.up ? "good" : b.link.up === null ? "none" : "bad", b.link.up ? "Connected" : b.link.up === null ? "Not known yet" : "Not connected")),
+        firmwareChip(b)),
+      todo(b),
+      !b.actions && h("div", {class: "todo"}, icon("warn"), h("span", null, "Can't ask lamps here: its actions are not known."),
+        b.freeActions.length > 0 && h("button", {type: "button", class: "plain", k: `a-${b.id}`, onclick: () => choose(`Actions of ${b.name}`,
+          b.freeActions.map(a => [a, `esphome.${a}_…`]), null, actions => act.bridge({bridge: b.id, actions}))}, "Choose")),
+      shown && details(b));
+  };
+  const tile = (href, k, sign, text) => h("a", {class: "tile", href, k}, icon(sign), text);
   return {top: topBar("Bridges"), body: h("div", {class: "page wide"},
     offerCards(ctx),
+    h("nav", {class: "tiles", "aria-label": "More about the bridges"}, view.map?.lamps.length > 0 && tile("#/map", "map", "map", "Network map"), tile("#/networks", "networks", "key", "Networks"),
+      tile("#/support", "support", "ask", "Get help")),
     view.bridges.length ? h("div", {class: "bridges"}, view.bridges.map(one)) : h("p", {class: "empty"}, "Home Assistant has no LinkaBLE Hub bridge yet."),
-    view.map?.lamps.length > 0 && h("a", {class: "card go between", href: "#/map", k: "map"}, icon("map"), h("div", null, h("h2", null, "Network map"),
-      h("p", {class: "quiet"}, "Which bridge hears which lamp, and how well.")), icon("right")),
-    h("a", {class: "card go between", href: "#/networks", k: "networks"}, icon("key"), h("div", null, h("h2", null, "Networks"),
-      h("p", {class: "quiet"}, "Import, export, pair or remove lamps.")), icon("right")),
-    supportLink(),
     h("p", {class: "quiet total"}, `LinkaBLE Hub add-on ${view.version}`))};
 }

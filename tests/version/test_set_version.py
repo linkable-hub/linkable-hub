@@ -64,6 +64,7 @@ with tempfile.TemporaryDirectory() as d:
     assert problems(root, "v9.1.0-beta.1", "beta") == [] and "main has releases only" in problems(root, branch="main")[0]
     assert "\nname: LinkaBLE Hub (beta)\n" in (root / "repository.yaml").read_text(encoding="utf-8")
     assert "@v9.1.0-beta.1\n" in (root / "README.md").read_text(encoding="utf-8")
+    assert all("linkable-hub%23beta)" in (root / path).read_text(encoding="utf-8") for path in ("README.md", "addon/DOCS.md"))
     assert notes(log.read_text(encoding="utf-8"), "9.1.0-beta.1") == "- New lamp."
     commit("beta 1")
     for older in ("9.1.0-beta.1", "9.0.1", "8.0.0"):

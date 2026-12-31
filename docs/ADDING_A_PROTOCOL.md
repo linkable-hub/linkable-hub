@@ -1,6 +1,6 @@
 # Adding a protocol
 
-Replace `<name>` with a short lowercase name for the lamp family (for example `melk`).
+Replace `<name>` with a short lowercase name for the lamp family (for example `elk_bledom`).
 
 1. **Research.** Follow [REVERSE_ENGINEERING.md](REVERSE_ENGINEERING.md). Write what you learned to
    `docs/protocols/<name>.md` (start from [the findings template](../templates/lamp-findings.md)) and add a row to

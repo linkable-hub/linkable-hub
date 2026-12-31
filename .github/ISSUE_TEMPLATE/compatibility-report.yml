@@ -23,7 +23,7 @@ body:
   id: protocol
   attributes:
     label: Protocol used
-    options: [melk, fastcon, other / unknown]
+    options: [elk_bledom (MELK lamps), fastcon, other / unknown]
   validations: {required: true}
 - type: input
   id: app

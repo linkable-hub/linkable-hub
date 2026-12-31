@@ -48,7 +48,7 @@ class Support(unittest.TestCase):
     def test_from_the_bridges_page_to_the_file(self):
         page = self.open("#/bridges")
         self.shot(page, "bridges-dark-412")
-        page.get_by_role("link", name="Something not working?").click()
+        page.get_by_role("link", name="Get help").click()
         expect(page.get_by_text("It has kept it since")).to_be_visible()
         expect(page.get_by_text("Write what happened in your post, not here. Do not put keys or passwords there.")).to_be_visible()
         expect(page.get_by_role("textbox")).to_have_count(0)

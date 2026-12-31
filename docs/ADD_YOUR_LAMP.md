@@ -55,7 +55,7 @@ More tools mean less guessing, but a phone is enough to begin.
 Agents: do them in order, and stop to report after each one.
 
 1. **Is it known already?** Compare the app, the advertised name and the services with
-   [SUPPORTED_DEVICES.md](SUPPORTED_DEVICES.md), [protocols/melk.md](protocols/melk.md) and
+   [SUPPORTED_DEVICES.md](SUPPORTED_DEVICES.md), [protocols/elk_bledom.md](protocols/elk_bledom.md) and
    [protocols/fastcon.md](protocols/fastcon.md). Different brands often sell the same board. If it matches and you
    have an ESP32, try the existing protocol with the [self-test](SELF_TEST.md) (a BRMesh lamp also needs its mesh key)
    and send a compatibility report. Without an ESP32, send a new device report. Either way, you're done.
@@ -85,8 +85,8 @@ Agents: do them in order, and stop to report after each one.
 8. **Build it, if you want to:** [ADDING_A_PROTOCOL.md](ADDING_A_PROTOCOL.md) and the skeleton in
    [templates/protocol](../templates/protocol/README.md).
 
-Good files to learn from: [melk_frames.h](../components/melk/melk_frames.h) with its
-[tests](../tests/melk/) is a small protocol over a connection. [components/fastcon](../components/fastcon) is a large one
+Good files to learn from: [elk_bledom_frames.h](../components/elk_bledom/elk_bledom_frames.h) with its
+[tests](../tests/elk_bledom/) is a small protocol over a connection. [components/fastcon](../components/fastcon) is a large one
 over advertisements.
 
 ## Send it back

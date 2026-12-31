@@ -8,7 +8,7 @@
 
 Sharing the radio with other components in the same firmware:
 - Connection slots: none. FastCon never opens a BLE connection, so it uses no esp32_ble connection slot;
-  melk (1 slot) and the optional bluetooth_proxy (2 slots) keep the ESP32's default 3.
+  elk_bledom (1 slot) and the optional bluetooth_proxy (2 slots) keep the ESP32's default 3.
 - Advertising: FastCon owns the ESP32's advertising set while it sends. Do not combine it with
   esp32_ble_server / esp32_ble_beacon, which also advertise.
 - Scanning: FastCon starts its own passive scan only while pairing, listening for status replies or with

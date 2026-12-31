@@ -30,6 +30,9 @@ Experimental features that live on unreleased branches are listed once they reac
   for all bridges or for one alone. You can measure from there, and choose the bridge for a lamp. Lamps don't tell which other lamps they reach, so there are no lines between lamps. It can be
   drawn on your own picture of the property, which stays in the add-on, or on a satellite map to move and zoom. That one is off until you choose a map service, which then learns
   your internet address and where your home is. Tested with made-up lamps only. See [its documentation](addon/DOCS.md#network-map).
+- **Add-on: compact bridge cards.** One card for each bridge with its lights and signals; the rest is behind an arrow. Network map, networks and help are three small
+  buttons at the top.
+- **One button for the beta add-on.** The button on the beta's pages adds the beta to Home Assistant.
 - **A beta to try the next version early.** `@beta` for the firmware, `#beta` at the end of the repository address for the add-on, and
   the way back: [docs/BETA.md](docs/BETA.md). For contributors: work now goes to the branch `beta`; from 0.2.0 on `main` has releases only.
 - **Normal light controls through the second bridge.** With two linked bridges, `send_from: other` on a light lets the
@@ -53,6 +56,11 @@ Experimental features that live on unreleased branches are listed once they reac
   from another FastCon component, no app or no ESP32.
 
 ### Changed
+- **`melk` is now called `elk_bledom`,** after the family of lamps that MELK belongs to. Configs with the old name keep working
+  unchanged, and entities keep their IDs; ESPHome shows one line about the new name. Actions and events in Home Assistant are
+  still called `melk_...`. New: the log tag, the line `protocol:` in self-test reports, and the example files
+  `elk-bledom-basic.yaml` and `elk-bledom-fastcon.yaml`. See
+  [From melk to elk_bledom](docs/protocols/elk_bledom.md#from-melk-to-elk_bledom).
 - **Light shows can be faster, and nothing asks or warns before one starts.** The bridge no longer limits flashes: a step or a move of a
   chase can take 50 ms, which is as fast as the radio sends. `flashes:` in a show file is ignored. The add-on starts shows and
   effects on the first press. See [Flashing lights](README.md#flashing-lights).
