@@ -16,6 +16,11 @@ namespace bridge_link {
 
 static const uint8_t PROTOCOL_VERSION = 1;
 
+// The time since `at`. A callback may give a command while a loop pass still counts with the time it began at, so `at`
+// can be a little later than `now`. Without this that looks like 49 days, and every limit has passed. Not a signed
+// difference: that would call something from 25 days ago new.
+inline uint32_t elapsed(uint32_t now, uint32_t at) { return at - now <= 60000 ? 0 : now - at; }
+
 // --- fragments: one GATT write or notification each ------------------------------------------------------------------
 // [flags | index] payload...   flags: 0x80 first, 0x40 last; index counts 0..63 within a frame.
 static const size_t CHUNK_MAX = 20;  // the ATT payload every connection has; the link never asks for a larger MTU

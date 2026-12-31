@@ -80,6 +80,8 @@ Experimental features that live on unreleased branches are listed once they reac
 - **FastCon: small gaps after restarts and long run times.** A bridge that never gets a quiet moment now still prepares its message
   numbers for the next power cut, within about a minute. After 49 days without a restart, a command from weeks ago can no
   longer pass for a recent one. A group command right after a restart gets a number of its own, so that a lamp doesn't take it for one it already had.
+- **Bridge link: a command given from inside another command's result could end the link** ("sending stalled"), or get "no answer"
+  at once.
 
 ### Documentation
 - **Lamps without an ESP32 were tried for real:** the add-on's `bluetooth` option controlled 21 lamps in one home. One or a few at a time
