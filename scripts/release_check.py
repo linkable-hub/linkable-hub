@@ -83,7 +83,7 @@ def main():
     text = notes((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), args.version)
     if args.step == "ready":
         found = ready(ROOT, args.version, args.branch, args.commit, args.starter, json.loads(args.runs.read_text())["workflow_runs"])
-        found += firmware_problems(ROOT) if not found else []
+        found += firmware_problems(ROOT, release=True) if not found else []
     else:
         found = approved(args.version, args.starter, json.loads(args.approvals.read_text()), text)
     for line in found:

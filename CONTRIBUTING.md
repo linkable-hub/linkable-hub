@@ -70,9 +70,9 @@ tofuweasel. For maintainers:
 3. Merge `main` back into `beta`.
 
 **Does everybody have to flash again?** The add-on says that newer firmware is available only if a bridge is older than `FIRMWARE_SINCE` in
-`addon/lampui/__init__.py`. `set_version.py` sets that to the new version if something in `components/` or `packages/` (other than texts and
-`version.h`) changed after it, and also if it can't compare because the tag is missing. After that, `python3 scripts/check_version.py`
-compares again. Do both once more if firmware changes come in before the tag. The Release workflow refuses a wrong value.
+`addon/lampui/__init__.py`. `set_version.py` sets that to the first version with the same firmware, or to the new version if something in
+`components/` or `packages/` (other than texts and `version.h`) changed. It compares with the tags. If the firmware changes again before the
+tag, run it once more with the same version. The check on every pull request tells you, and the Release workflow refuses a wrong value.
 
 **Merging `main` back into `beta`:** on a new branch from `beta` run `python3 scripts/set_version.py --merge-main origin/main`, look at the result,
 commit, and open a pull request to `beta`. Use "Create a merge commit". The script keeps beta's version and name, so they don't conflict.

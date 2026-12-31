@@ -55,6 +55,13 @@ class Workflows(unittest.TestCase):
             for script in re.findall(r"run: *((?:tests|scripts)/\S+\.sh)", path.read_text(encoding="utf-8")):
                 self.assertTrue(os.access(ROOT / script, os.X_OK), f"{path.name} starts {script}: git update-index --chmod=+x {script}")
 
+    def test_the_version_check_gets_the_tags(self):
+        """Without them it can't tell if the firmware changed (firmware_problems in scripts/check_version.py)."""
+        for name, job, script in ("target", "target-branch", "check_version.py"), ("release", "check", "release_check.py ready"):
+            steps = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8"))["jobs"][job]["steps"]
+            self.assertTrue(any(script in s.get("run", "") for s in steps), name)
+            self.assertEqual([s.get("with") for s in steps if "actions/checkout" in s.get("uses", "")], [{"fetch-depth": 0}], name)
+
     def test_actions_are_pinned(self):
         for path in FILES:
             for used in re.findall(r"uses: *(\S+)", path.read_text(encoding="utf-8")):

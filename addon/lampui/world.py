@@ -9,7 +9,7 @@ import logging
 import re
 from datetime import datetime
 
-from . import FIRMWARE_SINCE, effects, order, twins
+from . import FIRMWARE_SINCE, effects, order, twins, version
 from .calls import SHOWS_MAX, Allowed
 
 LOG = logging.getLogger("lampui.world")
@@ -511,11 +511,12 @@ class World:
 
     @staticmethod
     def firmware(said=None):
-        """The bridge's version of LinkaBLE Hub, and the newest one that changed the firmware. waiting: the hub adds that.
+        """The bridge's version of LinkaBLE Hub, and the one to flash: the add-on's own. That is news only for a bridge from before the last change
+        of the firmware (FIRMWARE_SINCE). waiting: the hub adds that.
         A bridge that is offline, older than this sensor or without it says nothing, and then nobody knows."""
         theirs = order(said)
         state = "unknown" if theirs is None else "update" if theirs < order(FIRMWARE_SINCE) else "current"
-        return {"version": said if theirs else None, "newest": FIRMWARE_SINCE, "state": state, "waiting": []}
+        return {"version": said if theirs else None, "newest": version(), "state": state, "waiting": []}
 
     @staticmethod
     def _built(text):

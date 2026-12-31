@@ -5,6 +5,7 @@
 
   scripts/set_version.py 0.2.0-beta.1    a beta: also puts "(beta)" behind the name in Home Assistant
   scripts/set_version.py 0.2.0           a release: the plain name, and the changelog's Unreleased entries become its section
+                                         The same version again, before its tag: only looks again if its firmware is a new one
   scripts/set_version.py --merge-main origin/main
                                          on beta: merges main, keeps beta's version and name, adds main's releases to the
                                          changelog. It doesn't commit; you look at the result first.
@@ -19,7 +20,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from check_version import ROOT, SINCE, SINCE_LINE, VERSION, VERSION_H, firmware_changed, is_beta, marks, order, problems  # noqa: E402
+from check_version import ROOT, SINCE, SINCE_LINE, VERSION, VERSION_H, firmware_since, is_beta, marks, order, problems, released  # noqa: E402
 
 LOG = "CHANGELOG.md"
 
@@ -55,22 +56,22 @@ def set_version(root, version, today):
     if not VERSION.fullmatch(version):
         raise SystemExit(f"{version} is not a version like 1.2.3 or 1.2.3-beta.1")
     old = current(root)
-    if VERSION.fullmatch(old) and order(version) <= order(old):
+    again = version == old and version not in released(root)
+    if VERSION.fullmatch(old) and order(version) <= order(old) and not again:
         raise SystemExit(f"the version is {old} now, and {version} is not newer")
     log = (root / LOG).read_text(encoding="utf-8")
-    if not notes(log, "0.0.0-beta.1") and not is_beta(version):
+    if not notes(log, "0.0.0-beta.1") and not is_beta(version) and not again:
         raise SystemExit(f"{LOG}: nothing under Unreleased, so there is nothing to release")
-    if is_beta(version):
+    if again:
+        pass   # the changelog has it already
+    elif is_beta(version):
         if "Unreleased" not in dict(sections(log)[1]):
             log = re.sub(r"^(?=## )", "## Unreleased\n\n", log, count=1, flags=re.M)
     else:
         log = re.sub(r"^## Unreleased[^\n]*\n", f"## Unreleased\n\n## {version} - {today}\n", log, count=1, flags=re.M)
     (root / LOG).write_text(log, encoding="utf-8")
-    # The add-on asks people to flash only for a version that changed the firmware. Without a tag to compare with: better once too often.
-    file = root / SINCE
-    text = file.read_text(encoding="utf-8")
-    if firmware_changed(root, SINCE_LINE.search(text)[2]) is not False:
-        file.write_text(put_since(text, version), encoding="utf-8")
+    file = root / SINCE     # the add-on asks people to flash only for a version that changed the firmware
+    file.write_text(put_since(file.read_text(encoding="utf-8"), firmware_since(root, version)), encoding="utf-8")
     for path in marks(version):
         file = root / path
         if file.exists():

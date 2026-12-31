@@ -15,7 +15,7 @@ sys.path.insert(0, str(HERE.parent.parent / "addon"))
 
 import newer                                                        # noqa: E402
 import test_addon                                                   # noqa: E402
-from lampui import FIRMWARE_SINCE, hub as hubs, support, version, world             # noqa: E402
+from lampui import hub as hubs, support, version, world             # noqa: E402
 from lampui.networks import Lamp, Networks                          # noqa: E402
 from lampui.store import Store                                      # noqa: E402
 
@@ -59,10 +59,10 @@ class Version(unittest.TestCase):
         for said, own, state in (("0.2.0-beta.2", "0.2.0-beta.2", "current"), ("0.2.0-beta.1", "0.2.0-beta.2", "update"), ("0.2.0-beta.2", "0.2.0-beta.10", "update"),
                                  ("0.2.0-beta.2", "0.2.0", "update"), ("0.9.0", "0.10.0", "update"), ("0.2.0", "0.2.0-beta.2", "current"), ("0.2.0", "0.2.0", "current"),
                                  ("0.3.0-beta.1", "0.2.0", "current")):
-            self.assertEqual(self.says(said, own), {"version": said, "newest": own, "state": state, "waiting": []}, (said, own))
+            self.assertEqual(self.says(said, own), {"version": said, "newest": version(), "state": state, "waiting": []}, (said, own))
 
     def test_no_guess(self):
-        unknown = {"version": None, "newest": "0.2.0-beta.2", "state": "unknown", "waiting": []}
+        unknown = {"version": None, "newest": version(), "state": "unknown", "waiting": []}
         for value in ("unavailable", "unknown", "", "0.2", "v0.2.0", "0.2.0-dev", "<b>0.2.0</b>", "0.2.0\n"):
             self.assertEqual(self.says(value), unknown, value)
 
@@ -70,13 +70,18 @@ class Version(unittest.TestCase):
             raw["entities"].remove(row(raw, "entities", SENSOR))
         for change in (gone, lambda raw: row(raw, "entities", SENSOR).update(disabled_by="user"), lambda raw: row(raw, "entities", SENSOR).update(platform="template"),
                        lambda raw: raw["states"].remove(row(raw, "states", SENSOR))):
-            self.assertEqual(of(home(change)), {**unknown, "newest": FIRMWARE_SINCE})
+            self.assertEqual(of(home(change)), unknown)
         self.assertEqual({b["firmware"]["state"] for b in test_addon.preview().view()["bridges"]}, {"unknown"})     # firmware from before this sensor
 
     def test_the_made_up_home(self):
         hub = home()
         self.assertEqual((of(hub)["state"], of(hub, SOUTH)["state"], of(hub, SOUTH)["version"]), ("current", "update", "0.1.0"))
-        self.assertEqual(world.World._blank_bridge("x")["firmware"], {"version": None, "newest": FIRMWARE_SINCE, "state": "unknown", "waiting": []})
+        self.assertEqual(world.World._blank_bridge("x")["firmware"], {"version": None, "newest": version(), "state": "unknown", "waiting": []})
+
+    def test_a_release_with_the_firmware_of_its_last_beta(self):
+        with mock.patch.object(world, "version", lambda: "0.2.0"):
+            for said, state in (("0.1.0", "update"), ("0.2.0-beta.1", "update"), ("0.2.0-beta.2", "current"), ("0.2.0", "current")):
+                self.assertEqual(self.says(said, "0.2.0-beta.2"), {"version": said, "newest": "0.2.0", "state": state, "waiting": []})
 
     def test_the_sensor_alone_makes_a_bridge(self):
         """A config with lamps of the other protocol only has none of the other marks."""

@@ -6,7 +6,7 @@ import pathlib
 import re
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-# The newest version whose firmware differs from the one before. A bridge with this one or a newer one has nothing to flash.
+# From this version on the firmware is the same as in this add-on's version. A bridge with this one or a newer one has nothing to flash.
 # scripts/set_version.py keeps it right, and scripts/check_version.py checks it.
 FIRMWARE_SINCE = "0.2.0-beta.2"
 

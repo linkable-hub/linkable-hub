@@ -14,6 +14,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 VERSION_H = "components/fastcon/version.h"
+UPSTREAM = "https://github.com/linkable-hub/linkable-hub.git"
 SINCE = "addon/lampui/__init__.py"
 SINCE_LINE = re.compile(r'^(FIRMWARE_SINCE = ")([^"]*)(")', re.M)
 # What a bridge is built from. version.h itself changes with every version.
@@ -61,6 +62,9 @@ def problems(root, tag=None, branch=None):
     out += [f"{name}: defines a version too ({', '.join(v)}); include version.h instead" for name, v in found.items() if v]
     if not VERSION.fullmatch(ours):
         return out + [f"{VERSION_H}: {ours} is not a version like 1.2.3 or 1.2.3-beta.1"]
+    code = (re.sub(r"//.*", "", line).strip() for line in (root / VERSION_H).read_text().splitlines())
+    if any(line not in ("", "#pragma once") and not define.fullmatch(line) for line in code):
+        out.append(f"{VERSION_H}: only the version may be here, because changes of this file don't count as new firmware")
     log = (root / "CHANGELOG.md").read_text()
     release = re.search(r"^## \[?v?(\d[^\s\]]*)", log, re.M)
     if release is None:
@@ -94,31 +98,38 @@ def git(root, *args):
     return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8")
 
 
-def firmware_changed(root, since):
-    """Whether the firmware here differs from the one of that version. None: its tag is not here, so nobody can say."""
-    if git(root, "rev-parse", "-q", "--verify", f"v{since}^{{commit}}").returncode:
-        return None
-    return git(root, "diff", "--quiet", f"v{since}", "--", *FIRMWARE).returncode != 0
+def released(root):
+    """The versions that have a tag here."""
+    return [t[1:] for t in git(root, "tag", "--list", "v*").stdout.split() if VERSION.fullmatch(t[1:])]
 
 
-def firmware_problems(root):
-    """FIRMWARE_SINCE is the newest version that changed the firmware: the add-on asks for a flash below it. Too old, and people miss a new
-    firmware; too new, and they flash for nothing. Needs the tags. Checked until this version has its own tag; after that the next one counts."""
+def firmware_since(root, version):
+    """What FIRMWARE_SINCE has to be for this version: the first of the versions just before it that all have the firmware that is here now,
+    also what is not committed yet. If the one before it has another firmware, or there is none: this version."""
+    since = version
+    for older in sorted((t for t in released(root) if order(t) < order(version)), key=order, reverse=True):
+        if git(root, "diff", "--quiet", f"v{older}", "--", *FIRMWARE).returncode or git(root, "ls-files", "-o", "--exclude-standard", "--", *FIRMWARE).stdout:
+            break
+        since = older
+    return since
+
+
+def firmware_problems(root, release=False):
+    """The add-on asks people to flash bridges below FIRMWARE_SINCE. Too old, and they miss a new firmware; too new, and they flash for nothing.
+    Checked until this version has its own tag; after that the next one counts. Without the tags only a release is refused."""
     ours = re.search(marks("0.0.0")[VERSION_H][0][0], (root / VERSION_H).read_text(encoding="utf-8"), re.M)["is"]
-    found = SINCE_LINE.search((root / SINCE).read_text(encoding="utf-8"))
+    found, tags = SINCE_LINE.search((root / SINCE).read_text(encoding="utf-8")), released(root)
     if not found or not VERSION.fullmatch(found[2]) or order(found[2]) > order(ours):
         return [f"{SINCE}: FIRMWARE_SINCE has to be a version up to {ours}"]
-    since, tags = found[2], [t[1:] for t in git(root, "tag", "--list", "v*").stdout.split() if VERSION.fullmatch(t[1:])]
     if ours in tags:
         return []
-    if since != ours:
-        changed = firmware_changed(root, since)
-        return [f"{SINCE}: FIRMWARE_SINCE is {since}, but " + ("that tag is not here (git fetch --tags)" if changed is None else
-                f"components/ or packages/ changed after it, so it should be {ours}")] if changed is not False else []
-    before = max((t for t in tags if order(t) < order(ours)), key=order, default=None)
-    if before and not firmware_changed(root, before):
-        return [f"{SINCE}: the firmware is the same as in {before}, so FIRMWARE_SINCE should stay as it was there"]
-    return []
+    if not tags or found[2] not in (ours, *tags):
+        text = f"{SINCE}: FIRMWARE_SINCE was not compared, because {f'the tag v{found[2]} is' if tags else 'the tags are'} not here (git fetch {UPSTREAM} --tags)"
+        if not release:
+            print(text, file=sys.stderr)
+        return [text] * release
+    right = firmware_since(root, ours)
+    return [f"{SINCE}: FIRMWARE_SINCE is {found[2]}, but it should be {right}. Run scripts/set_version.py {ours}"] if found[2] != right else []
 
 
 if __name__ == "__main__":
@@ -128,7 +139,7 @@ if __name__ == "__main__":
     parser.add_argument("--root", type=pathlib.Path, default=ROOT)
     args = parser.parse_args()
     found = problems(args.root, args.tag, args.branch)
-    if not found and git(args.root, "rev-parse", "--is-shallow-repository").stdout.strip() == "false":   # CI has no tags; release.yml has
+    if not found:
         found = firmware_problems(args.root)
     for text in found:
         print(text, file=sys.stderr)

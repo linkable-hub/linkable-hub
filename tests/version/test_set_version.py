@@ -67,6 +67,7 @@ with tempfile.TemporaryDirectory() as d:
     assert all("linkable-hub%23beta)" in (root / path).read_text(encoding="utf-8") for path in ("README.md", "addon/DOCS.md"))
     assert notes(log.read_text(encoding="utf-8"), "9.1.0-beta.1") == "- New lamp."
     commit("beta 1")
+    git("tag", "v9.1.0-beta.1")
     for older in ("9.1.0-beta.1", "9.0.1", "8.0.0"):
         assert "not newer" in refused(set_version, root, older, "2026-01-02")
     assert "not a version" in refused(set_version, root, "9.1", "2026-01-02")
@@ -168,28 +169,57 @@ with tempfile.TemporaryDirectory() as d:
         file = root / SINCE
         file.write_text(SINCE_LINE.sub(lambda m: m[1] + text + m[3], file.read_text(encoding="utf-8")), encoding="utf-8")
 
+    def problem(**how):
+        with contextlib.redirect_stderr(io.StringIO()) as out:
+            found = firmware_problems(root, **how)
+        return found, out.getvalue()
+
     git("init", "-q", "-b", "beta")
-    assert version("9.0.0-beta.1") == "9.0.0-beta.1"                    # no tag to compare with
+    set_version(root, "9.0.0-beta.1", "2026-01-01")
+    assert since() == "9.0.0-beta.1"                                    # nothing to compare with
+    assert problem()[0] == [] and "the tags are not here (git fetch https://" in problem()[1]
+    assert problem(release=True) == ([problem()[1].strip()], "")
+    git("add", "-A")
+    git("commit", "-qm", "beta 1")
+    git("tag", "v9.0.0-beta.1")
     (root / "components/README.md").write_text("words\n")
+    (root / "components/fastcon/LICENSE").write_text("more words\n")
     (root / "addon/new.py").write_text("1\n")
     assert version("9.0.0-beta.2") == "9.0.0-beta.1"                    # only the version, words and the add-on
     code.write_text("2\n")
-    assert firmware_problems(root) == []                                # work for the next version: beta.2 is out
+    assert problem() == ([], "")                                        # work for the next version: beta.2 is out
     assert version("9.0.0-beta.3") == "9.0.0-beta.3"
-    sheet.write_text("2\n")
+    code.write_text("1\n")                                              # as in beta.2 again, but beta.3 is out and was another one
     assert version("9.0.0-beta.4", tag=False) == "9.0.0-beta.4"
-    put("9.0.0-beta.3")
-    assert "changed after it, so it should be 9.0.0-beta.4" in firmware_problems(root)[0]
-    put("9.0.0-beta.4")
-    sheet.write_text("1\n")                                             # taken back before the release
-    assert "the same as in 9.0.0-beta.3" in firmware_problems(root)[0]
-    put("9.0.0-beta.3")
-    assert firmware_problems(root) == []
+    put("9.0.0-beta.2")
+    assert "FIRMWARE_SINCE is 9.0.0-beta.2, but it should be 9.0.0-beta.4. Run scripts/set_version.py 9.0.0-beta.4" in firmware_problems(root)[0]
+
+    # The same version again, before its tag: only this value changes.
+    code.write_text("2\n")
+    before = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "it should be 9.0.0-beta.3" in firmware_problems(root)[0]
+    assert version("9.0.0-beta.4", tag=False) == "9.0.0-beta.3"
+    new = root / "packages/new.yaml"
+    new.write_text("1\n")                                               # not even known to git
+    assert "it should be 9.0.0-beta.4" in firmware_problems(root)[0]
+    set_version(root, "9.0.0-beta.4", "2026-01-01")
+    assert since() == "9.0.0-beta.4" and (root / "CHANGELOG.md").read_text(encoding="utf-8") == before
+    new.unlink()
+    git("tag", "v10.0.0", "v9.0.0-beta.1")                              # a newer version, from another branch, is not the one before
+    set_version(root, "9.0.0-beta.4", "2026-01-01")
+    assert since() == "9.0.0-beta.3" and problem() == ([], "")
+    assert version("9.0.0") == "9.0.0-beta.3"                           # the release has the firmware of its last beta
+    log = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "not newer" in refused(set_version, root, "9.0.0", "2026-01-02")
+    git("tag", "-d", "v9.0.0")
+    set_version(root, "9.0.0", "2026-01-02")
+    assert (root / "CHANGELOG.md").read_text(encoding="utf-8") == log   # one section, with its first date
     git("tag", "-d", "v9.0.0-beta.3")
-    assert "that tag is not here" in firmware_problems(root)[0]
-    for wrong in ("9.0.0", "soon", ""):
+    assert problem()[0] == [] and "the tag v9.0.0-beta.3 is not here" in problem()[1]
+    assert problem(release=True) == ([problem()[1].strip()], "")
+    for wrong in ("9.0.1", "soon", ""):
         put(wrong)
-        assert "has to be a version up to 9.0.0-beta.4" in firmware_problems(root)[0], wrong
+        assert "has to be a version up to 9.0.0" in firmware_problems(root)[0], wrong
 
 assert merge_log("# C\n\n## 1.0.0\na\n", "# C\n\n## 1.0.0\nb\n", "# C\n\n## 1.0.0\nc\n") is None
 print("set_version tests: ok")
