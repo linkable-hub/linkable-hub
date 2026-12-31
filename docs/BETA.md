@@ -21,7 +21,7 @@ You can use the beta firmware, the beta add-on or both. These steps are new and 
        refresh: 0s   # look for a newer beta at every build
    ```
 
-   `@beta` always takes the newest state. To stay on one beta, use its tag, for example `@v0.2.0-beta.1`. The tags are on the
+   `@beta` always takes the newest state. To stay on one beta, use its tag, for example `@v0.2.0-beta.2`, once it is on the
    [releases page](https://github.com/linkable-hub/linkable-hub/releases).
 
 **Back to the release:** put the released version back (for example `@v0.1.0`), remove `refresh: 0s` and any option that only the beta knows,

@@ -629,7 +629,7 @@ class Browser(unittest.TestCase):
         page = self.open("#/bridges")
         self.altered(page, trouble)
         north = page.locator(".bridge", has_text="North bridge").first
-        expect(north.get_by_text("Offline", exact=True)).to_be_visible()
+        expect(north.get_by_text("Offline", exact=True)).to_have_class("pill bad")      # a clipped ".hidden" one would count as visible
         expect(north.locator(".dot")).to_have_class("dot bad")
         expect(north.locator(".fact", has_text="Last report")).to_contain_text("just now")
         expect(north.locator(".fact", has_text="Wi-Fi")).to_have_text("Wi-FiNot known yet")
