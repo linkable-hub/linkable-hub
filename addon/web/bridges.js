@@ -15,14 +15,14 @@ const ONLINE = b => b.online ? ["good", "Online"] : b.online === null ? ["none",
 function firmwareChip(b) {
   const f = b.firmware;
   if (!f?.version) return null;
-  return chip("Firmware", "", f.version);
+  return chip("Firmware", "", h("span", {class: "cut"}, f.version));
 }
 
 // What the user can do something about. Everything else is a chip or a detail.
 function todo(b) {
   const f = b.firmware, line = (key, text, href) => h(href ? "a" : "p", {class: "todo", href: href || null, k: `todo-${b.id}-${key}`}, icon("warn"), h("span", null, text), href && icon("right"));
-  return [...(f?.waiting || []).map(w => line(w.kind, w.text, w.href)),
-    f?.state === "update" && line("update", `Firmware ${f.newest} is available`, null)].filter(Boolean);
+  return [...(f?.waiting || []).filter(w => w.text).map(w => line(w.kind, w.text, w.href)),
+    f?.state === "update" && line("update", f.newest ? `Firmware ${f.newest} is available` : "Newer firmware is available", null)].filter(Boolean);
 }
 
 export function bridgesPage(ctx) {
@@ -36,13 +36,14 @@ export function bridgesPage(ctx) {
     b.link && !b.link.to && h("p", {class: "quiet"}, "The bridge does not say which one. The add-on keeps their lamps apart."),
     modes(b) && modeLine(modes(b), ctx));
   const one = b => {
-    const shown = open.has(b.id), [kind, state] = ONLINE(b);
+    const shown = open.has(b.id), [kind, state] = ONLINE(b), last = b.online === false && age(b.reportAt, now);
     return card({class: "card bridge"},
       h("div", {class: "head"}, h("span", {class: `dot ${kind}`, "aria-hidden": "true"}), h("h2", null, b.name),
         h("span", {class: b.online ? "hidden" : `pill ${kind}`}, state),
         h("button", {type: "button", class: "icon-button", k: `more-${b.id}`, "aria-expanded": String(shown), "aria-controls": `about-${b.id}`, "aria-label": `Details of ${b.name}`,
           onclick: () => { if (!open.delete(b.id)) open.add(b.id); render(); }}, icon(shown ? "up" : "down"))),
-      h("div", {class: "facts"}, chip("Lights", "", String(b.lamps)), !b.bluetooth && b.wifi !== null && strength("Wi-Fi", b.wifi),
+      h("div", {class: "facts"}, last && chip("Last report", "", last), chip("Lights", "", String(b.lamps)),
+        !b.bluetooth && (Number.isFinite(b.wifi) ? strength("Wi-Fi", b.wifi) : chip("Wi-Fi", "none", "Not known yet")),
         b.link && (b.link.up && b.link.rssi !== null ? strength("Link", b.link.rssi, b.link.to && h("span", {class: "cut"}, b.link.to))
           : chip("Link", b.link.up ? "good" : b.link.up === null ? "none" : "bad", b.link.up ? "Connected" : b.link.up === null ? "Not known yet" : "Not connected")),
         firmwareChip(b)),

@@ -29,12 +29,16 @@ def marks(version):
     """What differs between a beta and a release. File: (pattern, what the part between its two groups has to be)."""
     name = "LinkaBLE Hub (beta)" if is_beta(version) else "LinkaBLE Hub"
     pin = (r"(linkable-hub/linkable-hub@v)(?P<is>[\w.-]*\w)()", version)   # the firmware people are told to use
+    # The button and the address that add the add-on: what somebody reads on the beta branch leads to the beta.
+    button = (r"(repository_url=https%3A%2F%2Fgithub\.com%2Flinkable-hub%2Flinkable-hub)(?P<is>[^)\s]*)(\))", "%23beta" if is_beta(version) else "")
     return {
         VERSION_H: [(r'^([ \t]*#[ \t]*define[ \t]+FASTCON_VERSION[ \t]+")(?P<is>[^"]*)(")', version)],
         "addon/config.yaml": [(r'^(version: "?)(?P<is>[^"\s]*)("?)', version), (r"^(name: )(?P<is>.*)()$", name),
                               (r"^(panel_title: )(?P<is>.*)()$", name)],
         "repository.yaml": [(r"^(name: )(?P<is>.*)()$", name)],
-        "README.md": [pin],
+        "README.md": [pin, button, (r"(\[Home Assistant add-on)(?P<is>[^\]]*)(\]\(addon/DOCS\.md#install\))", " (beta)" if is_beta(version) else "")],
+        "addon/DOCS.md": [button, (r"(Add `https://github\.com/linkable-hub/linkable-hub)(?P<is>[^`]*)(`)", "#beta" if is_beta(version) else ""),
+                          (r"(Pick \*\*)(?P<is>[^*]*)(\*\*, install it)", name)],
         "scripts/addon_import.py": [pin],
     }
 
@@ -72,7 +76,7 @@ def problems(root, tag=None, branch=None):
             theirs = [m["is"] for m in re.finditer(pattern, text, re.M)]
             if set(theirs) != {value}:
                 what = "version" if value == ours else "name"
-                out.append(f"{path}: {what} {', '.join(sorted(set(theirs))) or None}, but {VERSION_H} says {ours}, so it should be {value}")
+                out.append(f"{path}: {what} {', '.join(sorted(set(theirs))) or None}, but {VERSION_H} says {ours}, so it should be {value or 'empty'}")
     if tag is not None and tag.removeprefix("v") != ours:
         out.append(f"tag {tag}: {VERSION_H} says {ours}")
     if branch == "main" and is_beta(ours):

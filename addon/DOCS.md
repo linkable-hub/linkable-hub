@@ -6,11 +6,11 @@ Experimental. One page in Home Assistant with the lamps, groups, effects, shows 
 
 The button does steps 1 and 2 for you: it opens your own Home Assistant, which asks before it adds the repository.
 
-[![Add the repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Flinkable-hub%2Flinkable-hub)
+[![Add the repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Flinkable-hub%2Flinkable-hub%23beta)
 
 1. In Home Assistant, open the add-on store (newer versions call add-ons apps), then the menu at the top right, then **Repositories**.
-2. Add `https://github.com/linkable-hub/linkable-hub`.
-3. Pick **LinkaBLE Hub**, install it and start it. Home Assistant builds it on your computer, which can take a few minutes.
+2. Add `https://github.com/linkable-hub/linkable-hub#beta`.
+3. Pick **LinkaBLE Hub (beta)**, install it and start it. Home Assistant builds it on your computer, which can take a few minutes.
 
 An [ESP32 bridge](../README.md#quick-start) is recommended. Without one, the add-on can try this computer's own Bluetooth (option `bluetooth`,
 [not tried with a real lamp yet](#lamps-without-an-esp32)). That way can't pair a lamp: it needs lamps whose key the add-on has, from an [import](#import).
@@ -414,7 +414,7 @@ ordinary user, may use Bluetooth: that shows only with the option on.
 ## Support bundle
 
 A text file that shows others what your bridges and lamps did, made to be posted in public, for example on Discord.
-Open Bridges, "Something not working?". It works without a connection to Home Assistant too.
+Open Bridges, "Get help". Without a connection to Home Assistant, the page has "Something not working?" instead.
 
 1. Choose a time: the last 15 minutes, hour or 24 hours, or from and to.
 2. Look at the text. It is exactly what you download or copy.

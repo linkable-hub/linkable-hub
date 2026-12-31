@@ -79,7 +79,7 @@ More: [add-on docs](../addon/DOCS.md).
 
 1. Say what you have: lamp (brand, model, app), ESP32 board, ESPHome version, and what you did.
 2. Add a report if you can: the [self-test](SELF_TEST.md) report, or the add-on's
-   [support bundle](../addon/DOCS.md#support-bundle) (Bridges, "Something not working?").
+   [support bundle](../addon/DOCS.md#support-bundle) (Bridges, "Get help").
 3. Post it on [Discord](https://linkablehub.com/discord), or as a
    [compatibility report](https://github.com/linkable-hub/linkable-hub/issues/new?template=compatibility-report.yml).
 

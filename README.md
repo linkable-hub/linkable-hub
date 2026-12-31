@@ -64,10 +64,10 @@ Examples:
 **ESP32-S3 board and nothing shows over USB?** Many have a separate USB-serial chip (CH340 and similar). Add
 `hardware_uart: UART0` under `logger:`. Logs over Wi-Fi work either way.
 
-Then, if you like, add the [Home Assistant add-on](addon/DOCS.md#install) (experimental): one page with your lamps, groups,
+Then, if you like, add the [Home Assistant add-on (beta)](addon/DOCS.md#install) (experimental): one page with your lamps, groups,
 effects, shows and bridges.
 
-[![Add the repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Flinkable-hub%2Flinkable-hub)
+[![Add the repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Flinkable-hub%2Flinkable-hub%23beta)
 
 ### FastCon / BRMesh
 

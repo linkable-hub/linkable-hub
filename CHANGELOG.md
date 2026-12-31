@@ -32,6 +32,7 @@ Experimental features that live on unreleased branches are listed once they reac
   your internet address and where your home is. Tested with made-up lamps only. See [its documentation](addon/DOCS.md#network-map).
 - **Add-on: compact bridge cards.** One card for each bridge with its lights and signals; the rest is behind an arrow. Network map, networks and help are three small
   buttons at the top.
+- **One button for the beta add-on.** The button on the beta's pages adds the beta to Home Assistant.
 - **A beta to try the next version early.** `@beta` for the firmware, `#beta` at the end of the repository address for the add-on, and
   the way back: [docs/BETA.md](docs/BETA.md). For contributors: work now goes to the branch `beta`; from 0.2.0 on `main` has releases only.
 - **Normal light controls through the second bridge.** With two linked bridges, `send_from: other` on a light lets the
