@@ -257,7 +257,7 @@ class World:
         own = self.own_radio(bridge)
         lamps = [i for i, l in self.lamps.items() if l["device_id"] == bridge]
         sensors = self.sensors.pop(bridge)
-        self.found[bridge] = {"device": self.bridges.pop(bridge), "bluetooth": own, "lamps": len(lamps), "link": "Bridge link" in sensors,
+        self.found[bridge] = {"device": self.bridges.pop(bridge), "bluetooth": own, "lamps": len(lamps), "link": "Bridge link" in sensors, "role": self._role(bridge),
                               "entities": [*sensors.values(), *lamps]}
         for i in lamps:
             del self.lamps[i]
@@ -451,23 +451,26 @@ class World:
         return device.get("name_by_user") or device.get("name") or "Bridge"
 
     def apart(self, device_id):
-        """The name of the other end of this bridge's link, if the user has not added that one. None: it has no link, or nobody can say."""
-        linked = [f for f in self.found.values() if f["link"]]
-        if not self.has_link(device_id) or len(linked) != 1 or any(self.has_link(b) for b in self.bridges if b != device_id):
-            return None
-        return self._found_name(linked[0])
+        """{"names": of the bridges that the user has not added and that can be the other end of this one's link, "sure": whether it is that one}, or None."""
+        names = sorted(self.found_name(b) for b in self._ends(device_id) if b in self.found)
+        return {"names": names, "sure": self.other_end(device_id) is not None} if names else None
 
-    @staticmethod
-    def _found_name(found):
-        device = found["device"]
+    def found_name(self, device_id):
+        device = self.found[device_id]["device"]
         return str(device.get("name_by_user") or device.get("name") or "Bridge")
+
+    def told_name(self, device_id):
+        """The name for a list: also of a bridge that is not added, or not there any more."""
+        if device_id in self.found:
+            return f"{self.found_name(device_id)} (not added)"
+        return self.bridge_name(device_id) if device_id in self.bridges else "A bridge that is gone"
 
     def found_view(self):
         """The bridges that Home Assistant has and the user has not added."""
         def one(device_id):
             f = self.found[device_id]
             states = [self.states[e]["state"] != "unavailable" for e in f["entities"] if e in self.states]
-            return {"id": device_id, "name": self._found_name(f), "model": text_or_none(f["device"].get("model")), "online": any(states) if states else None,
+            return {"id": device_id, "name": self.found_name(device_id), "model": text_or_none(f["device"].get("model")), "online": any(states) if states else None,
                     "lamps": f["lamps"], "bluetooth": f["bluetooth"]}
 
         def blank(device_id):
@@ -483,15 +486,24 @@ class World:
         return [device_id, other] if other else [device_id]
 
     def partner(self, device_id):
-        """The other end of the bridge link, if there is no doubt. A bridge does not tell which one it is linked to, so with more
-        than two linked bridges, or two in the same role, nobody can say."""
-        linked = [b for b in self.bridges if self.has_link(b)]
-        if device_id not in linked or len(linked) != 2:
-            return None
-        roles = [self._role(b) for b in linked]
-        if None not in roles and roles[0] == roles[1]:
-            return None
-        return linked[1 - linked.index(device_id)]
+        """The other end of the bridge link, if there is no doubt and the user has added it."""
+        other = self.other_end(device_id)
+        return other if other in self.bridges else None
+
+    def links(self):
+        """Every bridge with a link -> its role, or None. Also those that are not added: a link does not end when the user removes a bridge from the page."""
+        return {**{b: self._role(b) for b in self.bridges if self.has_link(b)}, **{b: f["role"] for b, f in self.found.items() if f["link"]}}
+
+    def _ends(self, device_id):
+        """The bridges that can be the other end of this one's link."""
+        links = self.links()
+        return [b for b, role in links.items() if b != device_id and (None in (role, links[device_id]) or role != links[device_id])] if device_id in links else []
+
+    def other_end(self, device_id):
+        """The one that surely is, added or not. A bridge does not tell which one it is linked to, so with more than two linked bridges, or two
+        in the same role, nobody can say."""
+        ends = self._ends(device_id)
+        return ends[0] if ends and len(self.links()) == 2 else None
 
     def _role(self, device_id):
         prefix = self.prefix.get(device_id)

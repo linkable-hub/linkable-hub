@@ -34,7 +34,7 @@ QUIET_S = 5                  # answers to older questions should be over by then
 LISTEN_S = 8
 SAID_S = 900                 # how long "it blinked" is about the last check
 NEEDED = (PAIR, "fastcon_stop_pairing", "fastcon_clear_pairing", *(a for a in KEY_ACTIONS if a != "fastcon_verify_key"))
-WORDS = {"gone": "This bridge is not in Home Assistant any more.", "actions": "The add-on does not know this bridge's actions yet.",
+WORDS = {"gone": "This bridge is not in Home Assistant any more.", "found": "This bridge is not added. Add it on the Bridges page first.", "actions": "The add-on does not know this bridge's actions yet.",
          "cannot": "The firmware of this bridge cannot change keys. Update it first.", "offline": "This bridge is offline.",
          "silent": "This bridge does not say which keys it has. Try again later.", "busy": "This bridge is searching or pairing. Stop that first.",
          "behind": "This bridge is not up to date. Update it first.", "lost": "This bridge does not have the keys it needs. Update it first.",
@@ -79,7 +79,7 @@ class Rekey:
         """Why this bridge cannot take part right now (one of WORDS), or None."""
         there = self.hub.there()
         if bridge not in there.bridges or there.own_radio(bridge):
-            return "gone"
+            return "found" if bridge in there.found else "gone"
         if bridge not in there.prefix:
             return "actions"
         if not there.has_pairing(bridge) or not there.has_key_ring(bridge) or not all(f"{there.prefix[bridge]}_{a}" in there.services for a in NEEDED):
@@ -164,8 +164,9 @@ class Rekey:
         there, store = self.hub.world, self.hub.store       # not there(), which asks unable()
         if there is None:
             return set()
-        found = {b for l in network.lamps if l.bridge in there.bridges for b in there.network(l.bridge)}
-        lost = {l.number for l in network.lamps if l.bridge not in there.bridges}
+        known = {*there.bridges, *there.found}
+        found = {b for l in network.lamps if l.bridge in known for b in there.network(l.bridge)} - set(there.found)
+        lost = {l.number for l in network.lamps if l.bridge not in known}
         for i, light in there.lamps.items() if lost else ():
             bridge = light["device_id"]
             if bridge in there.bridges and bridge not in found and not there.own_radio(bridge) and there.kind(i, store) != "group" \
@@ -176,7 +177,13 @@ class Rekey:
     def _paired(self, network, bridge):
         """The numbers of the lamps in other networks that are known to be at this bridge."""
         there = self.hub.world
-        return {l.number for n in self.hub.networks.all() if n.id != network.id for l in n.lamps if l.bridge in there.bridges and bridge in there.network(l.bridge)}
+        known = {*there.bridges, *there.found}
+        return {l.number for n in self.hub.networks.all() if n.id != network.id for l in n.lamps if l.bridge in known and bridge in there.network(l.bridge)}
+
+    def apart(self, network):
+        """{bridge: whether it has paired a lamp of this network}, for all that the user has not added: they get no new key. Not this computer's Bluetooth, which has none."""
+        there = self.hub.world
+        return {b: any(l.bridge == b for l in network.lamps) for b, f in there.found.items() if not f["bluetooth"] and b not in network.change.bridges} if there else {}
 
     @staticmethod
     def numbers(network):
@@ -705,6 +712,7 @@ class Rekey:
             self.hub.networks.drop_change(network_id)
         else:                                # their configuration still has the old key
             self.hub.networks.end_change(network_id, {**network.flash, **dict.fromkeys(self.reach(network)),
+                                                      **{b: None for b, sure in self.apart(network).items() if sure},
                                                       **{b: None if x.out else x.new for b, x in network.change.bridges.items()}})
         return {}
 
@@ -770,11 +778,10 @@ class Rekey:
         facts = {"back": change.back, "ending": change.ending, "backup": change.backup, "own": change.own, "made": change.made, "fresh": change.fresh,
                  "touched": bool(change.lamps)}
         if self.hub.world is None:
-            return {**facts, "lamps": {}, "bridges": [], "left": [], "missing": [], "strange": []}
+            return {**facts, "lamps": {}, "bridges": [], "left": [], "missing": [], "apart": [], "strange": []}
         there = self.hub.there()
 
-        def name(b):
-            return there.bridge_name(b) if b in there.bridges else "A bridge that is gone"
+        name = there.told_name
         # trial, new: that it may have the new key only from a check, or surely has it. If it is left out, nobody takes it back.
         bridges = [{"id": b, "name": name(b), "status": self.status(network, b), "trial": bool(x.trial), "new": x.new is not None} for b, x in change.bridges.items()]
         return {**facts, "at": change.at, "working": self.lock.locked(),
@@ -782,6 +789,7 @@ class Rekey:
                 "lamps": {l.number: self._word(change, l.number) for l in network.lamps},
                 "bridges": bridges, "left": self.left(network),
                 "strange": [{"id": b, "name": name(b)} for b in there.bridges if not there.own_radio(b) and self._strange(network, b)],
+                "apart": sorted(({"name": there.found_name(b), "sure": sure} for b, sure in self.apart(network).items()), key=lambda b: b["name"]),
                 "missing": sorted(({"id": b, "name": name(b)} for b in self.reach(network) - set(change.bridges)), key=lambda b: b["name"])}
 
     def several(self, bridge, number):

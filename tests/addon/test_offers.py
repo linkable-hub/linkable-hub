@@ -73,7 +73,7 @@ class Offers(test_addon.Web):
         """The numbers of the other bridge are not known then."""
         hub = home()
         hub.start_over.remove(SOUTH)
-        with self.assertRaisesRegex(Problem, "linked to is not added"):
+        with self.assertRaisesRegex(Problem, "linked to one that is not added"):
             await hub.offers.accept(NORTH, hub.offers.view()[0]["lamps"][0]["handle"], 7, "Porch")
         self.assertEqual(hub.sent, [])
 

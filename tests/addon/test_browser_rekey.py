@@ -315,6 +315,62 @@ class Rekey(test_browser.Browser):
                 self.doCleanups()
                 self.setUp()
 
+    def test_a_bridge_that_is_not_added(self):
+        """The page names it before the bridges get the key and before the old one goes, and it can still be added in between."""
+        for lamps, text in (((OAK, test_rekey.store_file.replace(PORCH, bridge=SOUTH)), "but lamps of this network were paired there. Add it first."), ((OAK,), "Add it first if it has lamps of this network.")):
+            for width, scheme in ((412, "dark"), (1400, "light")):
+                with self.subTest(text, width=width):
+                    self.home(lamps)
+
+                    def begin():
+                        self.hub.start_over.remove(SOUTH)
+                        self.hub.networks.new_key(self.id)
+                        self.copy()
+                    self.run_there(begin)
+                    page = self.open(f"#/rekey/{self.id}", width=width, scheme=scheme)
+                    says = page.locator("main").get_by_text(re.compile(f"^BLE Bridge South is not added, so it does not get the new key.*{re.escape(text)}$"))
+                    expect(says).to_have_count(1)
+                    expect(page.get_by_role("link", name="To the bridges")).to_have_count(1)
+                    self.look(page, "not-added")
+                    self.give(page)
+                    expect(page.get_by_text("Up to date", exact=True)).to_have_count(1)
+                    expect(says).to_have_count(1)                                                 # now at the end
+
+                    async def moved():
+                        self.hub.networks.set_change(self.id, lamps={l.number: "said" for l in lamps})
+                        await self.hub.rekey.update(self.id, NORTH)
+                    self.run_there(moved)
+                    self.button(page, "Forget the old key").click()
+                    expect(page.get_by_role("dialog").get_by_text(text)).to_be_visible()
+                    page.get_by_role("dialog").get_by_role("button", name="Forget it").and_(page.locator("[aria-disabled]")).wait_for(state="detached")
+                    self.button(page, "Cancel").click()
+                    self.run_there(lambda: self.hub.start_over.add([SOUTH]))
+                    page.reload()
+                    expect(says).to_have_count(0)
+                    self.button(page, "Give it the key too").click()
+                    self.give(page)
+                    expect(page.get_by_text("Up to date", exact=True)).to_have_count(2)
+                    page.context.close()
+                    self.doCleanups()
+                    self.setUp()
+
+    def test_a_bridge_that_nobody_expected(self):
+        """It is not known to reach a lamp of the network, and can get the key all the same."""
+        raw = test_rekey.fixture()
+        raw["entities"] = [e for e in raw["entities"] if e["original_name"] != "Bridge link"]
+        self.home([OAK], raw)
+
+        async def begin():
+            self.hub.networks.new_key(self.id)
+            self.copy()
+            await self.hub.rekey.give(self.id, [NORTH])
+        self.run_there(begin)
+        page = self.open(f"#/rekey/{self.id}")
+        self.button(page, "Give the key to another bridge").click()
+        self.give(page)
+        expect(page.get_by_text("Up to date", exact=True)).to_have_count(2)
+        expect(self.button(page, "Give the key to another bridge")).to_have_count(0)
+
     def test_no_bridge_can(self):
         for change, text in ((lambda raw: raw["esphome_services"].pop("ble_bridge_north_fastcon_set_light_kvno"), "Firmware cannot change keys"), (None, "Has four keys already")):
             raw = test_rekey.fixture(south=False)

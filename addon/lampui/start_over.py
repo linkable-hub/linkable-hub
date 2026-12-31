@@ -12,7 +12,7 @@ import json
 import logging
 import secrets
 
-from . import backup
+from . import backup, imagery
 from .networks import NotSaved, saved_form
 from .pairing import ACTIVE
 from .store import EMPTY
@@ -20,6 +20,8 @@ from .store import EMPTY
 LOG = logging.getLogger("lampui.start_over")
 ADDED, REMOVED = "added", "removed"
 OWN_LIGHTS = "Your networks also make the lights of this computer's Bluetooth in Home Assistant, and those must stay. Keep the networks, or remove them one by one on the Networks page."
+UNSAVED = "The add-on could not write to its folder. Nothing was changed."
+HALF = "The add-on could not write all of its files. This page still has everything, but after a restart something may be missing. Save a backup now."
 BY_BRIDGE = ("stats", "info", "reports", "earlier", "entities")          # tables with keys that start with a bridge
 
 
@@ -27,6 +29,7 @@ class StartOver:
     def __init__(self, hub):
         self.hub = hub
         self.secret = secrets.token_bytes(32)    # for mark(). New with every start: a backup from before does not count
+        self.fresh = set()                       # bridges that were added, or got numbers from a backup, since the start: see settle_numbers()
 
     # -- the bridges of the page ---------------------------------------------------------------------------------------
 
@@ -44,27 +47,46 @@ class StartOver:
     def _known_before(self):
         store = self.hub.store
         return {*store["prefixes"], *store["partners"], *(key.partition("/")[0] for table in BY_BRIDGE for key in store[table]),
+                *(key for table in ("places", "ground", "moved") for key in store[table] if "." not in key),          # the others are lights
                 *(l.bridge for n in self.hub.networks.all() for l in n.lamps if l.bridge)} - {""}
 
     def add(self, bridges):
-        """bridges: IDs of found ones."""
-        hub, there = self.hub, self.hub.there()
+        """bridges: IDs of found ones. Returns how many typed numbers were left out."""
+        hub, there, before = self.hub, self.hub.there(), len(self.hub.store["numbers"])
         if not bridges or not all(b in there.found for b in bridges):
             raise NotSaved("This bridge is not there any more. Look again.")
+        self.fresh.update(bridges)
         self._decide(bridges, ADDED)
         hub.told -= {hub.world.prefix.get(b) for b in bridges}           # it is asked again: what it told meanwhile was not kept
         hub._later(hub.read_reports())
+        return before - len(hub.store["numbers"])
+
+    def settle_numbers(self, bridge=None):
+        """Two lights of one bridge never have the same number. Whoever types one is told so. A number that was saved before its bridge was added could not
+        be checked then, so it goes now, or when the bridge tells its own numbers."""
+        there, store = self.hub.world, self.hub.store
+        some = self.fresh & ({bridge} if bridge else set(there.bridges))
+        typed = [i for i in store["numbers"] if i in there.lamps and there.lamps[i]["device_id"] in some and there.kind(i, store) != "group"] if some else []
+        typed.sort(key=lambda i: there.reported_number(i, store) == store["numbers"][i])                 # those that the bridge does not confirm go first
+        while double := next((i for i in typed if there.number_taken(i, store["numbers"][i], store)), None):
+            typed.remove(double)
+            del store["numbers"][double]
+            store.dirty = True
 
     def remove(self, bridge):
         """Takes a bridge and its lamps off the page. What the user said about them stays saved, for when it is added again."""
         hub, there = self.hub, self.hub.there()
         if bridge not in there.bridges:
             raise NotSaved("This bridge is not there any more. Look again.")
-        if any(n.change and bridge in n.change.bridges for n in hub.networks.all()):
-            raise NotSaved("A key is being changed on this bridge. Finish that first.")
+        if self._changing():                     # also one that has no part in it: it may still reach lamps of that network
+            raise NotSaved(self._changing())
         if self._pairs(bridge):
             raise NotSaved("This bridge is searching or pairing. Stop that first.")
         self._decide([bridge], REMOVED)
+
+    def _changing(self):
+        network = next((n for n in self.hub.networks.all() if n.change), None)
+        return network and f"The key of {network.name} is being changed. Finish that first."
 
     def _pairs(self, bridge=None):
         session, pending = self.hub.pairing.session, self.hub.networks.pending
@@ -87,10 +109,7 @@ class StartOver:
         networks = self.hub.networks
         if networks.locked:
             return networks.locked
-        changing = next((n for n in networks.all() if n.change), None)
-        if changing:
-            return f"The key of {changing.name} is being changed. Finish that first."
-        return "A lamp is being searched or paired. Finish that first." if self._pairs() else None
+        return self._changing() or ("A lamp is being searched or paired. Finish that first." if self._pairs() else None)
 
     def check(self):
         if not self.hub.networks.locked:
@@ -125,33 +144,38 @@ class StartOver:
             raise NotSaved("Something has changed since the backup, or there is none yet. Make a new backup first.")
         if not keep_networks and self._makes_own_lights():
             raise NotSaved(OWN_LIGHTS)
-        store, old, jpeg = hub.store, hub.store.data, hub.picture.data and (hub.picture.data, hub.picture.about["width"], hub.picture.about["height"])
+        store, old = hub.store, hub.store.data
         store.data = {k: type(v)() for k, v in EMPTY.items()}
         store["bridges"].update(dict.fromkeys([*old["bridges"], *there.bridges, *there.found], REMOVED))
-        try:
-            if not store.save():
-                raise NotSaved("This could not be saved. Nothing was changed.")
-            hub.picture.remove()
-            if not keep_networks:
-                hub.networks.forget_all()
-        except (NotSaved, OSError) as err:
-            self._put_back(old, jpeg)
-            raise err if isinstance(err, NotSaved) else NotSaved("The add-on could not write to its folder. Nothing was changed.") from None
+        self._all_or_nothing(old, () if keep_networks else (hub.networks.forget_all,), hub.picture.remove)
         for memory in (hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles):
             memory.clear()
         hub.pairing.session = None                                       # an ended one, or check() had said no
         hub.see_again()
-        LOG.info("started over, the networks %s", "stay" if keep_networks else "were removed")
+        if keep_networks:                        # two whole sentences: the support bundle takes out words that it does not know
+            LOG.info("started over, the networks stay")
+        else:
+            LOG.info("started over, the networks were removed")
 
-    def _put_back(self, old, jpeg):
-        store, picture = self.hub.store, self.hub.picture
-        store.data = old
-        store.save()                             # if that fails too, it is tried again until it works
-        if jpeg and not picture.data:
-            try:
-                picture.save(*jpeg)
-            except OSError as err:
-                LOG.warning("the picture could not be put back: %s", type(err).__name__)
+    def _all_or_nothing(self, old, networks, picture):
+        """Saves what is in the store now, then the networks, then the picture, which changes completely or not at all: so nobody ever has to put that one back.
+        If a step fails, all is as before. old: the tables of before."""
+        hub, store, before = self.hub, self.hub.store, self.hub.networks.all()
+        if not store.save():                     # the file is still the one of before
+            store.data = old
+            raise NotSaved(UNSAVED)
+        try:
+            for step in (*networks, picture):
+                step()
+        except (NotSaved, OSError) as err:
+            store.data = old
+            saved = store.save()                 # if not, it is tried again until it works
+            if networks:
+                saved = hub.networks.back_to(before) and saved
+            if not saved:
+                LOG.warning("not everything could be put back")
+                raise NotSaved(HALF) from None
+            raise err if isinstance(err, NotSaved) else NotSaved(UNSAVED) from None
 
     # -- restore -------------------------------------------------------------------------------------------------------
 
@@ -163,7 +187,7 @@ class StartOver:
         return {
             "created": found.created, "bad": found.bad, "order": len(tables["order"]), "numbers": len(tables["numbers"]), "kinds": len(tables["kinds"]),
             "same": len(tables["same"]), "pins": len(tables["pins"]), "places": len(tables["places"]), "ground": len(tables["ground"]),
-            "picture": found.picture is not None, "source": bool(tables["imagery"]), "missing": len(lights - set(there.lamps)),
+            "picture": found.picture is not None, "source": imagery.hosts(tables["imagery"].get("source")), "missing": len(lights - set(there.lamps)),
             "networks": [{"name": n.name, "lamps": len(n.lamps), "here": hub.networks.get(n.id) is not None or bool(keys & set(n.keys))} for n in found.networks]}
 
     def restore(self, found):
@@ -171,41 +195,35 @@ class StartOver:
         hub, store = self.hub, self.hub.store
         there = hub.there()
         self.check()
-        old, jpeg = store.data, hub.picture.data and (hub.picture.data, hub.picture.about["width"], hub.picture.about["height"])
+        old, wanted = store.data, found.tables["numbers"]
         new = copy.deepcopy(old)
         for name in backup.MINE:
             if name not in ("order", "numbers"):
                 new[name].update(copy.deepcopy(found.tables[name]))
         if found.tables["order"]:
             new["order"] = list(dict.fromkeys([*found.tables["order"], *old["order"]]))
-        store.data, left_out = new, 0
-        for lamp, number in found.tables["numbers"].items():             # as when it is typed: two lights of one bridge never get the same number
-            if lamp in there.lamps and (lamp in there.bluetooth or there.number_taken(lamp, number, store)):
-                left_out += 1
-            else:
-                new["numbers"][lamp] = number
-        try:
-            if not store.save():
-                raise NotSaved("This could not be saved. Nothing was changed.")
-            if found.picture:
-                hub.picture.save(*found.picture)
-            added = hub.networks.add_again(found.networks)
-        except (NotSaved, OSError) as err:
-            self._put_back(old, None)
-            self._old_picture(jpeg)
-            raise err if isinstance(err, NotSaved) else NotSaved("The add-on could not write to its folder. Nothing was changed.") from None
+        store.data = new
+        self._put_numbers(wanted, old["numbers"])
+        count = len(hub.networks.all())
+        self._all_or_nothing(old, (lambda: hub.networks.add_again(found.networks),), lambda: found.picture and hub.picture.save(*found.picture))
+        self.fresh.update(there.bridges)                                 # what they tell from now on may still say that a number is taken
         hub.see_again()
-        LOG.info("restored a backup with %d networks, %d of them new", len(found.networks), len(added))
-        return left_out
+        LOG.info("restored a backup with %d networks, %d of them new", len(found.networks), len(hub.networks.all()) - count)
+        there = hub.world
+        return sum((there.number(i, store) if i in there.lamps else store["numbers"].get(i)) != number for i, number in wanted.items())
 
-    def _old_picture(self, jpeg):
-        picture = self.hub.picture
-        if (jpeg and jpeg[0]) == picture.data:
-            return
-        try:
-            picture.save(*jpeg) if jpeg else picture.remove()
-        except OSError as err:
-            LOG.warning("the picture could not be put back: %s", type(err).__name__)
+    def _put_numbers(self, wanted, before):
+        """As when they are typed: two lights of one bridge never get the same number. What counts is how it is at the end, so two lights can swap theirs."""
+        there, store, numbers = self.hub.world, self.hub.store, self.hub.store["numbers"]
+        wanted = {i: n for i, n in wanted.items() if i not in there.bluetooth}
+        numbers.update(wanted)
+        here = [i for i in wanted if i in there.lamps]
+        while double := next((i for i in here if there.number_taken(i, numbers[i], store)), None):
+            here.remove(double)
+            if double in before:
+                numbers[double] = before[double]
+            else:
+                del numbers[double]
 
     def view(self):
         return {"problem": self.problem(), "ownLights": self._makes_own_lights()}

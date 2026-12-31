@@ -984,6 +984,7 @@ class Hub:
             if isinstance(own, str) and 0 < len(own) <= 200:
                 self.store["entities"][world.told_key(device_id, form, sub, own)] = entry
                 self.store.dirty = True
+        self.start_over.settle_numbers(device_id)
 
     def _heard_before(self, device_id, number, told):
         """A bridge forgets its counts when it restarts, but not hearing a lamp since then is not the same as never. told: what new words replace."""
@@ -1081,7 +1082,7 @@ class Hub:
     def near(self, bridge):
         """The bridge and its partner, now or before. None: nobody knows the bridge here, so it can be any."""
         there, store = self.world, self.store
-        if bridge not in (there.bridges if there else {*store["partners"], *(k.rpartition("/")[0] for t in TOLD for k in store[t])}):
+        if bridge not in ({*there.bridges, *there.found} if there else {*store["partners"], *(k.rpartition("/")[0] for t in TOLD for k in store[t])}):
             return None
         return {bridge, store["partners"].get(bridge), *(there.network(bridge) if there else ())} - {None}
 
@@ -1230,7 +1231,7 @@ class Hub:
         # mark: the page sends it back with a yes, which is only good for what it has shown
         view = [{**n, "mark": hashlib.sha256(json.dumps(n).encode()).hexdigest()[:16]} for n in view]
         return [{**v, "change": n.change and self.rekey.view(n), "flash": sorted((
-            {"id": b, "name": self.bridge_name(b) or "A bridge that is gone", "got": number is not None, "several": self.rekey.several(b, number)} for b, number in n.flash.items()), key=lambda b: b["name"])}
+            {"id": b, "name": self.world.told_name(b) if self.world else "A bridge that is gone", "got": number is not None, "several": self.rekey.several(b, number)} for b, number in n.flash.items()), key=lambda b: b["name"])}
             for v, n in zip(view, self.networks.all())]
 
     def network_mark(self, network_id):
@@ -1273,6 +1274,8 @@ class Hub:
         devices, entities, areas, services, scripts = self.registry
         self.world = world.World(devices, entities, states, areas, services, scripts, self.show_prefix, self.store["prefixes"], self.store["bridges"])
         self.start_over.know_bridges()
+        self.start_over.settle_numbers()
+        self.pairing.forget_wrong_partners()
         self._keep_states()
         self.world.changes = self.changes
         self._look_at_lists()

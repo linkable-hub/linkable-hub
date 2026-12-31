@@ -27,8 +27,8 @@ async def post_add(request):
     wanted = (await body(request, "bridges"))["bridges"]
     if type(wanted) is not list or not 0 < len(wanted) <= 256 or not all(type(b) is str for b in wanted):
         raise BadRequest("Choose at least one bridge.")
-    ready(request).start_over.add(wanted)
-    return web.json_response({"done": len(wanted)})
+    left_out = ready(request).start_over.add(wanted)
+    return web.json_response({"done": len(wanted), "leftOut": left_out})
 
 
 async def post_remove(request):

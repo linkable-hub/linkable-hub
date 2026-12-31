@@ -28,7 +28,7 @@ GONE_S = 120                 # after a restart: how long to wait for Home Assist
 MAX_FOUND = 64
 SPARE_NUMBERS = 4            # how many free numbers a search tries that is not about a new lamp
 ACTIVE = ("searching", "joining")
-APART = "The bridge that this one is linked to is not added here. Add it first, so that no lamp number is used twice."
+APART = "This bridge is linked to one that is not added here. Add your other bridges first, so that no lamp number is used twice."
 TROUBLE = (NotReady, Refused, aiohttp.ClientError, OSError, asyncio.TimeoutError)
 
 
@@ -75,12 +75,18 @@ class Pairing:
         names = [f"{there.prefix[bridge]}_{a}" for a in (PAIR, "fastcon_stop_pairing", "fastcon_clear_pairing")]
         if not there.has_pairing(bridge) or not all(n in there.services for n in names):
             return "cannot"
-        if there.apart(bridge):                  # nobody here knows which numbers that one uses
-            return "apart"
         if there.online(bridge) is not True:
             return "offline"
         report = there.pairing_report(bridge)
-        return "busy" if report and report["on"] and not self._ours(bridge) else None
+        if report and report["on"] and not self._ours(bridge):
+            return "busy"
+        return "apart" if there.apart(bridge) else None              # nobody here knows which numbers that one uses
+
+    def _check_bridge(self, bridge):
+        problem = self.bridge_problem(bridge)
+        if problem:
+            raise Problem({"busy": "This bridge is searching or pairing already. Stop that first.", "offline": "This bridge is offline.", "apart": APART}
+                          .get(problem, "This bridge cannot pair lamps from here."))
 
     def _ours(self, bridge):
         return self.session is not None and self.session.state in ACTIVE and self.session.bridge == bridge
@@ -108,6 +114,14 @@ class Pairing:
             partners.update({bridge: now, now: bridge})
             self.hub.store.dirty = True
         return [bridge, partners[bridge]] if bridge in partners else [bridge]
+
+    def forget_wrong_partners(self):
+        """A remembered pair does not count any more when both bridges still have a link, and nobody can say now that it is the one between them."""
+        there, partners = self.hub.world, self.hub.store["partners"]
+        links = there.links()
+        for bridge in [b for b, other in partners.items() if b in links and other in links and there.other_end(b) != other]:
+            del partners[bridge]
+            self.hub.store.dirty = True
 
     @staticmethod
     def entries(network):
@@ -187,10 +201,7 @@ class Pairing:
             raise Problem(f"The key of {changing.name} is being changed. Finish that first. Its lamps are paired again on the page of that change.")
         if bridge not in self.hub.there().bridges or network is None:
             raise Problem("Choose a bridge and a network.")
-        problem = self.bridge_problem(bridge)
-        if problem:
-            raise Problem({"busy": "This bridge is searching or pairing already. Stop that first.", "offline": "This bridge is offline.", "apart": APART}
-                          .get(problem, "This bridge cannot pair lamps from here."))
+        self._check_bridge(bridge)
         # The bridge wants a free number for a search as well, although nobody gets it.
         problem = self.number_problem(bridge, network, number, network.unsure[number].device_id if number in network.unsure else None)
         if problem:
@@ -226,8 +237,7 @@ class Pairing:
         """Searches for a lamp of this network that gets the other key. Nobody gets anything from the search."""
         self.hub.networks.settle()
         network, lamp = self.hub.rekey.check_move(network_id, number, bridge)
-        if self.bridge_problem(bridge):
-            raise Problem("This bridge is searching or pairing already. Stop that first.")
+        self._check_bridge(bridge)
         self._nothing_runs()
         # The bridge refuses a number it knows with another key. It may know more of them than the add-on, so there are a few tries.
         spare = self.spare(bridge)

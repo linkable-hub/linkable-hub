@@ -456,6 +456,16 @@ class Networks:
             self._save({**self._networks, **new}, None)
         return list(new.values())
 
+    def back_to(self, networks):
+        """Puts back what all() returned before a step that failed. Whether it could be saved, too; in memory it is there in any case."""
+        self._networks = {n.id: n for n in networks}
+        self.revision += 1
+        try:
+            self._save(self._networks, None)
+        except NotSaved:
+            return False
+        return True
+
     def _quiet(self):
         self.settle()
         if self.pending or any(n.change for n in self._networks.values()):

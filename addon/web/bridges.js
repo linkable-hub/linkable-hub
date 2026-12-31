@@ -34,7 +34,8 @@ export function bridgesPage(ctx) {
     b.bluetooth && h("p", {class: "quiet"}, "The Bluetooth adapter of the computer that runs Home Assistant."),
     b.link && rows([["Linked to", b.link.to], ["Other bridge heard", age(b.link.heardAt, now)],
       ["Messages", b.link.sent === null && b.link.received === null ? null : `${b.link.sent?.toLocaleString("en-US") ?? "?"} sent, ${b.link.received?.toLocaleString("en-US") ?? "?"} received`]]),
-    b.link && !b.link.to && h("p", {class: "quiet"}, b.link.apart ? `Linked to ${b.link.apart}, which is not added here. Add it too, so that a lamp of both is listed once.` : "The bridge does not say which one. The add-on keeps their lamps apart."),
+    b.link && !b.link.to && h("p", {class: "quiet"}, b.link.apart ? b.link.apart.sure ? `Linked to ${b.link.apart.names[0]}, which is not added here. Add it too, so that a lamp of both is listed once.`
+      : `Perhaps linked to ${b.link.apart.names.join(" or ")}, not added here. It cannot pair a lamp until you add ${b.link.apart.names.length === 1 ? "that one" : "them"}.` : "The bridge does not say which one. The add-on keeps their lamps apart."),
     modes(b) && modeLine(modes(b), ctx), removeButton(b, ctx));
   const one = b => {
     const shown = open.has(b.id), [kind, state] = ONLINE(b), last = b.online === false && age(b.reportAt, now);

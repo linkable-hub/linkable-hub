@@ -13,10 +13,12 @@ const unread = () => ({text: "", password: "", locked: false, busy: false, found
 let form = fresh(), file = unread();
 export function forgetStartOver() { form = fresh(); file = unread(); }
 
+const leftOut = n => `Left out ${count(n, "number")} that another light of the bridge has now.`;
+
 // -- the bridges page ------------------------------------------------------------------------------------------------------
 export function foundBridges({view, act}) {
   if (!view.found.length) return null;
-  const add = some => act.call("bridges/add", {bridges: some.map(b => b.id)}).then(done => done && toast(`${count(some.length, "bridge")} added.`));
+  const add = some => act.call("bridges/add", {bridges: some.map(b => b.id)}).then(done => done && toast(`${count(some.length, "bridge")} added.${done.leftOut ? ` ${leftOut(done.leftOut)}` : ""}`));
   const one = b => card({class: "card go"}, h("div", null, h("h3", null, b.name),
     h("p", {class: "quiet"}, [count(b.lamps, "light"), b.model, b.online === false && "offline"].filter(Boolean).join(" · "))),
   h("button", {type: "button", class: "tonal", k: `add-${b.id}`, "aria-label": `Add ${b.name}`, onclick: () => add([b])}, icon("add"), "Add"));
@@ -31,7 +33,7 @@ export const backupLinks = () => h("nav", {class: "links-row", "aria-label": "Ba
   h("a", {class: "tonal", href: "#/restore", k: "restore"}, icon("down"), "Restore a backup"));
 
 export const removeButton = (b, {act}) => h("button", {type: "button", class: "plain bad", k: `remove-${b.id}`, onclick: () => confirmFirst(`Remove ${b.name} from this page?`, [
-  "The page does not show or control it and its lights any more.",
+  "The page does not show or control it and its lights any more, and it gets no new key.",
   "Home Assistant, the bridge and the lamps stay as they are.",
   "It goes to Bridges found, where you can add it again. What you have set for its lights stays saved."], "Remove",
 () => act.call("bridges/remove", {bridge: b.id}).then(done => done && toast(`${b.name} is off the page.`)))}, "Remove from this page");
@@ -96,11 +98,11 @@ export function startOverPage(ctx) {
       tick("keep", "Keep the networks and their keys", view.startOver.ownLights ? "They have to stay: they make the lights of this computer's Bluetooth in Home Assistant."
         : form.keep ? "Best for most people." : "They are deleted here. Only the backup has them then.", view.startOver.ownLights && {checked: true, disabled: true}),
       h("button", {type: "button", class: "primary", k: "clear", disabled: form.busy || !form.mark || !form.have, onclick: () => confirmFirst("Start over?", [
-        "Off this page: all bridges and lights, their order, the numbers and kinds you typed, your answers about the same lamp, chosen bridges, places on the map, the picture and the map service.",
+        "Off this page: all bridges and lights, their order, the numbers and kinds you typed, your answers about the same lamp, which of a lamp's lights the add-on uses, places on the map, the picture and the map service.",
         "Back when you add your bridges: lights, groups and areas, from Home Assistant.",
-        "Back from the backup: all that you had set here.",
+        "Back from the backup: what you had set in this add-on.",
         keep ? "The networks and their keys stay." : "The networks and their keys are deleted here. Without the backup nobody can get the keys back.",
-        "No lamp gets a command. An effect or show that runs goes on."], "Start over", clear)}, icon("refresh"), "Start over")))};
+        "What a bridge has saved itself stays there. No lamp gets a command. An effect or show that runs goes on."], "Start over", clear)}, icon("refresh"), "Start over")))};
 }
 
 // -- restore -------------------------------------------------------------------------------------------------------------------
@@ -127,9 +129,9 @@ export function restorePage(ctx) {
   if (f) {
     const absent = f.networks.filter(n => !n.here);
     const has = [f.order && `Order of ${count(f.order, "light")}`, f.numbers && count(f.numbers, "typed lamp number"), f.kinds && `${count(f.kinds, "light")} marked as lamp or group`,
-      f.same && count(f.same, "answer about the same lamp", "answers about the same lamp"), f.pins && count(f.pins, "chosen bridge for a lamp", "chosen bridges for lamps"),
+      f.same && count(f.same, "answer about the same lamp", "answers about the same lamp"), f.pins && count(f.pins, "choice of the light to use for a lamp", "choices of the light to use for a lamp"),
       f.picture && "The picture of the property", f.places && `${count(f.places, "place")} on the picture`, f.ground && `${count(f.ground, "place")} on the map`,
-      f.source && "The map service, turned on again", ...absent.map(n => `Network ${n.name} with its key, ${count(n.lamps, "lamp")}`)].filter(Boolean);
+      f.source.length > 0 && `The map service, turned on again. The page then asks ${f.source.join(", ")}`, ...absent.map(n => `Network ${n.name} with its key, ${count(n.lamps, "lamp")}`)].filter(Boolean);
     const restore = async () => {
       const mine = file;
       mine.busy = true;
@@ -137,7 +139,7 @@ export function restorePage(ctx) {
       const done = await act.call("backup/restore", {ticket: f.ticket});
       mine.busy = false;
       if (!done) { render(); return; }
-      toast(done.leftOut ? `Restored. Left out ${count(done.leftOut, "number")} that another light of the bridge has now.` : "Restored.");
+      toast(done.leftOut ? `Restored. ${leftOut(done.leftOut)}` : "Restored.");
       go("#/bridges");
     };
     return {top, body: h("div", {class: "page"},
@@ -152,7 +154,7 @@ export function restorePage(ctx) {
           h("button", {type: "button", class: "primary", k: "go", disabled: file.busy, onclick: restore}, file.busy ? "Restoring…" : "Restore")]), another)};
   }
   return {top, body: h("div", {class: "page"},
-    card(null, h("p", null, "Brings back what Home Assistant cannot tell: the order, numbers and kinds you typed, your answers about the same lamp, chosen bridges, the map and missing networks."),
+    card(null, h("p", null, "Brings back what Home Assistant cannot tell: the order, numbers and kinds you typed, your answers about the same lamp, which of a lamp's lights to use, the map and missing networks."),
       h("p", {class: "quiet between"}, "Add your bridges first. You see what is in the file before anything changes."),
       h("label", {class: "primary file"}, icon("down"), file.busy ? "Reading…" : "Choose the file", h("input", {type: "file", k: "file", disabled: file.busy, "aria-label": "Choose the file",
         onchange: async e => {

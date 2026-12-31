@@ -28,8 +28,13 @@ class StartOver(unittest.TestCase):
         if os.environ.get("SHOTS"):
             page.screenshot(path=pathlib.Path(os.environ["SHOTS"]) / f"{name}.png", full_page=True)
 
+    def answers(self, page):
+        """The dialog does not take a click right after it opens, not even on Cancel."""
+        page.get_by_role("dialog").locator("[aria-disabled]").wait_for(state="detached")
+
     def yes(self, page, text):
-        page.get_by_role("dialog").get_by_role("button", name=text, exact=True).and_(page.locator("[aria-disabled]")).wait_for(state="detached")
+        page.get_by_role("dialog").get_by_role("button", name=text, exact=True).wait_for()
+        self.answers(page)
         page.get_by_role("dialog").get_by_role("button", name=text, exact=True).click()
 
     def lights(self, page):
@@ -74,7 +79,9 @@ class StartOver(unittest.TestCase):
                 if os.environ.get("SHOTS"):
                     page.wait_for_timeout(700)
                     page.screenshot(path=pathlib.Path(os.environ["SHOTS"]) / f"2-confirm-{scheme}-{width}.png")
+                self.answers(page)
                 dialog.get_by_role("button", name="Cancel").click()
+                expect(dialog).to_have_count(0)
                 self.assertEqual(self.sent("start-over"), [])
                 clear.click()
                 self.yes(page, "Start over")
@@ -110,6 +117,7 @@ class StartOver(unittest.TestCase):
                     page.get_by_label("Password").fill("a good password")
                     page.get_by_role("button", name="Open").click()
                 expect(page.get_by_text("typed lamp number")).to_be_visible()
+                expect(page.get_by_text("The map service, turned on again.")).to_have_count(0)
                 page.evaluate("document.getElementById('toast').className = ''")
                 shot("5-restore")
                 page.get_by_role("button", name="Restore", exact=True).click()
@@ -126,6 +134,7 @@ class StartOver(unittest.TestCase):
         first.get_by_role("button", name=f"Details of {name}").click()
         page.get_by_role("button", name="Remove from this page").first.click()
         expect(page.get_by_role("dialog").get_by_text("Home Assistant, the bridge and the lamps stay as they are.")).to_be_visible()
+        expect(page.get_by_role("dialog").get_by_text("it gets no new key.")).to_be_visible()
         self.yes(page, "Remove")
         expect(page.locator(".found").get_by_role("heading", name=name)).to_be_visible()
         expect(page.locator(".card.bridge")).to_have_count(1)
@@ -138,6 +147,32 @@ class StartOver(unittest.TestCase):
         page.get_by_role("button", name="Add all").click()
         expect(page.locator(".card.bridge")).to_have_count(2)
         self.assertEqual(len(self.sent("bridges/add")[-1]["bridges"]), 2)
+
+    def test_what_the_page_says_before_it_restores(self):
+        """The server of the map service, and not that a choice comes back which a bridge keeps itself."""
+        saved = {"imagery": {"source": {"preset": "usgs"}}, "pins": {"light.oak_1": 5}, "order": ["light.oak_1"]}
+        file = json.dumps({"format": "linkable-hub-backup", "version": 1, "created": "2026-01-31T12:00:00Z", "saved": saved, "networks": {"version": 4, "networks": [], "pending": None}, "picture": None})
+        page = self.open("#/restore", width=360)
+        page.locator("input[type=file]").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": file.encode()})
+        expect(page.get_by_text("The map service, turned on again. The page then asks basemap.nationalmap.gov, imagery.nationalmap.gov")).to_be_visible()
+        expect(page.get_by_text("1 choice of the light to use for a lamp")).to_be_visible()
+        expect(page.get_by_text("chosen bridge")).to_have_count(0)
+        self.looks_right(page, "6-map-service")
+
+    def test_a_link_to_one_that_is_not_added(self):
+        def prepare(sure, some):
+            def answer(route):
+                state = route.fetch().json()
+                for b in (state.get("view") or {}).get("bridges", []):
+                    if b["link"]:
+                        b["link"].update(to=None, apart={"names": some, "sure": sure})
+                route.fulfill(json=state)
+            return lambda page: page.route("**/api/state*", answer)
+        for sure, some, text in ((True, ["South"], "Linked to South, which is not added here."), (False, ["East", "South"], "Perhaps linked to East or South, not added here. It cannot pair a lamp until you add them."),
+                                 (False, ["South"], "Perhaps linked to South, not added here. It cannot pair a lamp until you add that one.")):
+            page = self.open("#/bridges", prepare=prepare(sure, some))
+            page.get_by_role("button", name="Details of").first.click()
+            expect(page.get_by_text(text)).to_be_visible()
 
     def test_a_file_that_is_no_backup(self):
         page = self.open("#/restore")
