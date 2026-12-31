@@ -36,6 +36,9 @@ Experimental features that live on unreleased branches are listed once they reac
   your internet address and where your home is. Tested with made-up lamps only. See [its documentation](addon/DOCS.md#network-map).
 - **Add-on: compact bridge cards.** One card for each bridge with its lights and signals; the rest is behind an arrow. Network map, networks and help are three small
   buttons at the top.
+- **Add-on: add bridges, back up, start over. Not tried with a real Home Assistant yet.** After an update all your bridges are there as before. A bridge that comes later is
+  under "Bridges found" until you add it, and you can take one off the page. "Backup and start over" saves your settings, the picture and the networks in one file, empties the page and brings back
+  what you set. The file has your keys. Home Assistant, bridges and lamps stay as they are. See [its documentation](addon/DOCS.md#backup-and-start-over).
 - **OpenStreetMap for the network map.** A street map of the whole world, next to the satellite pictures of the United States. It is off until you choose it.
 - **One button for the beta add-on.** The button on the beta's pages adds the beta to Home Assistant.
 - **A beta to try the next version early.** `@beta` for the firmware, `#beta` at the end of the repository address for the add-on, and
