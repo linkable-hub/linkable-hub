@@ -15,7 +15,7 @@ Unless it says otherwise, none of this is in the firmware yet, and there are no 
 - **Confirmed commands for the normal light controls,** not only for groups and actions. Built
   ([Delivery manager](protocols/fastcon.md#delivery-manager-opt-in)), tried on one lamp.
 - **Normal light controls through the second bridge,** for lamps the first one can't reach. Built
-  ([Two bridges](BRIDGE_LINK.md#lights-that-send-from-the-second-bridge)), not tried on real lamps yet.
+  ([Two bridges](BRIDGE_LINK.md#lights-that-send-from-the-second-bridge)), tried on five lamps.
 
 **0.3.0: easier to install, plus power, effects and timers**
 - **Install from a web page.** Plug the ESP32 into a computer, open a page in the browser and flash ready-made firmware, the way

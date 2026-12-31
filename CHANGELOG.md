@@ -34,7 +34,7 @@ Experimental features that live on unreleased branches are listed once they reac
   the way back: [docs/BETA.md](docs/BETA.md). For contributors: work now goes to the branch `beta`; from 0.2.0 on `main` has releases only.
 - **Normal light controls through the second bridge.** With two linked bridges, `send_from: other` on a light lets the
   second bridge send its commands; if the link is down, the first one does. The default is as before. When both bridges
-  send to one lamp, it can ignore a command now and then. Not tried on real lamps yet. See
+  send to one lamp, it can ignore a command now and then. Tried with two bridges and five lamps. See
   [the documentation](docs/BRIDGE_LINK.md#lights-that-send-from-the-second-bridge).
 - **FastCon: confirmed commands for the light of a single lamp (`confirm: true`, needs `delivery:`).** The bridge asks the
   lamp whether it shows the last change and sends it again if not, as it already does for groups and `fastcon_lamp_set`. For

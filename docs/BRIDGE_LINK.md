@@ -160,7 +160,9 @@ bridge_link:
 ## Lights that send from the second bridge
 
 A lamp that only the secondary reaches can still have its normal light in Home Assistant. The light stays in the
-primary's YAML and gets `send_from`. It works in host tests; it has not been tried on real lamps yet.
+primary's YAML and gets `send_from`. Tried on two ESP32-S3 bridges and five RGBW lamps, at a link signal
+of about -77 dBm: the secondary confirmed all 60 commands as sent, typically after 0.2 seconds and at most 0.4. That says nothing
+about whether the lamps heard them. Group lights and a link that drops are tried in host tests only.
 
 ```yaml
 light:
