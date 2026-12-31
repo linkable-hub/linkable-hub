@@ -31,7 +31,7 @@ wifi:
   reboot_timeout: 1h   # not 0s: a restart is the only cure for stuck Wi-Fi (docs/BRIDGE_LINK.md)
 
 packages:
-  melk: !include ../packages/melk.yaml
+  elk_bledom: !include ../packages/elk_bledom.yaml
   fastcon: !include ../packages/fastcon.yaml
   bridge_link: !include ../packages/bridge_link_primary.yaml
 
@@ -50,7 +50,7 @@ light:
   state_from_replies: true
   default_transition_length: 0s
   gamma_correct: 1.0
-- platform: melk
-  melk_id: melk_controller
+- platform: elk_bledom
+  elk_bledom_id: elk_bledom_controller
   mac_address: BE:28:4A:00:00:00   # your MELK lamp's Bluetooth address
   name: "Floor lamp"

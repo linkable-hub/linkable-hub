@@ -10,10 +10,10 @@ Add the block to turn it on (it is off, and not compiled, without it):
         name: "Self-test"
 
 Then run it from an API action or a button: id(self_test).start_fastcon(5) or
-id(self_test).start_melk("BE:28:4A:00:00:00"). packages/self_test.yaml has the actions and the Home Assistant
+id(self_test).start_elk_bledom("BE:28:4A:00:00:00"). packages/self_test.yaml has the actions and the Home Assistant
 event. What it sends and what the report holds: docs/SELF_TEST.md.
 
-It finds the fastcon and melk components in the same firmware by itself; each start_* is compiled only when that
+It finds the fastcon and elk_bledom components in the same firmware by itself; each start_* is compiled only when that
 protocol is in the firmware.
 """
 import re
@@ -92,12 +92,13 @@ async def to_code(config):
     if fastcon_conf is not None:
         cg.add_define("USE_BRIDGE_SELF_TEST_FASTCON")
         cg.add(var.set_fastcon(await cg.get_variable(fastcon_conf[CONF_ID])))
-    melk_conf = _first(CORE.config.get("melk"))
-    if melk_conf is not None:
-        cg.add_define("USE_BRIDGE_SELF_TEST_MELK")
-        cg.add(var.set_melk(await cg.get_variable(melk_conf[CONF_ID])))
-    if fastcon_conf is None and melk_conf is None:
-        raise cv.Invalid("bridge_self_test needs the fastcon or melk component in the same firmware")
+    # `melk:` is the older name of the same block
+    elk_bledom_conf = _first(CORE.config.get("elk_bledom") or CORE.config.get("melk"))
+    if elk_bledom_conf is not None:
+        cg.add_define("USE_BRIDGE_SELF_TEST_ELK_BLEDOM")
+        cg.add(var.set_elk_bledom(await cg.get_variable(elk_bledom_conf[CONF_ID])))
+    if fastcon_conf is None and elk_bledom_conf is None:
+        raise cv.Invalid("bridge_self_test needs the fastcon or elk_bledom component in the same firmware")
 
     if CONF_SUMMARY in config:
         sensor = await text_sensor.new_text_sensor(config[CONF_SUMMARY])

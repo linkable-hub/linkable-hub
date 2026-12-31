@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Chris Valentino
 """TEMPLATE: ESPHome component for a new lamp protocol. Rename and fill in.
 
-Mirrors components/melk/__init__.py, including the non-obvious BLE wiring: a GATT client without
+Mirrors components/elk_bledom/__init__.py, including the non-obvious BLE wiring: a GATT client without
 esp32_ble_tracker needs the USE_ESP32_BLE_CLIENT define, the GATTC/GATTS sdkconfig options, a registered
 event handler, and a reserved connection slot. Replace every TEMPLATE marker.
 """

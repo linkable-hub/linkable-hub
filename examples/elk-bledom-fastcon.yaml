@@ -1,5 +1,5 @@
 # One firmware for both protocols: a MELK lamp and a FastCon / BRMesh lamp on the same ESP32.
-# melk uses one BLE connection slot; fastcon advertises and uses none (components/README.md).
+# elk_bledom uses one BLE connection slot; fastcon advertises and uses none (components/README.md).
 esphome:
   name: ble-bridge-multi
   friendly_name: BLE Bridge
@@ -25,12 +25,12 @@ wifi:
   power_save_mode: none   # keeps BLE and Wi-Fi coexistence reliable
 
 packages:
-  melk: !include ../packages/melk.yaml
+  elk_bledom: !include ../packages/elk_bledom.yaml
   fastcon: !include ../packages/fastcon.yaml
 
 light:
-- platform: melk
-  melk_id: melk_controller
+- platform: elk_bledom
+  elk_bledom_id: elk_bledom_controller
   mac_address: BE:28:4A:00:00:00   # your MELK lamp's Bluetooth address
   name: "Floor lamp"
 - platform: fastcon

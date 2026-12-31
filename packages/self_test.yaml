@@ -3,7 +3,7 @@
 # compatibility report.
 # Include it after the protocol package(s):
 #   packages:
-#     fastcon: !include packages/fastcon.yaml     # and/or melk
+#     fastcon: !include packages/fastcon.yaml     # and/or elk_bledom
 #     self_test: !include packages/self_test.yaml
 # Without this package (or another `bridge_self_test:` block) nothing of the self-test is compiled in.
 external_components:
@@ -41,7 +41,7 @@ api:
     variables:
       mac: string
     then:
-    - lambda: id(self_test).start_melk(mac);
+    - lambda: id(self_test).start_elk_bledom(mac);
   # Stops a running test and puts the lamp back as it was.
   - action: self_test_cancel
     then:
@@ -58,4 +58,4 @@ api:
 #   name: "Self-test: Floor lamp"
 #   entity_category: diagnostic
 #   on_press:
-#   - lambda: id(self_test).start_melk("BE:28:4A:00:00:00");
+#   - lambda: id(self_test).start_elk_bledom("BE:28:4A:00:00:00");

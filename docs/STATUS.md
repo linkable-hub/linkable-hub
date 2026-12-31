@@ -26,8 +26,8 @@
 | Two linked bridges (opt-in) | 0.1.0 | 0.1.0 | works, experimental | more than two bridges | 0.4.0 |
 | A light that sends from the second bridge (`send_from: other`, opt-in) | - | - | built; worked with two bridges and five lamps | try group lights and a dropped link | 0.2.0 |
 | Lamps know their power source (such as a smart switch) | - | - | not built yet | build it; then power-cycle a circuit and pair its lamps in one step | 0.3.0 |
-| **MELK** | | | | | |
-| On/off, brightness, RGB color | 0.1.0 | 0.1.0 | works on MELK-OA21 | reports from other models | |
+| **ELK-BLEDOM (MELK lamps)** | | | | | |
+| On/off, brightness, RGB color | 0.1.0 | 0.1.0 | works on MELK-OA21 | reports from other models, also `ELK-` ones (same family, not tested) | |
 | Scenes and effects | 0.1.0 | 0.1.0 | the Rainbow scene is checked; the others are sent as the app sends them | check them one by one | |
 | Read a lamp's state back | - | - | no way found | | |
 | Control of single LEDs | - | - | no live command found | | |
@@ -59,7 +59,7 @@
      access point once it is connected. The downside: the bridge can stay on a weak one.
 - **MELK:** on/off, RGB color, brightness and the Rainbow scene (11) are verified on a MELK-OA21. The other
   27 scenes and the numbered effects (1-212) are sent exactly as the official app sends them, but are not
-  individually verified. Other MELK models are untested. No way to read a lamp's state has been found (Home Assistant shows the last state it sent; changes from the
+  individually verified. Other MELK models are untested, and so are the `ELK-` lamps of the same family. No way to read a lamp's state has been found (Home Assistant shows the last state it sent; changes from the
   app or remote are not seen) and no live per-LED control (so no WLED/xLights effects along a strip). A 20-color pattern upload
   exists but is still under investigation.
 - Notes come from watching the official apps' Bluetooth traffic, studying the apps for interoperability,

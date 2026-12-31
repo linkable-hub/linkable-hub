@@ -4,11 +4,11 @@
 #include <vector>
 #include <cstdio>
 #include <cstdint>
-static const size_t MELK_MAX_FRAMES = 32;
+static const size_t ELK_BLEDOM_MAX_FRAMES = 32;
 #include "parse.inc"
 int fails=0;
 void t(const char*in, const char*expect_err, size_t nframes){
-  std::vector<std::vector<uint8_t>> o; const char*e=melk_parse_frames(in,o);
+  std::vector<std::vector<uint8_t>> o; const char*e=elk_bledom_parse_frames(in,o);
   bool ok = (expect_err==nullptr) ? (e==nullptr && o.size()==nframes) : (e!=nullptr && o.empty());
   printf("%s  [%s] -> %s, %zu frames\n", ok?"ok  ":"FAIL", in, e?e:"null", o.size()); if(!ok) fails++;
 }

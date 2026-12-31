@@ -393,7 +393,7 @@ namespace esphome
             // The key number that lamps without a number of their own are on.
             uint8_t base_kvno() const { return base_kvno_(); }
             bool is_pairing_lamps() const { return pairing_ && !listen_only_; }  // not a listen
-            // Scan sharing with another component (melk's MELK scan; wired by components/melk/__init__.py). Both use the
+            // Scan sharing with another component (elk_bledom's MELK scan; wired by components/elk_bledom/__init__.py). Both use the
             // one Bluedroid scanner, with their own parameters, so only one scans at a time:
             // - scan_busy_reason(): why FastCon has a scan (pairing, listen, pairing watch), or nullptr when it has
             //   none. The other component refuses to start while this is set.

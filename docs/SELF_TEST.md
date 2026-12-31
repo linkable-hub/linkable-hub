@@ -12,7 +12,7 @@ Add the package after your protocol package(s) and flash once:
 
 ```yaml
 packages:
-  fastcon: !include packages/fastcon.yaml      # and/or melk
+  fastcon: !include packages/fastcon.yaml      # and/or elk_bledom
   self_test: !include packages/self_test.yaml
 ```
 
@@ -33,7 +33,7 @@ button:
   entity_category: diagnostic
   on_press:
   - lambda: id(self_test).start_fastcon(1);                      # the lamp's light_id
-  # or: id(self_test).start_melk("BE:28:4A:00:00:00");           # the lamp's address
+  # or: id(self_test).start_elk_bledom("BE:28:4A:00:00:00");           # the lamp's address
 ```
 
 Settings in the `bridge_self_test:` block: `step_interval` (time per step, default 2.5 s) and

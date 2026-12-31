@@ -25,11 +25,11 @@ wifi:
   power_save_mode: none   # keeps BLE and Wi-Fi coexistence reliable
 
 packages:
-  melk: !include ../packages/melk.yaml
+  elk_bledom: !include ../packages/elk_bledom.yaml
   bluetooth_proxy: !include ../packages/bluetooth_proxy.yaml
 
 light:
-- platform: melk
-  melk_id: melk_controller
+- platform: elk_bledom
+  elk_bledom_id: elk_bledom_controller
   mac_address: BE:28:4A:00:00:00   # your lamp's Bluetooth address
   name: "Floor lamp"

@@ -12,7 +12,7 @@ spec.loader.exec_module(check)
 
 ON = {"platform": "fastcon", "state_from_replies": True}
 OFF = {"platform": "fastcon", "state_from_replies": False}
-OTHER = {"platform": "melk"}
+OTHER = {"platform": "elk_bledom"}
 CASES = [
     (None, True),
     ([], True),

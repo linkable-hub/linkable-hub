@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
-// Host test for MelkController (melk.cpp) and MelkLight (melk_light.cpp) against a fake ESP-IDF GATT client,
-// a fake ESPHome LightState (tests/melk/fake/) and a fake clock: connect, frame choice per connection, write
+// Host test for ElkBledomController (elk_bledom.cpp) and ElkBledomLight (elk_bledom_light.cpp) against a fake ESP-IDF GATT client,
+// a fake ESPHome LightState (tests/elk_bledom/fake/) and a fake clock: connect, frame choice per connection, write
 // errors, stay-connected reconnects and backoff, transitions, the MELK scan (passive, refusals, no connects), and
 // on_status callbacks that call back into the controller.
 #include <cstdio>
 #include <string>
 #include <vector>
-#include "melk.h"
-#include "melk_light.h"
+#include "elk_bledom.h"
+#include "elk_bledom_light.h"
 #include "esphome/core/hal.h"
 
 using namespace esphome;
-using namespace esphome::melk;
+using namespace esphome::elk_bledom;
 typedef std::vector<uint8_t> F;
 
 uint32_t esphome::fake_millis = 1000;
@@ -115,7 +115,7 @@ static uint16_t next_conn = 1;
 static uint16_t cur_conn = 0;
 
 struct Rig {
-  MelkController c;
+  ElkBledomController c;
   std::vector<std::string> statuses;
   explicit Rig(uint32_t idle) {
     calls.clear();
@@ -170,7 +170,7 @@ struct Rig {
     ev(ESP_GATTC_DISCONNECT_EVT, p);
   }
   // First use: queue a state, register, open, connect and send it.
-  void first_connect(const uint8_t mac[6], const MelkSnap &s) {
+  void first_connect(const uint8_t mac[6], const ElkBledomSnap &s) {
     c.write_state(mac, true, s);
     run(20);
     reg_ok();
@@ -179,11 +179,11 @@ struct Rig {
     run(400);
   }
   // MELK scan helpers: the stack's confirmations and one advert.
-  std::vector<MelkScanSummary> done;
-  std::vector<MelkSeen> seen;
+  std::vector<ElkBledomScanSummary> done;
+  std::vector<ElkBledomSeen> seen;
   void watch_scan() {
-    c.add_on_scan_done_callback([this](const MelkScanSummary &x) { this->done.push_back(x); });
-    c.add_on_scan_seen_callback([this](const MelkSeen &x) { this->seen.push_back(x); });
+    c.add_on_scan_done_callback([this](const ElkBledomScanSummary &x) { this->done.push_back(x); });
+    c.add_on_scan_seen_callback([this](const ElkBledomSeen &x) { this->seen.push_back(x); });
   }
   void gap(esp_gap_ble_cb_event_t e, int status = ESP_BT_STATUS_SUCCESS) {
     esp_ble_gap_cb_param_t p{};
@@ -226,13 +226,13 @@ static std::vector<Call> kind_since(size_t m, const char *k) {
     if (calls[i].kind == k) v.push_back(calls[i]);
   return v;
 }
-static std::vector<F> full(const MelkSnap &s) {
-  return {melk_frame_power(true), melk_frame_rgb(s.r, s.g, s.b), melk_frame_brightness(s.pct)};
+static std::vector<F> full(const ElkBledomSnap &s) {
+  return {elk_bledom_frame_power(true), elk_bledom_frame_rgb(s.r, s.g, s.b), elk_bledom_frame_brightness(s.pct)};
 }
 
 int main() {
-  const MelkSnap red50 = melk_snap(1, 0, 0, 0.5f, 1), red80 = melk_snap(1, 0, 0, 0.8f, 1),
-                 blue80 = melk_snap(0, 0, 1, 0.8f, 1), blue50 = melk_snap(0, 0, 1, 0.5f, 1);
+  const ElkBledomSnap red50 = elk_bledom_snap(1, 0, 0, 0.5f, 1), red80 = elk_bledom_snap(1, 0, 0, 0.8f, 1),
+                 blue80 = elk_bledom_snap(0, 0, 1, 0.8f, 1), blue50 = elk_bledom_snap(0, 0, 1, 0.5f, 1);
 
   // 1. Default mode: full state on a new link, then only what changed; a failed write forgets the state (C2).
   {
@@ -244,11 +244,11 @@ int main() {
     m = mark();
     r.c.write_state(A, true, red80);
     r.run(300);
-    CHECK(writes_since(m) == (std::vector<F>{melk_frame_brightness(80)}));
+    CHECK(writes_since(m) == (std::vector<F>{elk_bledom_frame_brightness(80)}));
     m = mark();
     r.c.write_state(A, true, blue80);
     r.run(300);
-    CHECK(writes_since(m) == (std::vector<F>{melk_frame_rgb(0, 0, 255)}));
+    CHECK(writes_since(m) == (std::vector<F>{elk_bledom_frame_rgb(0, 0, 255)}));
     // off, then on with another color: power on goes first
     r.c.write_state(A, false, blue80);
     r.run(200);
@@ -283,7 +283,7 @@ int main() {
     size_t m = mark();
     r.c.write_state(A, true, blue80);  // delta on this link: color, brightness
     r.run(20);                         // color written, brightness waits for the spacing
-    CHECK(writes_since(m) == (std::vector<F>{melk_frame_rgb(0, 0, 255)}));
+    CHECK(writes_since(m) == (std::vector<F>{elk_bledom_frame_rgb(0, 0, 255)}));
     r.drop();
     CHECK(r.has_status("disconnected"));
     r.run(20);
@@ -474,7 +474,7 @@ int main() {
     Rig r(0);
     r.first_connect(A, red50);
     size_t m = mark();
-    const MelkSnap steps[] = {red80, blue80, blue50, red80};
+    const ElkBledomSnap steps[] = {red80, blue80, blue50, red80};
     fail_code = ESP_FAIL;
     // congested twice, then a write gets through: the count starts over
     for (int i = 0; i < 2; i++) {
@@ -570,11 +570,11 @@ int main() {
     CHECK(o.size() == 1 && memcmp(o[0].mac, A, 6) == 0 && o[0].at - t0 < 1000);  // A: still the 1 s step
   }
 
-  // 14. Transitions through MelkLight::write_state (melk_light.cpp) into the controller.
+  // 14. Transitions through ElkBledomLight::write_state (elk_bledom_light.cpp) into the controller.
   {
     Rig r(10000);
     light::LightState ls;
-    MelkLight light;
+    ElkBledomLight light;
     ls.output = &light;
     light.set_controller(&r.c);
     light.set_mac("BE:28:4A:00:00:01");
@@ -606,13 +606,13 @@ int main() {
     }
     set(true, 1, 0, 0.51f, false);
     r.run(400);
-    CHECK(writes_since(m) == (std::vector<F>{melk_frame_brightness(51)}));
+    CHECK(writes_since(m) == (std::vector<F>{elk_bledom_frame_brightness(51)}));
     // L-1: the step that reaches the target fails: the transition's final write repairs the lamp
     m = mark();
-    MelkSnap last = melk_snap(1, 0, 0, 0.51f, 1);
+    ElkBledomSnap last = elk_bledom_snap(1, 0, 0, 0.51f, 1);
     for (int i = 1; i <= 125; i++) {  // 0.51 -> 0.52
       float b = 0.51f + 0.01f * i / 125.0f;
-      MelkSnap s = melk_snap(1, 0, 0, b, 1);
+      ElkBledomSnap s = elk_bledom_snap(1, 0, 0, b, 1);
       if (!(s == last)) fail_writes = 1;  // the one changed step fails
       last = s;
       set(true, 1, 0, b, true);
@@ -622,7 +622,7 @@ int main() {
     CHECK(writes_since(m).empty());
     set(true, 1, 0, 0.52f, false);
     r.run(400);
-    CHECK(writes_since(m) == full(melk_snap(1, 0, 0, 0.52f, 1)));  // state unknown after the failure: full
+    CHECK(writes_since(m) == full(elk_bledom_snap(1, 0, 0, 0.52f, 1)));  // state unknown after the failure: full
     // a repeat command with a transition: nothing while it runs, the full state once at its end
     m = mark();
     for (int i = 0; i < 60; i++) {
@@ -632,17 +632,17 @@ int main() {
     CHECK(writes_since(m).empty());
     set(true, 1, 0, 0.52f, false);
     r.run(400);
-    CHECK(writes_since(m) == full(melk_snap(1, 0, 0, 0.52f, 1)));
+    CHECK(writes_since(m) == full(elk_bledom_snap(1, 0, 0, 0.52f, 1)));
     // a repeat command without a transition: full state at once
     m = mark();
     set(true, 1, 0, 0.52f, false);
     r.run(400);
-    CHECK(writes_since(m) == full(melk_snap(1, 0, 0, 0.52f, 1)));
+    CHECK(writes_since(m) == full(elk_bledom_snap(1, 0, 0, 0.52f, 1)));
     // L1: during a transition, a write that only switches off (same color and brightness) is not a repeat
     m = mark();
     set(false, 1, 0, 0.52f, true);
     r.run(200);
-    CHECK(writes_since(m) == (std::vector<F>{melk_frame_power(false)}));
+    CHECK(writes_since(m) == (std::vector<F>{elk_bledom_frame_power(false)}));
   }
 
   // 15. W4: the in-a-row write error count starts over on a new link.
@@ -650,7 +650,7 @@ int main() {
     Rig r(0);
     r.first_connect(A, red50);
     r.run(31000);  // a good link, so its drop reconnects after 1 s
-    const MelkSnap steps[] = {red80, blue80, blue50, red80, blue80};
+    const ElkBledomSnap steps[] = {red80, blue80, blue50, red80, blue80};
     fail_code = ESP_FAIL;
     for (int i = 0; i < 2; i++) {  // two congestion errors on the first link
       fail_writes = 1;
@@ -716,7 +716,7 @@ int main() {
     CHECK(r.seen[0].count == 2 && r.seen[0].rssi_min == -70 && r.seen[0].rssi_max == -60 && r.seen[0].rssi_avg_str() == "-65.0");
     CHECK(r.seen[1].match_str() == "oui" && r.seen[1].count == 1);
     CHECK(r.seen[2].name_str() == "MELKO");
-    const MelkScanSummary &d = r.done[0];
+    const ElkBledomScanSummary &d = r.done[0];
     CHECK(d.status == "done" && d.reason.empty() && d.seconds == 3 && d.lamps == 3 && d.adverts == 4 && d.others == 1 &&
           d.dropped == 0);
     // nothing but the scanner was touched: no register, open, write, read
@@ -789,7 +789,7 @@ int main() {
     size_t m = mark();
     r.c.write_state(A, true, red80);
     r.run(300);
-    CHECK(writes_since(m) == (std::vector<F>{melk_frame_brightness(80)}));
+    CHECK(writes_since(m) == (std::vector<F>{elk_bledom_frame_brightness(80)}));
     // ... but a job for another lamp waits: the link is closed, and no new connect opens until the scan ends
     r.c.write_state(B, true, red50);
     r.run(200);
@@ -1012,7 +1012,7 @@ int main() {
     size_t m = mark();
     r.connect(A);
     r.run(400);
-    CHECK(writes_since(m) == (std::vector<F>{melk_frame_brightness(50)}));
+    CHECK(writes_since(m) == (std::vector<F>{elk_bledom_frame_brightness(50)}));
   }
   {
     Rig r(10000);  // refused at once: one answer per call, not a call inside a call
@@ -1092,7 +1092,7 @@ int main() {
     r.connect(B);
     r.run(600);
     auto want = full(blue50);
-    want.push_back(melk_frame_brightness(50));
+    want.push_back(elk_bledom_frame_brightness(50));
     CHECK(writes_since(m) == want);  // both of B's jobs, in order
     r.drop();
     r.run(20);

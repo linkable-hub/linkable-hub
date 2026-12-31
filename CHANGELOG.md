@@ -53,6 +53,11 @@ Experimental features that live on unreleased branches are listed once they reac
   from another FastCon component, no app or no ESP32.
 
 ### Changed
+- **`melk` is now called `elk_bledom`,** after the family of lamps that MELK belongs to. Configs with the old name keep working
+  unchanged, and entities keep their IDs; ESPHome shows one line about the new name. Actions and events in Home Assistant are
+  still called `melk_...`. New: the log tag, the line `protocol:` in self-test reports, and the example files
+  `elk-bledom-basic.yaml` and `elk-bledom-fastcon.yaml`. See
+  [From melk to elk_bledom](docs/protocols/elk_bledom.md#from-melk-to-elk_bledom).
 - **Light shows can be faster, and nothing asks or warns before one starts.** The bridge no longer limits flashes: a step or a move of a
   chase can take 50 ms, which is as fast as the radio sends. `flashes:` in a show file is ignored. The add-on starts shows and
   effects on the first press. See [Flashing lights](README.md#flashing-lights).

@@ -2,43 +2,43 @@
 // Copyright (c) 2026 Chris Valentino
 #if defined(USE_ESP32) && defined(USE_LIGHT)
 
-#include "melk_light.h"
+#include "elk_bledom_light.h"
 #include <algorithm>
 #include <cstring>
 #include <vector>
 #include "esphome/core/log.h"
 
 namespace esphome {
-namespace melk {
+namespace elk_bledom {
 
-static const char *const TAG = "melk.light";
+static const char *const TAG = "elk_bledom.light";
 
-static std::vector<MelkLight *> &melk_lights() {
-  static std::vector<MelkLight *> lights;
+static std::vector<ElkBledomLight *> &elk_bledom_lights() {
+  static std::vector<ElkBledomLight *> lights;
   return lights;
 }
 
-void MelkLight::set_mac(const std::string &mac) {
-  this->mac_ok_ = melk_parse_mac(mac, this->mac_);
+void ElkBledomLight::set_mac(const std::string &mac) {
+  this->mac_ok_ = elk_bledom_parse_mac(mac, this->mac_);
   if (!this->mac_ok_) ESP_LOGE(TAG, "Bad MAC '%s'", mac.c_str());
-  auto &all = melk_lights();
+  auto &all = elk_bledom_lights();
   if (std::find(all.begin(), all.end(), this) == all.end()) all.push_back(this);
 }
 
-MelkLight *MelkLight::find(const uint8_t mac[6]) {
-  for (MelkLight *l : melk_lights())
+ElkBledomLight *ElkBledomLight::find(const uint8_t mac[6]) {
+  for (ElkBledomLight *l : elk_bledom_lights())
     if (l->mac_ok_ && memcmp(l->mac_, mac, 6) == 0) return l;
   return nullptr;
 }
 
-bool MelkLight::assumed_state(bool &on, MelkSnap &snap) const {
+bool ElkBledomLight::assumed_state(bool &on, ElkBledomSnap &snap) const {
   if (!this->first_write_done_) return false;
   on = this->on_;
   snap = this->snap_;
   return true;
 }
 
-light::LightTraits MelkLight::get_traits() {
+light::LightTraits ElkBledomLight::get_traits() {
   auto traits = light::LightTraits();
   traits.set_supported_color_modes({light::ColorMode::RGB});
   return traits;
@@ -55,14 +55,14 @@ light::LightTraits MelkLight::get_traits() {
 // - Flash and transitions: each step is a color/brightness change, so a transition during an effect ends the effect
 //   at its first changed color step (a brightness-only fade just sends brightness frames, coalesced).
 // - Turn-off: ESPHome stops the effect itself, then write_state sends power off.
-void MelkLight::write_state(light::LightState *state) {
+void ElkBledomLight::write_state(light::LightState *state) {
   this->write_count_++;
   const auto &v = state->current_values;
-  MelkSnap now = melk_snap(v.get_red(), v.get_green(), v.get_blue(), v.get_brightness(), v.get_color_brightness());
+  ElkBledomSnap now = elk_bledom_snap(v.get_red(), v.get_green(), v.get_blue(), v.get_brightness(), v.get_color_brightness());
   uint32_t idx = state->get_current_effect_index();
   bool changed = idx != this->seen_effect_;
-  MelkSnap prev = this->snap_;
-  bool same = melk_same_write(v.is_on(), now, this->on_, prev);
+  ElkBledomSnap prev = this->snap_;
+  bool same = elk_bledom_same_write(v.is_on(), now, this->on_, prev);
   this->seen_effect_ = idx;
   this->snap_ = now;
   this->on_ = v.is_on();
@@ -71,45 +71,45 @@ void MelkLight::write_state(light::LightState *state) {
     if (!this->send_on_boot_) return;  // the boot restore: never command the lamp for it
   }
   if (!this->mac_ok_ || this->controller_ == nullptr) return;
-  switch (melk_light_action(idx != 0, changed, v.is_on(), prev, now)) {
-    case MelkAction::LIGHT_FRAMES:
+  switch (elk_bledom_light_action(idx != 0, changed, v.is_on(), prev, now)) {
+    case ElkBledomAction::LIGHT_FRAMES:
     {
       // Transition passes that repeat the previous state send nothing; a transition's final write is sent
-      // marked, so the controller drops it only if that state was already sent on this link (melk_write_kind).
-      // Otherwise the controller sends only what changed when the lamp is known to be on (melk_state_frames).
-      MelkWrite kind = melk_write_kind(same, state->is_transformer_active(), this->fading_);
-      if (kind == MelkWrite::SKIP) break;
-      this->controller_->write_state(this->mac_, v.is_on(), now, kind == MelkWrite::FADE_END);
+      // marked, so the controller drops it only if that state was already sent on this link (elk_bledom_write_kind).
+      // Otherwise the controller sends only what changed when the lamp is known to be on (elk_bledom_state_frames).
+      ElkBledomWrite kind = elk_bledom_write_kind(same, state->is_transformer_active(), this->fading_);
+      if (kind == ElkBledomWrite::SKIP) break;
+      this->controller_->write_state(this->mac_, v.is_on(), now, kind == ElkBledomWrite::FADE_END);
       break;
     }
-    case MelkAction::BRIGHTNESS_ONLY:
-      this->controller_->write_frames(this->mac_, {melk_frame_brightness(now.pct)}, MELK_TAG_BRIGHTNESS);
+    case ElkBledomAction::BRIGHTNESS_ONLY:
+      this->controller_->write_frames(this->mac_, {elk_bledom_frame_brightness(now.pct)}, ELK_BLEDOM_TAG_BRIGHTNESS);
       break;
-    case MelkAction::OFF_END_EFFECT:
+    case ElkBledomAction::OFF_END_EFFECT:
       this->controller_->write_state(this->mac_, false, now);
       state->make_call().set_effect(optional<uint32_t>(0u)).perform();
       break;
-    case MelkAction::END_EFFECT:
+    case ElkBledomAction::END_EFFECT:
       state->make_call().set_effect(optional<uint32_t>(0u)).perform();
       break;
-    case MelkAction::NOTHING:
+    case ElkBledomAction::NOTHING:
       break;
   }
 }
 
-void MelkEffect::set_mac(const std::string &mac) {
-  this->mac_ok_ = melk_parse_mac(mac, this->mac_);
+void ElkBledomEffect::set_mac(const std::string &mac) {
+  this->mac_ok_ = elk_bledom_parse_mac(mac, this->mac_);
   if (!this->mac_ok_) ESP_LOGE(TAG, "Bad MAC '%s'", mac.c_str());
 }
 
-void MelkEffect::start() {
+void ElkBledomEffect::start() {
   if (!this->mac_ok_ || this->controller_ == nullptr) return;
-  auto *light = static_cast<MelkLight *>(this->get_light_state()->get_output());
+  auto *light = static_cast<ElkBledomLight *>(this->get_light_state()->get_output());
   if (light->boot_quiet()) return;  // an effect restored at boot must not command the lamp
-  this->controller_->write_frames(this->mac_, melk_effect_frames(this->scene_, this->number_), MELK_TAG_LIGHT);
+  this->controller_->write_frames(this->mac_, elk_bledom_effect_frames(this->scene_, this->number_), ELK_BLEDOM_TAG_LIGHT);
 }
 
-}  // namespace melk
+}  // namespace elk_bledom
 }  // namespace esphome
 
 #endif
