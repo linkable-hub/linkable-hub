@@ -11,6 +11,11 @@ One directory per protocol, each a self-contained ESPHome external component:
   default). See [../docs/BRIDGE_LINK.md](../docs/BRIDGE_LINK.md).
 - `light_shows/` : not a lamp protocol. Plays scenes with animations on FastCon lamps (experimental, off by default). See
   [../docs/SHOWS.md](../docs/SHOWS.md).
+- `linkable_firmware/` : not a lamp protocol. One diagnostic text sensor, "LinkaBLE firmware", with the version of LinkaBLE Hub that the
+  bridge was built from. The packages `fastcon.yaml` and `elk_bledom.yaml` add it. To leave it out, write `linkable_firmware: !remove` in your
+  configuration. Without the packages, add it to the `components:` list and write `linkable_firmware:`; releases up to 0.1.0 don't have it. The name of the
+  sensor is fixed, because the add-on looks for it. The version comes from `fastcon/version.h`: firmware built from `@beta` between two
+  betas tells the last one.
 
 ESPHome loads only what you list in `external_components: components: [...]`, so unused protocols cost
 no flash. Each protocol keeps its frame builders in a pure C++ header (`<name>_frames.h`) with host tests

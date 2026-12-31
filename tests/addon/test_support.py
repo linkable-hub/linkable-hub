@@ -256,7 +256,7 @@ class Bundle(unittest.IsolatedAsyncioTestCase):
     def test_contents(self):
         text = bundle(planted())
         for part in ("LinkaBLE Hub support bundle\n", f"add-on {version()}", "\nSummary\n", "\nBridges\n", "ESPHome 2026.12.2, built 2026-12-01, chip ESP32-C6",
-                     "firmware version: the bridge does not tell", "\nLamps and lights\n", "type 43169 (Color and white)", "10 of 10 questions answered at Bridge 1", "Option show_script_prefix: set", "Saved networks: 2",
+                     "LinkaBLE Hub firmware version not known: the bridge does not tell", "\nLamps and lights\n", "type 43169 (Color and white)", "10 of 10 questions answered at Bridge 1", "Option show_script_prefix: set", "Saved networks: 2",
                      "Network 1: 1 lamp, mesh key saved: yes", "All times are UTC", "ESPHome log of the bridges", "\nEvents ("):
             self.assertIn(part, text)
 

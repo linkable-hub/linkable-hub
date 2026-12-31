@@ -34,6 +34,9 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
   Home Assistant shows as off since the start stays off when you press Stop. A group may hold a lamp without a light of its own in Home Assistant: nobody knows how that one looked before, so check it after Stop.
 - **Shows:** played by the bridge across the lamps. Play and stop. If you have scripts for the shows, the add-on uses those.
 - **Bridges:** one compact card each: online or not, lights, signals, and what needs you. The arrow shows the rest, such as the board and the messages of the link.
+  Under "what needs you" is also what waits for a new flash of the bridge: newer firmware, a new key, or a paired lamp that has no light yet. The hint
+  about the lamp stays away as long as any light on any of your bridges has not told its lamp number, so you never see it if a bridge also has a MELK
+  light. Lights that can only be switched on and off, such as a status LED, don't count.
 - **Network map (experimental):** which bridge hears which lamp, and how well. See [Network map](#network-map).
 - **Networks:** the lamps and keys the add-on keeps. Import them from the BRMesh app, pair one lamp, rename, remove, export them to a file, and
   give a network a new key.
@@ -140,12 +143,13 @@ the map says so. It needs a light for the lamp at two bridges or more. If the ad
 
 ### Satellite map
 
-A satellite map that you can move and zoom, below the same lamps, bridges and lines. Choose "Satellite" above the map. It is off until you turn on a map
+A satellite picture or a street map that you can move and zoom, below the same lamps, bridges and lines. Choose "Satellite or street map" above the map. It is off until you turn on a map
 service there. **The map pictures come from that service. It learns your internet address and where your home is, because the map opens there.** Later it sees each area you look at. Nothing is asked before you turn it on.
 
 | Service | Area | Terms |
 |---|---|---|
 | U.S. Geological Survey | United States. Sharp enough for houses; the closest pictures can take 20 seconds | "Free and in the public domain", with the credit that the map shows: [USGS](https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map) |
+| OpenStreetMap | The whole world. A drawn map, no photos: streets, and in many places the houses | Free within its [rules](https://operations.osmfoundation.org/policies/tiles/), with the credit that the map shows. It can turn a user away who loads very much |
 | Another map service | What it offers | You need the right to use it. Its pages say so |
 
 - **Another map service:** type a tile address with `{z}`, `{x}` and `{y}`, or a WMS address with `layers=`, and whose pictures these are. It has to begin with
@@ -157,7 +161,8 @@ service there. **The map pictures come from that service. It learns your interne
 - **Moving a bridge:** the add-on asks whether you moved the bridge itself or only correct the map. With the arrow keys it asks when you go on to something else. After a real move its
   earlier numbers are gray, until it hears the lamps again. Its totals still include the questions from before; restart the bridge to count anew.
 - **Closer than the sharpest pictures:** the last ones are enlarged.
-- **Privacy:** the pictures are fetched without cookies, and without telling the service the address of your Home Assistant. The page can reach the chosen
+- **Privacy:** the pictures are fetched without cookies, and without telling the service the address of your Home Assistant. **OpenStreetMap is the exception:** its
+  rules ask for that address (such as `https://my-home.example:8123`, never the page), so your browser sends it. The page can reach the chosen
   service only. The places are not in exports, support bundles or logs, but they are part of Home Assistant's backups of the add-on. "Turn off" can delete them.
 
 ## Areas
@@ -423,11 +428,12 @@ Open Bridges, "Get help". Without a connection to Home Assistant, the page has "
 3. Download it as one `.txt` file, or copy it if it is short enough (up to 100,000 characters).
 4. Write what happened in your post. Do not put keys or passwords there.
 
-**What is in it:** versions of the add-on, Home Assistant and ESPHome, the bridges' chips, signal, which actions the bridges offer, how many networks are saved
+**What is in it:** versions of the add-on, Home Assistant, ESPHome and the bridges' LinkaBLE Hub firmware, the bridges' chips, signal, which actions the bridges offer, how many networks are saved
 and whether they have a key, one line per lamp, and the events: commands, effects and their result, state changes, answers and signal, bridges that
 went offline, errors, and the add-on's own log.
-The file shows when lamps were switched, so it can tell when somebody was at home. All times are UTC. The bridges do not tell their firmware
-version; add it yourself if you know it.
+The file shows when lamps were switched, so it can tell when somebody was at home. All times are UTC. A bridge does not
+tell its firmware version if it is offline, if its firmware is older, or if its configuration has neither our packages nor `linkable_firmware:`.
+Add the version yourself if you know it.
 
 **What is left out:** keys, passwords, the Wi-Fi name, Bluetooth and network addresses, device IDs, rooms, user names, and the names of lamps, bridges,
 networks, groups and shows. A lamp is "Lamp 7", its number at its bridge.

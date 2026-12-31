@@ -2,11 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Chris Valentino
 """Tests for scripts/release_check.py: who and what can stop a release."""
+import contextlib
+import io
+import json
 import pathlib
+import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
+import release_check  # noqa: E402
 from release_check import MAINTAINERS, approved, is_breaking, ready  # noqa: E402
 
 OWNER, SECOND, THIRD = MAINTAINERS
@@ -58,4 +63,25 @@ assert is_breaking("- x\n\n" + BREAKING) and not is_breaking("### Fixed\n- Break
 assert "has breaking changes" in approved("1.2.0", THIRD, [yes(SECOND)], BREAKING)[0]
 assert approved("1.2.0", THIRD, [yes(OWNER)], BREAKING) == [] and approved("1.2.0", OWNER, [yes(SECOND)], BREAKING) == []
 assert approved("1.3.0-beta.1", THIRD, [], BREAKING) == [] and approved("1.3.0-beta.1", "someone", [], "") != []
+# The step "ready" also looks at FIRMWARE_SINCE, and there the older tags have to be.
+with tempfile.TemporaryDirectory() as d:
+    root = release_check.ROOT = pathlib.Path(d)
+    for path, text in {"components/fastcon/version.h": '#define FASTCON_VERSION "1.2.0"\n', "addon/lampui/__init__.py": 'FIRMWARE_SINCE = "1.2.0"\n',
+                       "CHANGELOG.md": "# Changelog\n\n## 1.2.0 - 2026-01-02\n- New.\n", "runs.json": json.dumps({"workflow_runs": [ci()]})}.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text)
+
+    def step():
+        sys.argv = ["release_check.py", "ready", "--version", "1.2.0", "--branch", "main", "--commit", SHA, "--starter", OWNER, "--runs", str(root / "runs.json")]
+        with contextlib.redirect_stderr(io.StringIO()) as said, contextlib.redirect_stdout(io.StringIO()):
+            return release_check.main(), said.getvalue()
+
+    status, said = step()
+    assert status == 1 and "the tags are not here" in said, said
+    for command in ("init -q", "add -A", "-c user.name=Test -c user.email=test@users.noreply.github.com commit -qm x", "tag v1.1.0"):
+        subprocess.run(["git", "-C", d, *command.split()], check=True)
+    status, said = step()
+    assert status == 1 and "it should be 1.1.0" in said, said
+    (root / "addon/lampui/__init__.py").write_text('FIRMWARE_SINCE = "1.1.0"\n')
+    assert step() == (0, "")
 print("release_check tests: ok")

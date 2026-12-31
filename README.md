@@ -90,7 +90,9 @@ esp32:
 
 external_components:
   - source: github://linkable-hub/linkable-hub@v0.2.0-beta.2
-    components: [fastcon]
+    components: [fastcon, linkable_firmware]
+
+linkable_firmware:   # tells Home Assistant and the add-on which version this is
 
 esp32_ble:
 
@@ -150,7 +152,7 @@ with the one above, and add the rest of the short config. That gives you lights 
 Your lamps keep their mesh key and light IDs. Nothing is paired again, and the BRMesh app keeps working.
 
 1. Keep a copy of your old config.
-2. Replace the old `external_components:` entry with the one above. Keep `mesh_key` and each light's `light_id` and `name`.
+2. Replace the old `external_components:` entry with the one above, and add `linkable_firmware:`. Keep `mesh_key` and each light's `light_id` and `name`.
 3. Check `light_type` of each light. Without it a light is `rgbw`, the one type verified so far. A light without
    `controller_id` uses the `fastcon:` block with `id: fastcon_controller`.
 4. Run `esphome config <your file>`. It names options this component doesn't know, but not always all at once.

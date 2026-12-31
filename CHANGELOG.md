@@ -16,6 +16,10 @@ Experimental features that live on unreleased branches are listed once they reac
   `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
 
 ### Added
+- **A bridge tells its firmware version. Not tried on a real bridge yet.** The FastCon and ELK-BLEDOM packages add a diagnostic sensor, "LinkaBLE firmware".
+  The add-on says when there is newer firmware (not for versions that only changed the add-on), and when a new key or a paired lamp still
+  waits for a new flash. The support bundle has the version, too. A bridge tells it after its next flash; without the packages, only if you
+  add `linkable_firmware:`, as in the short config in the README. To leave it out: `linkable_firmware: !remove`.
 - **New lamps without reflashing (`lamp_slots:`, off by default). Not tried on a real lamp or ESP32 yet.** The firmware
   keeps room for up to 32 lamps, 20 in the package `packages/fastcon_lamp_slots.yaml`. Pair a lamp, and its light shows up in
   Home Assistant after one automatic restart of the bridge. Actions add, rename, list and remove lamps. Needs ESPHome 2026.10 or
@@ -32,6 +36,7 @@ Experimental features that live on unreleased branches are listed once they reac
   your internet address and where your home is. Tested with made-up lamps only. See [its documentation](addon/DOCS.md#network-map).
 - **Add-on: compact bridge cards.** One card for each bridge with its lights and signals; the rest is behind an arrow. Network map, networks and help are three small
   buttons at the top.
+- **OpenStreetMap for the network map.** A street map of the whole world, next to the satellite pictures of the United States. It is off until you choose it.
 - **One button for the beta add-on.** The button on the beta's pages adds the beta to Home Assistant.
 - **A beta to try the next version early.** `@beta` for the firmware, `#beta` at the end of the repository address for the add-on, and
   the way back: [docs/BETA.md](docs/BETA.md). For contributors: work now goes to the branch `beta`; from 0.2.0 on `main` has releases only.
@@ -80,6 +85,12 @@ Experimental features that live on unreleased branches are listed once they reac
 - **FastCon: small gaps after restarts and long run times.** A bridge that never gets a quiet moment now still prepares its message
   numbers for the next power cut, within about a minute. After 49 days without a restart, a command from weeks ago can no
   longer pass for a recent one. A group command right after a restart gets a number of its own, so that a lamp doesn't take it for one it already had.
+- **Bridge link: a command given from inside another command's result could end the link** ("sending stalled"), or get "no answer"
+  at once.
+- **FastCon with `delivery:`: a lamp command given from inside another event could count as failed at once,** for example from an
+  automation that runs when a lamp is identified. The lamp still got it once, but no resends.
+- **FastCon: a light could stay wrong after a restart if an action commanded its lamp first.** `fastcon_lamp_set` and other actions
+  don't change the light in Home Assistant, but the bridge took the lamp's state as known and no longer asked. Now it still asks.
 
 ### Documentation
 - **Lamps without an ESP32 were tried for real:** the add-on's `bluetooth` option controlled 21 lamps in one home. One or a few at a time

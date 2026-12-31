@@ -48,7 +48,7 @@ bool BridgeLink::advertiser_free_() const {
 }
 
 void BridgeLink::status_loop_(uint32_t now) {
-  if (this->status_set_ && now - this->status_at_ < 1000)
+  if (this->status_set_ && elapsed(now, this->status_at_) < 1000)
     return;
   this->status_at_ = now;
   this->status_set_ = true;
@@ -71,7 +71,7 @@ void BridgeLink::update() {
 #ifdef USE_SENSOR
   const uint32_t now = millis();
   if (this->last_heard_sensor_ != nullptr)
-    this->last_heard_sensor_->publish_state(this->core_.heard() ? (now - this->core_.last_heard()) / 1000.0f : NAN);
+    this->last_heard_sensor_->publish_state(this->core_.heard() ? elapsed(now, this->core_.last_heard()) / 1000.0f : NAN);
   if (this->sent_sensor_ != nullptr)
     this->sent_sensor_->publish_state(this->core_.sent());
   if (this->received_sensor_ != nullptr)
@@ -97,7 +97,7 @@ void BridgeLink::on_link(bool up, const char *reason) {
     this->rssi_at_ = now - RSSI_INTERVAL_MS;  // read it now
     ESP_LOGI(TAG, "Linked and authenticated");
   } else {
-    ESP_LOGW(TAG, "Link down after %" PRIu32 " s: %s", (now - this->linked_at_) / 1000, reason);
+    ESP_LOGW(TAG, "Link down after %" PRIu32 " s: %s", elapsed(now, this->linked_at_) / 1000, reason);
   }
 #ifdef USE_BINARY_SENSOR
   if (this->linked_sensor_ != nullptr)
@@ -129,7 +129,7 @@ void BridgeLink::on_status(const Status &s) {
 void BridgeLink::on_refused(const char *reason) {
   // Anyone in range can cause these: one line per 10 s, the counter has them all. Never any bytes.
   const uint32_t now = millis();
-  if (this->refused_logged_ && now - this->refused_logged_at_ < 10000)
+  if (this->refused_logged_ && elapsed(now, this->refused_logged_at_) < 10000)
     return;
   this->refused_logged_ = true;
   this->refused_logged_at_ = now;
