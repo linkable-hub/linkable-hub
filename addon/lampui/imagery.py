@@ -22,7 +22,12 @@ PRESETS = {
              "layers": [["https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}", 0, 16],
                         ["https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage" + AREAS, 17, 18]],
              "boxes": [[-180, 15, -64, 72], [144, 13, 147, 21], [-171.5, -15, -168, -10.5]]},
+    # Its rules (operations.osmfoundation.org/policies/tiles): this address, the credit with its link, and no hidden Referer. So "named" lets the browser send where the page is, without a path.
+    "osm": {"name": "OpenStreetMap", "about": "The whole world. A drawn map, no photos: streets, and in many places the houses.", "drawn": True, "named": True,
+            "credit": "\u00a9 OpenStreetMap contributors", "terms": "https://www.openstreetmap.org/copyright",
+            "layers": [["https://tile.openstreetmap.org/{z}/{x}/{y}.png", 0, 19]], "boxes": None},
 }
+OSM = {"tile.openstreetmap.org", "a.tile.openstreetmap.org", "b.tile.openstreetmap.org", "c.tile.openstreetmap.org"}
 OURS = {"localhost", "supervisor", "hassio", "homeassistant", "homeassistant.local"}
 SUPERVISOR = ipaddress.IPv4Network("172.30.32.2/23", strict=False)
 HOST = re.compile(r"(?=.{1,253}(:|$))[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?")
@@ -34,13 +39,13 @@ onmessage = ({data, ports, source}) => {
   const [port] = ports, running = new Map();
   if (source !== parent || data !== "pictures" || !port) return;
   onmessage = null;
-  port.onmessage = async ({data: {id, url}}) => {
+  port.onmessage = async ({data: {id, url, named}}) => {
     if (!url) { running.get(id)?.abort(); return; }
     const ends = new AbortController(), timer = setTimeout(() => ends.abort(), 40000);
     running.set(id, ends);
     let picture = null, status = 0;
     try {
-      const answer = await fetch(url, {credentials: "omit", referrerPolicy: "no-referrer", signal: ends.signal});
+      const answer = await fetch(url, {credentials: "omit", referrerPolicy: named ? "strict-origin" : "no-referrer", signal: ends.signal});
       status = answer.status;
       if (answer.ok && /^image[/]/i.test(answer.headers.get("Content-Type") || "") && !(answer.headers.get("Content-Length") > MOST)) picture = await answer.blob();
       if (picture?.size > MOST) picture = null;
@@ -103,7 +108,8 @@ def custom(address, credit):
     try:
         parts = urllib.parse.urlsplit(address)
         address = parts._replace(scheme=parts.scheme.lower(), netloc=parts.netloc.lower()).geturl()
-        _host(address)
+        if _host(address) in OSM:
+            return {"preset": "osm"}                    # typed by hand it would come without what its rules ask for, and be blocked
     except ValueError as err:
         raise err if isinstance(err, BadSource) else BadSource("This is not an address that the map can use.") from None
     if sorted(names) == ["x", "y", "z"]:
@@ -147,10 +153,14 @@ def view(source):
 
 
 def choices():
-    return [{"id": i, "name": p["name"], "about": p["about"]} for i, p in PRESETS.items()]
+    return [{"id": i, "name": p["name"], "about": p["about"], "named": p.get("named", False)} for i, p in PRESETS.items()]
 
 
 def frame_policy(source):
-    """The Content-Security-Policy of the frame: a page without an origin, which may ask the hosts of this source and nobody else."""
-    hosts = sorted({f"https://{_host(url)}" for url, *_ in view(source)["layers"]})
-    return f"default-src 'none'; script-src 'sha256-{INLINE}'; connect-src {' '.join(hosts)}; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts"
+    """The Content-Security-Policy of the frame: a page without an origin, which may ask the hosts of this source and nobody else.
+
+    Browsers send no Referer from a page without an origin. So the frame keeps its origin for a service that needs one ("named"): only for our own
+    presets, never for an address that the user typed. Its script is still ours alone, and it still reaches this one service."""
+    about = view(source)
+    hosts = sorted({f"https://{_host(url)}" for url, *_ in about["layers"]})
+    return f"default-src 'none'; script-src 'sha256-{INLINE}'; connect-src {' '.join(hosts)}; base-uri 'none'; form-action 'none'; frame-ancestors 'self'{'' if about.get('named') else '; sandbox allow-scripts'}"

@@ -54,21 +54,29 @@ class Sources(unittest.TestCase):
                 imagery.custom(OWN["url"], credit)
 
     def test_the_frame_reaches_only_the_service(self):
-        for source, hosts in (({"preset": "usgs"}, "https://basemap.nationalmap.gov https://imagery.nationalmap.gov"), (OWN, "https://tiles.example"),
+        for source, hosts in (({"preset": "osm"}, "https://tile.openstreetmap.org"), ({"preset": "usgs"}, "https://basemap.nationalmap.gov https://imagery.nationalmap.gov"), (OWN, "https://tiles.example"),
                               (imagery.custom("https://a.example:8443/{z}/{x}/{y}", "A"), "https://a.example:8443")):
             policy = dict(p.partition(" ")[::2] for p in imagery.frame_policy(source).split("; "))
             script = re.search(r"<script>(.*?)</script>", imagery.FRAME, re.S)[1]
             self.assertEqual(policy, {"default-src": "'none'", "script-src": f"'sha256-{base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()}'", "connect-src": hosts,
-                                      "base-uri": "'none'", "form-action": "'none'", "frame-ancestors": "'self'", "sandbox": "allow-scripts"})
+                                      "base-uri": "'none'", "form-action": "'none'", "frame-ancestors": "'self'", **({} if source == {"preset": "osm"} else {"sandbox": "allow-scripts"})})
 
     def test_the_services_that_come_with_it(self):
-        self.assertEqual(set(imagery.PRESETS), {"usgs"})
+        self.assertEqual(set(imagery.PRESETS), {"usgs", "osm"})
         for name, about in imagery.PRESETS.items():
             self.assertTrue(imagery.good_source({"preset": name}))
             self.assertTrue(about["credit"])
             for address, first, last in about["layers"]:
                 self.assertTrue(address.startswith("https://") and first <= last < imagery.LEVELS)
                 self.assertNotRegex(address, "(?i)arcgisonline|google|bing")
+
+    def test_openstreetmap_as_its_rules_ask(self):
+        about = imagery.view({"preset": "osm"})
+        self.assertEqual((about["layers"], about["credit"], about["terms"]), ([["https://tile.openstreetmap.org/{z}/{x}/{y}.png", 0, 19]], "\u00a9 OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"))
+        self.assertTrue(about["named"])                                                      # without a Referer it sends pictures that say "blocked"
+        self.assertEqual({c["id"]: c["named"] for c in imagery.choices()}, {"usgs": False, "osm": True})
+        for host in ("tile", "a.tile", "B.tile"):
+            self.assertEqual(imagery.custom(f"https://{host}.openstreetmap.org/{{z}}/{{x}}/{{y}}.png", "Me"), {"preset": "osm"})
 
     def test_servers_at_home(self):
         """The user's own map server may be there. This computer, Home Assistant and its supervisor are never one."""
@@ -104,7 +112,7 @@ class Requests(unittest.IsolatedAsyncioTestCase):
         client = await self.client(hub)
         satellite = hub.view()["map"]["satellite"]
         self.assertEqual((satellite["source"], satellite["home"], satellite["placed"]), (None, None, 0))
-        self.assertEqual([c["id"] for c in satellite["choices"]], ["usgs"])
+        self.assertEqual([c["id"] for c in satellite["choices"]], ["usgs", "osm"])
         self.assertEqual((await client.get("/api/map/frame")).status, 404)
         self.assertEqual(await self.post(client, "spot", {"thing": GARDEN, "spot": HERE, "moved": False}), 400)
         self.assertEqual(await self.post(client, "source", {"source": {"preset": "usgs"}, "forget": False}), 200)

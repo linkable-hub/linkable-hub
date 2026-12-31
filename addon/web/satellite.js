@@ -62,6 +62,7 @@ class Tiles {
     const {port1, port2} = new MessageChannel();
     this.jobs = new Map();       // number -> what waits for the picture
     this.last = 0;
+    this.named = !!about.named;
     this.port = port1;
     this.alive = true;
     port1.onmessage = ({data: {ready, id, status, picture}}) => {
@@ -69,7 +70,7 @@ class Tiles {
       this.jobs.get(id)?.(status, picture);
       this.jobs.delete(id);
     };
-    this.frame = h("iframe", {sandbox: "allow-scripts", src: `api/map/frame?v=${encodeURIComponent(about.id)}-${++Tiles.count}`, class: "hidden", title: "Map pictures", "aria-hidden": "true", tabindex: -1});
+    this.frame = h("iframe", {sandbox: about.named ? null : "allow-scripts", src: `api/map/frame?v=${encodeURIComponent(about.id)}-${++Tiles.count}`, class: "hidden", title: "Map pictures", "aria-hidden": "true", tabindex: -1});
     this.frame.addEventListener("load", () => this.frame.contentWindow.postMessage("pictures", "*", [port2]), {once: true});
     this.timer = setTimeout(() => { for (const job of this.jobs.values()) job(0, null); this.jobs.clear(); this.alive = false; }, FRAME_MS);
     document.body.append(this.frame);
@@ -77,7 +78,7 @@ class Tiles {
   get(url, then) {
     if (!this.alive) { setTimeout(() => then(0, null)); return 0; }
     this.jobs.set(++this.last, then);
-    this.port.postMessage({id: this.last, url});
+    this.port.postMessage({id: this.last, url, named: this.named});
     return this.last;
   }
   drop(id) { if (this.jobs.delete(id)) this.port.postMessage({id}); }
@@ -225,7 +226,7 @@ export function frame(width, svg, scene) {
   const about = context.view.map.satellite.source, height = Math.round(Math.max(300, Math.min(innerHeight * (width < 700 ? .62 : .72), width)));
   if (!L && !failed) load();
   if (!box) {
-    box = h("div", {class: "ground", k: "ground", role: "application", "aria-label": "Satellite map. The arrow keys move it, plus and minus zoom."});
+    box = h("div", {class: "ground", k: "ground", role: "application", "aria-label": "Map. The arrow keys move it, plus and minus zoom."});
     note = h("div", {class: "ground-note", role: "status"});
   }
   box.style.height = `${height}px`;
@@ -244,7 +245,7 @@ export function frame(width, svg, scene) {
   const zoom = by => () => map?.setZoom(Math.round(map.getZoom()) + by);
   return h("div", {class: "ground-box"}, box, h("div", {class: "ground-tools"}, iconButton("add", "Zoom in", zoom(1)), iconButton("less", "Zoom out", zoom(-1)), iconButton("whole", "Show everything", () => map && overview())),
     failed ? h("div", {class: "ground-note"}, h("span", null, "The map did not load."), h("button", {type: "button", class: "tonal", k: "map-again", onclick: load}, "Try again")) : note,
-    h("p", {class: "credit"}, about.credit));
+    h("p", {class: "credit"}, about.terms ? h("a", {href: about.terms, target: "_blank", rel: "noopener"}, about.credit) : about.credit));
 }
 
 // -- placing -----------------------------------------------------------------------------------------------------------------------
@@ -338,22 +339,22 @@ export function sourceCard({view, act, render}) {
     if (await act.call("map/source", {source: to, forget: false})) tidy = false;
     render();
   };
-  const sees = (name, near) => near ? `The map pictures come from ${name}, a server in your own network.`
-    : `The map pictures come from ${name}. That service learns your internet address and where your home is, because the map opens there.`;
+  const sees = (name, near, named) => near ? `The map pictures come from ${name}, a server in your own network.`
+    : `The map pictures come from ${name}. That service learns your internet address and where your home is, because the map opens there.${named ? " It also learns the address at which you open Home Assistant: its rules ask for that." : ""}`;
   if (now && !tidy) {
-    return card({class: "card photo-card"}, h("h2", null, "Satellite map"), h("p", null, sees(now.name, now.near)),
+    return card({class: "card photo-card"}, h("h2", null, now.drawn ? "Street map" : "Satellite map"), h("p", null, sees(now.name, now.near, now.named)),
       h("p", {class: "quiet"}, "The places of your lamps stay in the add-on. They are not in exports, support bundles or logs, but in Home Assistant's backups of this add-on."),
       h("div", {class: "links-row"}, !editing && h("button", {type: "button", class: "tonal", k: "place", onclick: () => { editing = true; render(); scrollTo(0, 0); }}, "Place lamps"),
         h("button", {type: "button", class: "tonal", k: "source-other", onclick: () => { tidy = true; render(); }}, "Other map service"),
         h("button", {type: "button", class: "tonal", k: "source-off", onclick: () => off(act, render, placed)}, "Turn off")));
   }
-  const pick = (id, name, about) => h("div", {class: "part"}, h("h3", null, name), h("p", null, about), h("p", {class: "quiet"}, sees(name)),
+  const pick = ({id, name, about, named}) => h("div", {class: "part"}, h("h3", null, name), h("p", null, about), h("p", {class: "quiet"}, sees(name, false, named)),
     h("button", {type: "button", class: "tonal", k: `source-${id}`, onclick: () => turnOn({preset: id})}, now?.id === id ? "Keep this one" : "Turn on"));
   const theirs = h("p", {class: "quiet"}), name = () => { let host = ""; try { host = new URL(own.url.trim()).hostname; } catch { /* not yet */ } theirs.textContent = sees(host || "that service"); };
   name();
-  return card({class: "card photo-card"}, h("h2", null, "Satellite map"),
-    h("p", null, now ? "Choose where the pictures come from." : "See your lamps on a real satellite picture that you can move and zoom. It needs a map service on the internet, so it is off until you choose one."),
-    choices.map(c => pick(c.id, c.name, c.about)),
+  return card({class: "card photo-card"}, h("h2", null, "Satellite or street map"),
+    h("p", null, now ? "Choose where the pictures come from." : "See your lamps on a satellite picture or a street map that you can move and zoom. It needs a map service on the internet, so it is off until you choose one."),
+    choices.map(pick),
     h("div", {class: "part"}, h("h3", null, "Another map service"), h("p", null, "Use one that you may use. Its own pages say so, and tell the address and the words to show."),
       h("label", {class: "field"}, "Address", h("input", {type: "text", maxlength: 600, k: "own-url", value: own.url, spellcheck: "false", autocomplete: "off", autocapitalize: "off",
         oninput: e => { own.url = e.target.value; name(); }})),
@@ -380,5 +381,5 @@ function off(act, render, placed) {
     render();
   };
   if (!placed) { end(true); return; }
-  choose("Turn the satellite map off?", [[false, "Keep the places", "They are there when you turn it on again."], [true, "Forget the places, too", `The add-on deletes where ${placed} lamps and bridges are.`]], undefined, end);
+  choose("Turn this map off?", [[false, "Keep the places", "They are there when you turn it on again."], [true, "Forget the places, too", `The add-on deletes where ${placed} lamps and bridges are.`]], undefined, end);
 }

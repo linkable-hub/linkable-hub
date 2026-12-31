@@ -90,7 +90,7 @@ class Satellite(unittest.TestCase):
     def test_off_until_the_user_turns_it_on(self):
         self.home(source=None, places={})
         page = self.open(kind="no")
-        page.get_by_role("button", name="Satellite", exact=True).click()
+        page.get_by_role("button", name="Satellite or street map", exact=True).click()
         expect(page.get_by_text("The map pictures come from U.S. Geological Survey. That service learns your internet address and where your home is, because the map opens there.")).to_be_visible()
         page.wait_for_timeout(500)
         self.assertEqual((self.service.asked, [u for _, u, _ in self.requests if "leaflet" in u or "frame" in u]), ([], []))
@@ -105,7 +105,7 @@ class Satellite(unittest.TestCase):
         page.wait_for_function("() => [...document.querySelectorAll('.ground img')].every(i => i.complete && i.naturalWidth)")
         page.get_by_role("button", name="Done").click()
         page.get_by_role("button", name="Turn off").click()                                    # nothing is placed, so there is nothing to ask
-        expect(page.get_by_role("button", name="Turn on")).to_have_count(2)
+        expect(page.get_by_role("button", name="Turn on")).to_have_count(3)
         expect(page.locator("iframe")).to_have_count(0)
         asked = len(self.service.asked)
         page.wait_for_timeout(500)
@@ -211,6 +211,28 @@ class Satellite(unittest.TestCase):
         page.get_by_role("button", name="Satellite", exact=True).click()
         self.ready(page)
         self.assertEqual(page.evaluate(LOOSE), 0)
+
+    def test_openstreetmap(self):
+        self.home(source=None, places={})
+        page = self.open(kind="no", width=320)
+        page.get_by_role("button", name="Satellite or street map").click()
+        expect(page.get_by_text("It also learns the address at which you open Home Assistant: its rules ask for that.")).to_have_count(1)      # the other service doesn't
+        self.home(source={"preset": "osm"})
+        page = self.open(width=320)
+        page.wait_for_function("() => document.querySelector('.ground img')?.naturalWidth")
+        expect(page.get_by_role("button", name="Street map")).to_be_visible()
+        expect(page.get_by_role("heading", name="Street map")).to_be_visible()
+        credit = page.get_by_role("link", name="\u00a9 OpenStreetMap contributors")
+        expect(credit).to_have_attribute("href", "https://www.openstreetmap.org/copyright")
+        self.assertTrue(self.service.asked)
+        for url, head in zip(self.service.asked, self.service.heads):
+            self.assertRegex(url, r"^https://tile\.openstreetmap\.org/\d+/\d+/\d+\.png$")
+            self.assertEqual(head.get("referer"), page.evaluate("location.origin + '/'"))          # the server, never the page
+            self.assertFalse({"cookie", "authorization"} & set(head))
+            self.assertNotIn("no-cache", head.get("cache-control", ""))
+        ratio, text = page.evaluate(base.CONTRAST)
+        self.assertGreaterEqual(ratio, 4.5, text)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
 
     def test_fits_and_can_be_read(self):
         self.home()
@@ -445,7 +467,7 @@ class Satellite(unittest.TestCase):
         page = self.open()
         page.get_by_role("button", name="Turn off").click()
         page.get_by_role("dialog").get_by_role("button", name="Keep the places").click()
-        expect(page.get_by_role("button", name="Turn on")).to_have_count(2)
+        expect(page.get_by_role("button", name="Turn on")).to_have_count(3)
         page.get_by_label("Address").fill("http" + OWN["url"][5:])
         page.get_by_label("Whose pictures these are").fill("Me")
         page.get_by_role("button", name="Turn on").last.click()
@@ -456,7 +478,7 @@ class Satellite(unittest.TestCase):
         self.assertEqual(len(page.evaluate(DOTS)), 17)
         page.get_by_role("button", name="Turn off").click()
         page.get_by_role("dialog").get_by_role("button", name="Forget the places, too").click()
-        expect(page.get_by_role("button", name="Turn on")).to_have_count(2)
+        expect(page.get_by_role("button", name="Turn on")).to_have_count(3)
         self.assertEqual([(d["source"], d["forget"]) for d in self.sent("map/source") if not d["source"]], [(None, False), (None, True)])
         self.problems = [p for p in self.problems if "400" not in p]
 
