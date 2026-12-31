@@ -2,25 +2,25 @@
 // Copyright (c) 2026 Chris Valentino
 // License: LICENSE (GPL-3.0-or-later). Provenance: CREDITS.md.
 // Self-test driver for one MELK lamp (docs/SELF_TEST.md). Steps are light states queued with
-// MelkController::write_state (power, color and brightness frames only). MELK lamps report nothing back, so a step
+// ElkBledomController::write_state (power, color and brightness frames only). MELK lamps report nothing back, so a step
 // is "sent" once its frames were written; the person watching the lamp says what it did.
 #pragma once
 #include "esphome/core/defines.h"
-#ifdef USE_BRIDGE_SELF_TEST_MELK
+#ifdef USE_BRIDGE_SELF_TEST_ELK_BLEDOM
 
 #include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
 #include "self_test_core.h"
-#include "esphome/components/melk/melk.h"
+#include "esphome/components/elk_bledom/elk_bledom.h"
 
 namespace esphome {
 namespace bridge_self_test {
 
-class MelkSelfTest : public Driver {
+class ElkBledomSelfTest : public Driver {
  public:
-  explicit MelkSelfTest(melk::MelkController *c);
+  explicit ElkBledomSelfTest(elk_bledom::ElkBledomController *c);
   // The lamp for the next test ("BE:28:4A:00:00:00"). false: not an address.
   bool configure(const std::string &mac);
   void set_salt(const uint8_t *salt) { this->salt_ = salt; }
@@ -45,7 +45,7 @@ class MelkSelfTest : public Driver {
     return this->wrote_ ? Sent::UNKNOWN : Sent::NO;
   }
   void describe(std::vector<std::string> &lines) const override;
-  const char *protocol() const override { return "melk"; }
+  const char *protocol() const override { return "elk_bledom"; }
   std::string label() const override;
   void finish() override;
 
@@ -53,11 +53,11 @@ class MelkSelfTest : public Driver {
 
  protected:
   void on_status_(const std::string &mac, const std::string &status);
-  void write_(bool on, const melk::MelkSnap &snap, uint32_t now);
+  void write_(bool on, const elk_bledom::ElkBledomSnap &snap, uint32_t now);
   bool entity_writes_changed_() const;
   void capture_prior_();
 
-  melk::MelkController *c_;
+  elk_bledom::ElkBledomController *c_;
   const uint8_t *salt_{nullptr};
   std::function<const char *()> other_busy_;
   uint8_t mac_[6]{};
@@ -71,9 +71,9 @@ class MelkSelfTest : public Driver {
   bool entity_{false};        // a light entity exists for this lamp
   // What the bridge last sent to this lamp: the only thing it can know, since the lamp reports nothing. A state the
   // light entity merely restored at boot was never sent, so it does not count.
-  melk::MelkSentKind prior_kind_{melk::MelkSentKind::NONE};
+  elk_bledom::ElkBledomSentKind prior_kind_{elk_bledom::ElkBledomSentKind::NONE};
   bool prior_on_{false};
-  melk::MelkSnap prior_{};
+  elk_bledom::ElkBledomSnap prior_{};
   uint32_t entity_writes_{0};
 
   bool waiting_{false};

@@ -184,12 +184,12 @@ jobs:
       with: {python-version: "3.12"}
     - run: pip install "esphome==${{ matrix.esphome }}"
     - run: cp examples/secrets.example.yaml examples/secrets.yaml
-    - run: esphome compile examples/melk-basic.yaml
+    - run: esphome compile examples/elk-bledom-basic.yaml
     - run: esphome compile examples/with-bluetooth-proxy.yaml
     - run: esphome compile examples/fastcon-basic.yaml
     - run: esphome compile examples/fastcon-group.yaml
     - run: esphome compile examples/fastcon-shows.yaml
-    - run: esphome compile examples/melk-fastcon.yaml   # both protocols in one firmware
+    - run: esphome compile examples/elk-bledom-fastcon.yaml   # both protocols in one firmware
     - run: esphome compile examples/bridge-link-primary.yaml   # ESP32-S3
     - run: esphome compile examples/bridge-link-secondary.yaml
     - run: scripts/check_configs.sh --compile   # both protocols, the self-test, the lamp clocks and light shows in one firmware

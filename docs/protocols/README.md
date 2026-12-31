@@ -2,7 +2,7 @@
 
 | Protocol | Status | Doc |
 |---|---|---|
-| `melk` | working (MELK-OA21) | [melk.md](melk.md) |
+| `elk_bledom` (`melk` up to 0.1.0) | working (MELK-OA21) | [elk_bledom.md](elk_bledom.md) |
 | `fastcon` | lamp control works; single status replies intermittent | [fastcon.md](fastcon.md) |
 
 Compatible products per protocol, with their trust status, are in

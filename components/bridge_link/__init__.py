@@ -237,7 +237,7 @@ async def _other(name):
     conf = CORE.config.get(name)
     if isinstance(conf, list):
         conf = conf[0] if conf else None
-    return None if conf is None else await cg.get_variable(conf[CONF_ID])
+    return await cg.get_variable(conf[CONF_ID]) if conf else None
 
 
 async def to_code(config):
@@ -247,7 +247,7 @@ async def to_code(config):
     raw = base64.b64decode(config[CONF_LINK_KEY])
     cg.add(var.set_link_key(cg.ArrayInitializer(*raw)))
 
-    # As in components/melk: these run after esp32_ble's own defaults. Bluedroid needs GATTS whenever GATTC is on.
+    # As in components/elk_bledom: these run after esp32_ble's own defaults. Bluedroid needs GATTS whenever GATTC is on.
     cg.add_define("USE_BRIDGE_LINK_PRIMARY" if primary else "USE_BRIDGE_LINK_SECONDARY")
     add_idf_sdkconfig_option("CONFIG_BT_GATTS_ENABLE", True)
     ble = await cg.get_variable(config[esp32_ble.CONF_BLE_ID])
@@ -266,10 +266,11 @@ async def to_code(config):
     if fastcon is not None:
         cg.add_define("USE_BRIDGE_LINK_FASTCON")
         cg.add(var.set_fastcon(fastcon))
-    melk = await _other("melk") if primary else None
-    if melk is not None:
+    # `melk:` is the older name of the same block
+    lamps = (await _other("elk_bledom") or await _other("melk")) if primary else None
+    if lamps is not None:
         cg.add(var.set_client_busy(cg.RawExpression(
-            f"[]() -> bool {{ return {melk}->connect_busy() || {melk}->scan_running(); }}")))
+            f"[]() -> bool {{ return {lamps}->connect_busy() || {lamps}->scan_running(); }}")))
 
     if (readback := config.get(CONF_READBACK)) is not None:
         cg.add(var.set_readback(readback[CONF_SETTLE], readback[CONF_POLL_INTERVAL]))

@@ -11,7 +11,7 @@ at the end and is a proposal.
 
 | Protocol | Signature | Where it comes from |
 |---|---|---|
-| `melk` | advertised name (`MELK-OA21`), plus the pixel-count reply | scan / a read of the lamp |
+| `elk_bledom` | advertised name (`MELK-OA21`), plus the pixel-count reply | scan / a read of the lamp |
 | `fastcon` | 16-bit device type ID (e.g. 43050), plus the heartbeat's version string and capability bits | the lamp's answer to a pairing discovery (`Found lamp ..., type N`); its heartbeat after pairing (`HEARTBEAT light=N ... version=... caps=...`, [fastcon.md](protocols/fastcon.md#lamp-heartbeats-interview-data)) |
 
 For FastCon, the type ID alone does not tell lamps of the same type apart (e.g. warm-white and cool-white RGBW
@@ -42,7 +42,7 @@ group light results come from the release build itself. That day's MELK changes 
 
 ## Matrix
 
-| Feature | MELK-OA21 | FastCon RGBW (43169, bench lamp) | FastCon RGBCW (43050 and [others](protocols/fastcon.md#device-types)) | FastCon W | FastCon CW | FastCon RGB (43168) | FastCon, unknown type |
+| Feature | ELK-BLEDOM: MELK-OA21 | FastCon RGBW (43169, bench lamp) | FastCon RGBCW (43050 and [others](protocols/fastcon.md#device-types)) | FastCon W | FastCon CW | FastCon RGB (43168) | FastCon, unknown type |
 |---|---|---|---|---|---|---|---|
 | on_off | verified | verified (this repo's build, one lamp, confirmed by the lamp's reply) | app_offers | app_offers | app_offers | app_offers | exposed (minimal set) |
 | brightness | verified | verified (this repo's build, one lamp, confirmed by the lamp's reply) | app_offers | app_offers | app_offers | app_offers | exposed (minimal set) |

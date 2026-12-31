@@ -1863,7 +1863,7 @@ FastCon scans may be unreliable; light commands are not affected. `esp32_ble_ser
 **Sharing the scanner with the MELK scan.** In a firmware with both components, `melk_scan` and FastCon's scans
 never run together: `melk_scan` is refused while FastCon pairs, listens or runs `pairing_watch`, and while a
 MELK scan runs (at most 30 s) FastCon refuses pairing and `listen`, skips the listen after a query (the query
-still goes out) and holds the pairing-watch scan. Details: `docs/protocols/melk.md`, "MELK scan".
+still goes out) and holds the pairing-watch scan. Details: `docs/protocols/elk_bledom.md`, "MELK scan".
 
 ## Known issues
 

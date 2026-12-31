@@ -19,8 +19,8 @@
 #ifdef USE_BRIDGE_SELF_TEST_FASTCON
 #include "self_test_fastcon.h"
 #endif
-#ifdef USE_BRIDGE_SELF_TEST_MELK
-#include "self_test_melk.h"
+#ifdef USE_BRIDGE_SELF_TEST_ELK_BLEDOM
+#include "self_test_elk_bledom.h"
 #endif
 
 namespace esphome {
@@ -37,8 +37,8 @@ class BridgeSelfTest : public Component {
 #ifdef USE_BRIDGE_SELF_TEST_FASTCON
   void set_fastcon(fastcon::FastconController *c) { this->fastcon_ = c; }
 #endif
-#ifdef USE_BRIDGE_SELF_TEST_MELK
-  void set_melk(melk::MelkController *c) { this->melk_ = c; }
+#ifdef USE_BRIDGE_SELF_TEST_ELK_BLEDOM
+  void set_elk_bledom(elk_bledom::ElkBledomController *c) { this->elk_bledom_ = c; }
 #endif
   void set_summary_sensor(text_sensor::TextSensor *s) { this->summary_ = s; }
   void set_firmware(const std::string &v) { this->firmware_ = v; }
@@ -48,7 +48,8 @@ class BridgeSelfTest : public Component {
 
   // API / button actions. Each refuses (one log line, nothing sent) while a test runs or the protocol is busy.
   void start_fastcon(int32_t light_id);
-  void start_melk(const std::string &mac);
+  void start_elk_bledom(const std::string &mac);
+  void start_melk(const std::string &mac) { this->start_elk_bledom(mac); }  // the name up to 0.1.0
   void cancel();
   bool running() const { return this->runner_.running(); }
 
@@ -70,9 +71,9 @@ class BridgeSelfTest : public Component {
   fastcon::FastconController *fastcon_{nullptr};
   FastconSelfTest *fastcon_test_{nullptr};
 #endif
-#ifdef USE_BRIDGE_SELF_TEST_MELK
-  melk::MelkController *melk_{nullptr};
-  MelkSelfTest *melk_test_{nullptr};
+#ifdef USE_BRIDGE_SELF_TEST_ELK_BLEDOM
+  elk_bledom::ElkBledomController *elk_bledom_{nullptr};
+  ElkBledomSelfTest *elk_bledom_test_{nullptr};
 #endif
   text_sensor::TextSensor *summary_{nullptr};
   std::string firmware_{"unknown"};

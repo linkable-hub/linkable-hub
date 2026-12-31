@@ -45,7 +45,7 @@ substitutions:
 packages:
   fastcon: !include ../packages/fastcon.yaml
   fastcon_clock: !include ../packages/fastcon_clock.yaml
-  melk: !include ../packages/melk.yaml
+  elk_bledom: !include ../packages/elk_bledom.yaml
   self_test: !include ../packages/self_test.yaml
   light_shows: !include ../packages/light_shows.yaml
 light_shows:
@@ -60,8 +60,8 @@ light:
 - platform: fastcon
   light_ids: [1, 2, 3]
   name: "Garden lights"
-- platform: melk
-  melk_id: melk_controller
+- platform: elk_bledom
+  elk_bledom_id: elk_bledom_controller
   mac_address: BE:28:4A:00:00:00
   name: "Floor lamp"
 button:
@@ -72,7 +72,7 @@ button:
 - platform: template
   name: "Self-test: Floor lamp"
   on_press:
-  - lambda: id(self_test).start_melk("BE:28:4A:00:00:00");
+  - lambda: id(self_test).start_elk_bledom("BE:28:4A:00:00:00");
 Y
 refused() {  # <what> <message>, and on stdin the lines for a fastcon light: such a config must be refused with that message
   echo "== $1: must be refused"
@@ -304,6 +304,54 @@ for want in 'ESPHOME_DEVICE_COUNT 4' 'ESPHOME_ENTITY_LIGHT_COUNT 6' 'USE_FASTCON
 done
 # The lamps get their lights after the ones in the YAML have taken their light IDs: the last thing before App.setup().
 grep -B2 'App.setup()' "$main" | grep -q -- '->begin();' || { echo "begin() is not last" >&2; exit 1; }
+echo "== the older name melk: the same firmware as with elk_bledom"
+own='
+bridge_link: {secondary_address: 02:00:00:00:00:01}
+elk_bledom:
+  idle_timeout: 0s
+  on_status:
+  - lambda: if (status == "write_failed") id(elk_bledom_controller).disconnect();
+  on_scan_done:
+  - lambda: |-
+      const esphome::elk_bledom::ElkBledomController *c = id(elk_bledom_controller);
+      if (!c->scan_running()) ESP_LOGI("mine", "%s", scan.status.c_str());'
+old_names() {  # what docs/protocols/elk_bledom.md says to replace, the other way round
+  sed -e 's/start_elk_bledom/start_melk/g; s/ElkBledomController/MelkController/g; s/elk_bledom/melk/g'
+}
+mkdir new old; cp secrets.yaml new/; cp secrets.yaml old/
+{ sed 's#\.\./packages#../../packages#; /^packages:/a\  bridge_link: !include ../../packages/bridge_link_primary.yaml' all-packages.yaml; echo "$own"; } > new/c.yaml
+old_names < new/c.yaml > old/c.yaml
+for n in new old; do
+  (ulimit -v 16000000; timeout -k 5 300 "$E" compile --only-generate $n/c.yaml > "$tmp/$n.txt" 2>&1) || { cat "$tmp/$n.txt"; exit 1; }
+  # Without the comments, which hold the YAML, and the paths of the lambdas. A class name is also part of generated IDs.
+  sed -E 's#//.*##; /^\s*$/d; /^ *\#line /d; s/ElkBledom/Melk/g; s/elkbledom/melk/g; s/elk_bledom/melk/g' \
+    "$n/.esphome/build/all-packages/src/main.cpp" > "$tmp/$n.cpp"
+done
+for want in '"Floor lamp"' 'melk_controller->set_idle_timeout(0)' 'set_other_scan_busy(' 'set_external_scan_busy(' \
+            'self_test->set_melk(melk_controller)' 'melk_controller->connect_busy()' '"melk_write"' '"esphome.melk_seen"'; do
+  grep -qF "$want" "$tmp/old.cpp" || { echo "not in main.cpp: $want" >&2; exit 1; }
+done
+[ "$(grep -c 'melk::MelkController()' "$tmp/old.cpp")" = 1 ] || { echo "not one controller" >&2; exit 1; }
+diff "$tmp/old.cpp" "$tmp/new.cpp" || { echo "the older name gives another firmware" >&2; exit 1; }
+hints() { grep -c 'melk is now called elk_bledom' "$tmp/$1.txt" || true; }
+[ "$(hints old) $(hints new)" = "1 0" ] || { echo "the hint must come once with melk, and not with elk_bledom" >&2; exit 1; }
+minimal() { printf '%s\n' 'esphome: {name: minimal}' 'esp32: {board: esp32dev, framework: {type: esp-idf}}' 'external_components:' \
+  '- source: {type: local, path: ../components}' "  components: [$1]" "$2" > minimal.yaml; }
+echo "== only the component melk, without a package"
+minimal melk 'melk: {id: lamps}
+light: [{platform: melk, melk_id: lamps, mac_address: "BE:28:4A:00:00:00", name: Lamp}]'
+config minimal.yaml || { cat "$tmp/out.txt"; exit 1; }
+for n in melk elk_bledom; do
+  echo "== an empty $n: block, for a bridge that only listens"
+  minimal "$n" "$n:"
+  config minimal.yaml || { cat "$tmp/out.txt"; exit 1; }
+done
+echo "== melk: and elk_bledom: in one config: must be refused"
+minimal 'melk, elk_bledom' 'melk:
+elk_bledom:'
+if config minimal.yaml; then echo "not refused" >&2; exit 1; fi
+grep -q 'two names for the same block' "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
+rm minimal.yaml
 echo "== too old ESPHome"
 "$PY" "$here/tests/esphome/test_old_esphome.py"
 if [ "$1" = "--compile" ]; then (ulimit -v 16000000; "$E" compile all-packages.yaml); fi

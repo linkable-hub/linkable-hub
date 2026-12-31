@@ -50,14 +50,14 @@ void BridgeSelfTest::setup() {
   if (this->fastcon_ != nullptr)
     this->fastcon_test_ = new FastconSelfTest(this->fastcon_);  // NOLINT: lives as long as the firmware
 #endif
-#ifdef USE_BRIDGE_SELF_TEST_MELK
-  if (this->melk_ != nullptr) {
-    this->melk_test_ = new MelkSelfTest(this->melk_);  // NOLINT
-    this->melk_test_->set_salt(this->salt_);
+#ifdef USE_BRIDGE_SELF_TEST_ELK_BLEDOM
+  if (this->elk_bledom_ != nullptr) {
+    this->elk_bledom_test_ = new ElkBledomSelfTest(this->elk_bledom_);  // NOLINT
+    this->elk_bledom_test_->set_salt(this->salt_);
 #ifdef USE_BRIDGE_SELF_TEST_FASTCON
     if (this->fastcon_ != nullptr) {
       fastcon::FastconController *f = this->fastcon_;
-      this->melk_test_->set_other_busy([f]() -> const char * {
+      this->elk_bledom_test_->set_other_busy([f]() -> const char * {
         return f->is_pairing() && !f->listen_only_ ? "FastCon pairing is running" : nullptr;
       });
     }
@@ -107,9 +107,9 @@ void BridgeSelfTest::start_fastcon(int32_t light_id) {
 #endif
 }
 
-void BridgeSelfTest::start_melk(const std::string &mac) {
-#ifdef USE_BRIDGE_SELF_TEST_MELK
-  if (this->melk_test_ == nullptr) {
+void BridgeSelfTest::start_elk_bledom(const std::string &mac) {
+#ifdef USE_BRIDGE_SELF_TEST_ELK_BLEDOM
+  if (this->elk_bledom_test_ == nullptr) {
     ESP_LOGW(TAG, "Self-test refused: not set up yet");
     return;
   }
@@ -117,15 +117,15 @@ void BridgeSelfTest::start_melk(const std::string &mac) {
     ESP_LOGW(TAG, "Self-test refused: a self-test is already running");
     return;
   }
-  if (!this->melk_test_->configure(mac)) {
+  if (!this->elk_bledom_test_->configure(mac)) {
     // The text is not logged back: it may be anything the caller typed.
     ESP_LOGW(TAG, "Self-test refused: not a Bluetooth address (BE:28:4A:00:00:00 style)");
     this->publish_("refused: not a Bluetooth address");
     return;
   }
-  this->begin_(this->melk_test_, millis());
+  this->begin_(this->elk_bledom_test_, millis());
 #else
-  ESP_LOGW(TAG, "Self-test refused: this firmware has no melk component");
+  ESP_LOGW(TAG, "Self-test refused: this firmware has no elk_bledom component");
 #endif
 }
 

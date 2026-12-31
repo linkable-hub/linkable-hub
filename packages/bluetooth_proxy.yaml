@@ -13,7 +13,7 @@
 # Bluetooth adapter. It is not needed for controlling lamps.
 #
 # Connection slots: the proxy and the lamp controller share the chip's BLE connection slots, so the
-# proxy is limited to 2 here (melk takes the third). Home Assistant can therefore hold at most 2
+# proxy is limited to 2 here (elk_bledom takes the third). Home Assistant can therefore hold at most 2
 # proxied connections while lamps are being controlled.
 #
 # Use: add it to your `packages:` list, see examples/with-bluetooth-proxy.yaml.
@@ -28,7 +28,7 @@ esp32_ble_tracker:
 bluetooth_proxy:
   active: true
   # The ESP32 has a small, fixed pool of BLE connection slots (esp32_ble max_connections, default 3).
-  # Each lamp protocol (melk) reserves 1, so leave the proxy fewer than the default 3. Config
+  # Each lamp protocol (elk_bledom) reserves 1, so leave the proxy fewer than the default 3. Config
   # ESPHome 2026.10.1 only WARNS when the slots do not fit (the config still validates), so read the
   # warning; lamp connections can fail if the total is over the limit. Raise esp32_ble `max_connections` only if you have the RAM.
   connection_slots: 2

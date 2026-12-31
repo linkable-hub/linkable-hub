@@ -22,7 +22,7 @@ I (Chris Valentino, [@tofuweasel](https://github.com/tofuweasel)) started workin
 an adaptation of millskyle's BRMesh_homeassistant (no code from it is used here), and started ESP BLE Bridge in
 November 2025 as the Home Assistant add-on [ha-esp-ble-bridge](https://github.com/tofuweasel/ha-esp-ble-bridge). LinkaBLE Hub continues it under a new name; the
 history from 2025 stays in that repo. I
-wrote the `melk` and `bridge_link` modules and the `fastcon` files marked "me" below. The rest of `fastcon` comes from these authors:
+wrote the `elk_bledom` (MELK lamps) and `bridge_link` modules and the `fastcon` files marked "me" below. The rest of `fastcon` comes from these authors:
 
 - **Dennis George** ([@dennispg](https://github.com/dennispg)) wrote `esphome-fastcon` (2025), the original FastCon
   ESPHome component.
@@ -91,7 +91,7 @@ earlier author's file and was changed. The full MIT notices are in
 | `fastcon_types.h` | me; part of the device type IDs come from Zoft123's table (the same as in `addon/lampui/brmesh.py`) |
 | `tests/fastcon/scheduler_test.cpp`, `pairing_test.cpp`, most of `stub/` | Zoft123 |
 | `tests/fastcon/` `lamps`, `keys`, `interview`, `light`, `retry`, `commands` and `state` tests | me, on the test harness and frame decoder from Zoft123's tests; the `query_listen` and frame pacing tests in `retry`, and the first-reply color tests in `state`, by MajorMaxdom |
-| `tests/bridge_link/fake/esp_gap_ble_api.h`, `tests/melk/fake/` ble_scan_result.h | adapted by me from Zoft123's stubs |
+| `tests/bridge_link/fake/esp_gap_ble_api.h`, `tests/elk_bledom/fake/` ble_scan_result.h | adapted by me from Zoft123's stubs |
 | `tests/fastcon/group_light_test.cpp` | me and MajorMaxdom, with small harness parts from Zoft123's tests |
 | `tests/fastcon/` other tests, `tests/self_test/fastcon_test.cpp` | me, with small harness parts from Zoft123's tests |
 | `tests/fastcon/` `stub/` light_output, automation, preferences, defines (log.h and light_state.h shared) | me |
@@ -153,8 +153,9 @@ Except for christian881980-cpu's group light, no code from these is in this repo
   contributors: local control of BroadLink's Wi-Fi devices, with a different protocol. Its issue reports showed me that
   BroadLink also uses the FastCon name for Wi-Fi devices.
 - [elkbledom](https://github.com/dave-code-ruiz/elkbledom) by @dave-code-ruiz: Home Assistant integration for ELK-BLEDOM and
-  MELK lamps, prior work on this lamp family. Its users' posts are the source of what the registry says about MELK models
-  I don't own.
+  MELK lamps, prior work on this lamp family (MIT). Its table of models lists MELK lamps next to the ELK-BLEDOM
+  ones, and is the source of the [comparison between models](docs/protocols/elk_bledom.md#the-elk-bledom-family). Its users'
+  posts are the source of what the registry says about MELK models I don't own. No code is copied from it.
 - [lotus-lamp-web](https://github.com/wotzlaff/lotus-lamp-web) by @wotzlaff: documents the protocol of the LotusLamp X app,
   which MELK lamps use.
 

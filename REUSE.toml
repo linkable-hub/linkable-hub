@@ -3,7 +3,7 @@ version = 1
 # Files without their own SPDX header. Code files carry headers; see CREDITS.md for provenance.
 
 [[annotations]]
-path = ["components/README.md", "components/*/README.md", "tests/run.sh", "tests/melk/run.sh", "tests/bridge_link/run.sh", "tests/melk/fake/**", "tests/self_test/run.sh", "tests/light_shows/run.sh"]
+path = ["components/README.md", "components/*/README.md", "tests/run.sh", "tests/elk_bledom/run.sh", "tests/bridge_link/run.sh", "tests/elk_bledom/fake/**", "tests/self_test/run.sh", "tests/light_shows/run.sh"]
 SPDX-FileCopyrightText = "2026 Chris Valentino"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 

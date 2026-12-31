@@ -5,9 +5,9 @@ per protocol.
 
 ## Layout
 - `components/<protocol>/`: ESPHome external component (`__init__.py`, `light.py`, controller, light class,
-  `<protocol>_frames.h` pure frame builders). Protocols: `melk`, `fastcon`. `bridge_link` is not a
-  protocol: it links two bridges (`docs/BRIDGE_LINK.md`).
-- `packages/`: YAML packages (MELK, FastCon and its clock, bridge link, self-test, light shows, Bluetooth proxy). `examples/`: full device configs.
+  `<protocol>_frames.h` pure frame builders). Protocols: `elk_bledom` (MELK lamps), `fastcon`. `melk` only
+  keeps the older name of `elk_bledom` working: no code there. `bridge_link` is not a protocol: it links two bridges (`docs/BRIDGE_LINK.md`).
+- `packages/`: YAML packages (ELK-BLEDOM, FastCon and its clock, bridge link, self-test, light shows, Bluetooth proxy). `examples/`: full device configs.
 - `devices/registry.yaml` -> `scripts/registry_table.py` -> `docs/SUPPORTED_DEVICES.md`. Retail product
   `status` is computed from `reports` (never promote by hand; see `devices/README.md`).
 - `docs/protocols/<name>.md`: protocol notes. `templates/protocol/`: skeleton for a new protocol (never
@@ -32,7 +32,7 @@ TEMPLATE markers, keep frame builders in a pure header with host tests, then reg
 ## Commands
 - `tests/run.sh` (host tests + registry check)
 - `python3 scripts/registry_table.py --write` after editing the registry
-- `esphome config examples/melk-basic.yaml` (needs a `secrets.yaml` copied from
+- `esphome config examples/elk-bledom-basic.yaml` (needs a `secrets.yaml` copied from
   `examples/secrets.example.yaml`; never commit it)
 - Compile one config at a time under a memory cap, e.g. `(ulimit -v 16000000; esphome compile ...)`.
 

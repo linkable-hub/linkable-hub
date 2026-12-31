@@ -50,4 +50,7 @@ work alone, and work together if you add the other one later.
 - **Matter,** for Apple Home, Google Home, Alexa and SmartThings, and a separate look at **Hue**.
 - **Changing a lamp's number** without pairing it again.
 - **Import from the Magic Home app,** which can already hand its lamp list to Home Assistant for BroadLink's own integration.
+- **More ELK-BLEDOM lamps.** Lamps that advertise as `ELK-BLEDOM`, `ELK-BLEDOB` and similar belong to the same family as the MELK
+  lamps, but [some commands differ](protocols/elk_bledom.md#the-elk-bledom-family) and none has been tested. Until someone with such a lamp
+  tries it, the scan for lamps lists only MELK ones.
 - **State from more lamp types,** such as RGB lamps and lamps with only white.

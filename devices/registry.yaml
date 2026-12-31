@@ -7,7 +7,7 @@
 maintainers: [tofuweasel]   # GitHub users whose bench reports (bench: true) can verify a product
 models:
 - model: MELK-OA21
-  protocol: melk
+  protocol: elk_bledom
   identify:
     advertised_name: "MELK-OA21*"
     mac_prefixes: ["BE:28:4A"]
@@ -252,7 +252,7 @@ models:
   tested_on: null
   notes: "Cold/warm white lamps by device type ID (unverified: from the vendor app's light-class tables, seen in app analysis, and from Zoft123's table). Use light_type: cct. Untested."
 - model: MELK-OC21
-  protocol: melk
+  protocol: elk_bledom
   identify:
     advertised_name: "MELK-OC21*"
     mac_prefixes: []
@@ -288,7 +288,7 @@ models:
   tested_on: null
   notes: "Untested with this firmware. Same MELK family and framing as MELK-OA21 per user posts in other projects; command differences (CCT) not known."
 - model: MELK-OA10
-  protocol: melk
+  protocol: elk_bledom
   identify:
     advertised_name: "MELK-OA10*"
     mac_prefixes: []
@@ -332,7 +332,7 @@ models:
   tested_on: null
   notes: "Untested with this firmware. User posts in another project report mixed results for this model; the full MELK protocol is documented by wotzlaff/lotus-lamp-web."
 - model: MELK-OF10
-  protocol: melk
+  protocol: elk_bledom
   identify:
     advertised_name: "MELK-OF10*"
     mac_prefixes: []
@@ -360,7 +360,7 @@ models:
   tested_on: null
   notes: "Untested with this firmware. Reported to stop responding after a few minutes in another project."
 - model: MELK-OF10W
-  protocol: melk
+  protocol: elk_bledom
   identify:
     advertised_name: "MELK-OF10W*"
     mac_prefixes: []
@@ -388,7 +388,7 @@ models:
   tested_on: null
   notes: "Untested with this firmware. The W suffix reportedly means a single white channel; not confirmed."
 - model: MELK-OF21
-  protocol: melk
+  protocol: elk_bledom
   identify:
     advertised_name: "MELK-OF21*"
     mac_prefixes: []
@@ -416,7 +416,7 @@ models:
   tested_on: null
   notes: "Needs protocol work. MELK-OF21 reportedly uses a different command layout and has no login step (no 7E 07 83 / 7E 04 04 init) compared with other MELK models; the frames in this firmware may not apply. Untested."
 - model: MELK (model suffix unknown)
-  protocol: melk
+  protocol: elk_bledom
   identify:
     advertised_name: "unknown"
     mac_prefixes: []

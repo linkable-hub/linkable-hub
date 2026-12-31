@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 #pragma once
-// Host-test stand-in for the parts of ESP-IDF's GAP API that components/melk uses (the MELK scan). Only scanning is
-// declared: advertising (anything that would put melk on air outside a connection) does not even compile here.
+// Host-test stand-in for the parts of ESP-IDF's GAP API that components/elk_bledom uses (the MELK scan). Only scanning is
+// declared: advertising (anything that would put elk_bledom on air outside a connection) does not even compile here.
 // The calls are recorded by the tests (scan_test.cpp, controller_test.cpp).
 #include "esp_gattc_api.h"
 

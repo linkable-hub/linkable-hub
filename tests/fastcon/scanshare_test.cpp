@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 // License: LICENSE (GPL-3.0-or-later). Provenance: CREDITS.md.
-// Host test of scan sharing with the MELK scan (components/melk): scan_busy_reason() names FastCon's scan (pairing,
+// Host test of scan sharing with the MELK scan (components/elk_bledom): scan_busy_reason() names FastCon's scan (pairing,
 // listen, pairing watch) and nothing else; while the other component scans (set_external_scan_busy), pairing, listen,
 // the listen after a query and the pairing watch scan do not start, and nothing else changes.
 #include <array>
@@ -98,7 +98,7 @@ int main() {
     c.stop_pairing();
   }
 
-  // 3. Without the hook (no melk in the firmware) nothing changes: listen starts as before.
+  // 3. Without the hook (no elk_bledom in the firmware) nothing changes: listen starts as before.
   {
     FastconController c;
     c.set_mesh_key({1, 2, 3, 4});

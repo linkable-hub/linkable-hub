@@ -2,7 +2,7 @@
 # The host tests again, built with AddressSanitizer and UndefinedBehaviorSanitizer: finds reads and writes outside
 # buffers, use after free or return, and undefined arithmetic that the normal run doesn't notice.
 #   scripts/sanitize_tests.sh               all suites with C++ code, then the names of those that failed
-#   scripts/sanitize_tests.sh melk          only these
+#   scripts/sanitize_tests.sh elk_bledom    only these
 # The suites' own run.sh files are used unchanged. Two things differ: g++ gets the sanitizer flags, and `ulimit -v` does
 # nothing, because AddressSanitizer reserves far more address space than it uses. hard_rss_limit_mb caps the memory.
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -20,7 +20,7 @@ export PATH="$tmp:$PATH"
 # No leak check: components are created once and live until the board restarts, so the tests never free them.
 export ASAN_OPTIONS=detect_leaks=0:hard_rss_limit_mb=4000:detect_stack_use_after_return=1:strict_string_checks=1
 export UBSAN_OPTIONS=print_stacktrace=1
-[ $# -gt 0 ] || set -- melk fastcon bridge_link self_test light_shows
+[ $# -gt 0 ] || set -- elk_bledom fastcon bridge_link self_test light_shows
 failed=()
 for suite in "$@"; do
   echo "== $suite (sanitizers)"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 #pragma once
-// Host-test stand-in for the parts of ESP-IDF's GATT client API that components/melk uses.
+// Host-test stand-in for the parts of ESP-IDF's GATT client API that components/elk_bledom uses.
 // Calls are recorded in fake_ble (controller_test.cpp); nothing here talks to a radio.
 #include <cstdint>
 #include <cstring>

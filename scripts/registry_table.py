@@ -292,7 +292,7 @@ def main(argv):
         if not res:
             print(f"no board matches '{text}'. See devices/README.md to report a new one.")
             if text.strip().lower().startswith("melk-"):
-                print("Hint: a MELK- name is probably the melk protocol, but this model is untested.")
+                print("Hint: a MELK- name is probably the elk_bledom protocol, but this model is untested.")
             return 1
         for m, why in res:
             print(f"{m['model']}  protocol={m['protocol']}  status={m['status']}  (matched: {', '.join(why)})")

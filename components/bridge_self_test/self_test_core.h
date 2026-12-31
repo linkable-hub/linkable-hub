@@ -3,7 +3,7 @@
 // License: LICENSE (GPL-3.0-or-later). Provenance: CREDITS.md.
 // Self-test core: the fixed step sequence, the runner (a state machine on a caller's clock), the report format and
 // its privacy helpers. Pure C++ (no ESPHome or ESP-IDF types), host-tested in tests/self_test/core_test.cpp. The
-// protocol drivers (self_test_fastcon.*, self_test_melk.*) do the sending; docs/SELF_TEST.md explains the report.
+// protocol drivers (self_test_fastcon.*, self_test_elk_bledom.*) do the sending; docs/SELF_TEST.md explains the report.
 #pragma once
 
 #include <cstddef>

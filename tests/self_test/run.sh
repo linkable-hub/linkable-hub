@@ -1,18 +1,18 @@
 #!/bin/bash
 # Host tests for the bridge self-test (components/bridge_self_test): the core (sequence, runner, checksums, report),
 # the FastCon driver against the real FastconController with a simulated lamp, and the MELK driver against the real
-# MelkController with a fake GATT client. Each binary is built and run one at a time under a memory cap; binaries go
+# ElkBledomController with a fake GATT client. Each binary is built and run one at a time under a memory cap; binaries go
 # to ~/.cache (never /tmp) and are removed at the end.
 set -eo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root="$here/../.."
-ST="$root/components/bridge_self_test"; FC="$root/components/fastcon"; MK="$root/components/melk"
+ST="$root/components/bridge_self_test"; FC="$root/components/fastcon"; MK="$root/components/elk_bledom"
 mkdir -p "${HOME}/.cache"
 OUT=$(mktemp -d "${HOME}/.cache/ble-bridge-tests.XXXXXX"); trap 'rm -rf "$OUT"' EXIT
 export TMPDIR="$OUT"
 # The components as ESPHome lays them out (esphome/components/<name>/...).
 mkdir -p "$OUT/inc/esphome/components"
 ln -s "$FC" "$OUT/inc/esphome/components/fastcon"
-ln -s "$MK" "$OUT/inc/esphome/components/melk"
+ln -s "$MK" "$OUT/inc/esphome/components/elk_bledom"
 W="-std=gnu++17 -Wall -Wextra -Wno-unused-parameter $EXTRA_FLAGS"
 build_run() {  # name binary-args...
   local t=$1; shift
@@ -38,16 +38,16 @@ python3 -I -B "$root/scripts/self_test_report.py" "$OUT/reports.txt" > "$OUT/che
   && [ "$(grep -c 'PROBLEM: ' "$OUT/check.txt")" = 1 ] && grep -q 'PROBLEM: no step was sent' "$OUT/check.txt"; } \
   || { cat "$OUT/check.txt"; echo "self_test report checker FAILED"; exit 1; }
 grep -c '^block ' "$OUT/check.txt" | sed 's/$/ generated reports check out/'
-echo "-- melk"
-build_run melk -DUSE_ESP32 -DUSE_LIGHT -DUSE_BRIDGE_SELF_TEST_MELK -I"$here/stub" -I"$root/tests/melk/fake" -I"$OUT/inc" \
-  -I"$MK" -I"$ST" "$here/melk_test.cpp" "$ST/self_test_melk.cpp" "$MK/melk.cpp" "$MK/melk_light.cpp"
-echo "-- melk, AddressSanitizer"
+echo "-- elk_bledom"
+build_run elk_bledom -DUSE_ESP32 -DUSE_LIGHT -DUSE_BRIDGE_SELF_TEST_ELK_BLEDOM -I"$here/stub" -I"$root/tests/elk_bledom/fake" -I"$OUT/inc" \
+  -I"$MK" -I"$ST" "$here/elk_bledom_test.cpp" "$ST/self_test_elk_bledom.cpp" "$MK/elk_bledom.cpp" "$MK/elk_bledom_light.cpp"
+echo "-- elk_bledom, AddressSanitizer"
 # ASan reserves terabytes of address space, so its own memory limit replaces ulimit -v.
-g++ $W -g -fsanitize=address -DUSE_ESP32 -DUSE_LIGHT -DUSE_BRIDGE_SELF_TEST_MELK -I"$here/stub" -I"$root/tests/melk/fake" \
-  -I"$OUT/inc" -I"$MK" -I"$ST" "$here/melk_test.cpp" "$ST/self_test_melk.cpp" "$MK/melk.cpp" "$MK/melk_light.cpp" -o "$OUT/melk_asan"
-ASAN_OPTIONS=detect_stack_use_after_return=1:hard_rss_limit_mb=4000 timeout -k 5 300 "$OUT/melk_asan" > "$OUT/melk_asan.log" 2>&1 \
-  || { cat "$OUT/melk_asan.log"; echo "self_test melk (ASan) FAILED"; exit 1; }
-tail -n 1 "$OUT/melk_asan.log"
+g++ $W -g -fsanitize=address -DUSE_ESP32 -DUSE_LIGHT -DUSE_BRIDGE_SELF_TEST_ELK_BLEDOM -I"$here/stub" -I"$root/tests/elk_bledom/fake" \
+  -I"$OUT/inc" -I"$MK" -I"$ST" "$here/elk_bledom_test.cpp" "$ST/self_test_elk_bledom.cpp" "$MK/elk_bledom.cpp" "$MK/elk_bledom_light.cpp" -o "$OUT/elk_bledom_asan"
+ASAN_OPTIONS=detect_stack_use_after_return=1:hard_rss_limit_mb=4000 timeout -k 5 300 "$OUT/elk_bledom_asan" > "$OUT/elk_bledom_asan.log" 2>&1 \
+  || { cat "$OUT/elk_bledom_asan.log"; echo "self_test elk_bledom (ASan) FAILED"; exit 1; }
+tail -n 1 "$OUT/elk_bledom_asan.log"
 echo "-- report checker"
 (cd "$here" && python3 -I -B test_report_script.py > "$OUT/script.log" 2>&1) \
   || { cat "$OUT/script.log"; echo "self_test report checker tests FAILED"; exit 1; }
