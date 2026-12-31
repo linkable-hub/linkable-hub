@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <vector>
+#include "fastcon_elapsed.h"
 
 namespace esphome {
 namespace fastcon {
@@ -43,7 +44,7 @@ class Readback {
     for (auto &l : this->lights_)
       if (id == 0 || l.id == id) {
         // A question still out is about the state before this command: nobody waits for its answer.
-        if (l.waiting && now - l.asked_at < this->wait_ms_ && l.misses > 0)
+        if (l.waiting && elapsed(now, l.asked_at) < this->wait_ms_ && l.misses > 0)
           l.misses--;
         l.due = true;
         l.asked = l.waiting = l.heard = false;
@@ -113,7 +114,7 @@ class Readback {
   bool silent(uint8_t id, uint32_t now) const {
     const Light *l = this->find_(id);
     // The latest question counts once its time to answer is over.
-    return l != nullptr && l->misses >= SILENT + (l->waiting && now - l->asked_at < this->wait_ms_ ? 1 : 0);
+    return l != nullptr && l->misses >= SILENT + (l->waiting && elapsed(now, l->asked_at) < this->wait_ms_ ? 1 : 0);
   }
 
   // On every loop, also without a link: times that have passed are noted, so none of them looks like the future again
@@ -124,7 +125,7 @@ class Readback {
     for (auto &l : this->lights_) {
       if (l.due && static_cast<int32_t>(now - l.at) > 0)
         l.at = now;
-      if (l.waiting && now - l.asked_at >= this->wait_ms_)
+      if (l.waiting && elapsed(now, l.asked_at) >= this->wait_ms_)
         l.waiting = false;
       if (l.resting && static_cast<int32_t>(now - l.rest_until) >= 0)
         l.resting = false;
@@ -139,7 +140,7 @@ class Readback {
     this->loop(now);
     // One query at a time: its answers first. A lamp known not to answer holds nobody up.
     for (const auto &l : this->lights_)
-      if (l.waiting && l.misses < SILENT && now - l.asked_at < this->wait_ms_)
+      if (l.waiting && l.misses < SILENT && elapsed(now, l.asked_at) < this->wait_ms_)
         return 0;
     uint8_t n = 0, low = 0, high = 0;
     auto take = [&](uint8_t id) {
@@ -156,7 +157,7 @@ class Readback {
         take(l.id);  // one that doesn't fit is asked next
     if (n > 0 || this->poll_ms_ == 0 || this->lights_.empty())
       return n;
-    if ((this->any_query_ && now - this->query_at_ < this->poll_ms_) ||
+    if ((this->any_query_ && elapsed(now, this->query_at_) < this->poll_ms_) ||
         this->any_command_)
       return 0;
     for (size_t i = 0; i < this->lights_.size() && n < POLL_LIGHTS; i++) {
@@ -193,7 +194,7 @@ class Readback {
       }
   }
   // The latest question went out less than `ms` ago.
-  bool asked_within(uint32_t ms, uint32_t now) const { return this->any_query_ && now - this->query_at_ < ms; }
+  bool asked_within(uint32_t ms, uint32_t now) const { return this->any_query_ && elapsed(now, this->query_at_) < ms; }
   // The secondary refused the query or never confirmed it: the lamps were not asked. Counted like a silent lamp
   // otherwise.
   void not_asked(uint32_t now) {
