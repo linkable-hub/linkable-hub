@@ -23,8 +23,8 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
   Choose several lamps to switch them together or put them into an area.
 - **A page per lamp:** state, brightness, color and white at the top, then what the lamp is and its signal at each bridge. Arrows show the details, such as
   what you asked for and what the lamp said. "The lamp shows what you asked for" is about a command from this page. "What its bridge expects" is about
-  something else: a command from Home Assistant, or the state from before the bridge restarted.
-- **Groups:** lights that stand for several lamps, one row each with On and Off and how many of the lamps are confirmed. The arrow shows the lamps.
+  something else: a command from Home Assistant after yours, or the state from before the bridge restarted.
+- **Groups:** lights that stand for several lamps, one row each with On and Off, its lamps and how many of them are confirmed. The arrow shows what each lamp does.
 - **Effects:** colors that change by themselves inside each lamp, without the bridge. Choose a group or single lamps, an effect and a speed; Stop sends the look from before the effect.
   Most of the listed effects were not yet tried with a real lamp; the page says which. A new color or off ends an effect in a FastCon lamp (tried
   with one lamp and one effect). A command with only a brightness seems to end it too and brings back the look from before the effect, but the lamp

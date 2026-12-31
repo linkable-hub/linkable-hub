@@ -166,7 +166,9 @@ dd.quiet { font-size: 16px; }
 .line-of { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .line-of h2, .line-of h3 { width: 78px; flex: none; margin: 0; font-size: 14px; font-weight: 400; color: var(--quiet); }
 .line-of > .buttons, .line-of > input[type=range] { flex: 1; min-width: 0; margin: 0; }
+.line-of small { flex: none; font-size: 12px; margin: 0 -6px; }
 .level { width: 42px; text-align: right; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.level.open { width: 76px; color: var(--quiet); font-size: 13px; font-weight: 400; line-height: 1.2; }
 .swatches { display: grid; grid-template-columns: repeat(8, 1fr); margin: 4px -4px 0; }
 @media (max-width: 407px) { .swatches { grid-template-columns: repeat(4, 1fr); } }
 .swatch { display: grid; place-items: center; min-height: 44px; }
@@ -294,7 +296,7 @@ input[type=radio] { width: 22px; height: 22px; accent-color: var(--main); flex: 
 .toggle button:hover { background: var(--groove); }
 .toggle [aria-pressed=true], .toggle [aria-pressed=true]:hover { background: var(--picked); color: var(--on-picked); }
 .toggle .icon { width: 20px; height: 20px; }
-.toggle.signs button { justify-content: center; width: 40px; padding: 0; }
+.toggle.signs button { justify-content: center; width: 44px; min-height: 44px; padding: 0; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 2px 4px 12px; }
 .filter { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .filter .toggle { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; }
@@ -309,21 +311,31 @@ input[type=radio] { width: 22px; height: 22px; accent-color: var(--main); flex: 
 .wrap { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .wrap .chip { flex: 0 1 auto; min-width: 0; padding-top: 6px; padding-bottom: 6px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .group { padding: 0; height: 100%; }
-.group .lamp { height: auto; padding: 4px 4px 4px 14px; gap: 10px; min-height: 60px; }
+.group .lamp { height: auto; padding: 6px 4px 6px 14px; gap: 10px; min-height: 60px; }
 .group .lamp .icon-button { position: relative; z-index: 1; width: 44px; height: 44px; margin-left: -8px; }
 .group .fact { min-height: 22px; padding: 0 6px; font-size: 12px; }
 .group .part { margin: 0 14px; padding: 4px 0 12px; }
 .group .part p { margin-top: 8px; }
-.wrap li { max-width: 100%; min-width: 0; }
-.wrap .status { margin-right: -4px; }
-.members { display: grid; gap: 4px; margin-top: 8px; }
+/* The lamps of a group, side by side where there is room */
+.mates { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; margin-top: 8px; }
+.mates .chip { height: 100%; padding: 4px 8px; gap: 8px; white-space: normal; text-align: left; }
+.mates .about { min-width: 0; display: grid; line-height: 1.25; overflow-wrap: anywhere; }
+.mates .about > :first-child { color: var(--text); }
+.mates small { gap: 0 6px; font-size: 13px; font-weight: 400; }
+.mates .chip .icon { margin: 0; }
+/* One line: the names wrap into the second one, which is cut off, if they do not fit as a whole. */
+.who { display: flex; flex-wrap: wrap; height: 20px; overflow: hidden; white-space: nowrap; font-size: 13px; line-height: 20px; }
+.members { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 8px; }
 .members li { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.members li > span { min-width: 0; overflow-wrap: anywhere; }
 .members li > :last-child { margin-left: auto; text-align: right; }
 .members a { min-width: 0; padding: 10px 0; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
 .effects .card .quiet { margin-top: 8px; }
 .effects .card > .tonal { width: 100%; min-height: 48px; margin-top: 12px; }
 .effects .card h2 + h3 { margin-top: 6px; }
 .stop > .line-of { flex: 1 0 100%; max-width: 640px; }
+.stop .line-of h2 { width: auto; margin-right: 6px; }
+.stop .level { width: 26px; }
 .chosen { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 16px; }
 .chosen h2 { flex: 1; min-width: 0; }
 .opener { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; margin-top: 8px; font-size: 15px; font-weight: 500; text-align: left; }

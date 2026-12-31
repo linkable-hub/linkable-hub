@@ -14,6 +14,7 @@ from playwright.sync_api import expect
 class Support(unittest.TestCase):
     setUpClass = classmethod(base.Browser.setUpClass.__func__)
     setUp, serve, open, tearDown, sent = base.Browser.setUp, base.Browser.serve, base.Browser.open, base.Browser.tearDown, base.Browser.sent
+    run, message = base.Browser.run, base.Browser.message
 
     def shown(self, page):
         page.get_by_role("button", name="Show the bundle").click()

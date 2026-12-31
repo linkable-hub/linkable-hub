@@ -32,10 +32,9 @@ const bars = lit => h("span", {class: "bars", "aria-hidden": "true"}, [1, 2, 3].
 
 export function signalChip(rssi, {short} = {}) {
   const [text, lit, kind] = signal(rssi);
-  const node = h("span", {class: `signal ${kind}`, title: rssi === null || rssi === undefined ? "Signal not known yet" : `${rssi} dBm`},
+  return h("span", {class: `signal ${kind}`, title: rssi === null || rssi === undefined ? "Signal not known yet" : `${rssi} dBm`},
     bars(lit),
-    h("span", {class: short ? "hidden" : ""}, short || text === "Not known" ? "Signal not known" : text));
-  return node;
+    h("span", {class: short ? "hidden" : ""}, text === "Not known" ? "Signal not known" : text));
 }
 
 // Signal and last heard on one line, as far as they are known. The list says once why nothing is.
@@ -52,14 +51,18 @@ export function signalFact(label, rssi, more) {
   return fact(label, kind, more, bars(lit), h("span", {class: "hidden"}, `${text}, `), `${rssi} dBm`);
 }
 
+// Whether a light is on, for On and Off. An effect sent through a group may run in a lamp that Home Assistant still shows as off: then nobody knows.
+export const switched = lamp => lamp.reach !== "ok" || lamp.effect && !lamp.effect.changed && !lamp.shown?.on ? null : lamp.shown;
+
 // On and Off as one control; what the light shows is marked. shown: null when that is not known. name: for lists, where the buttons need one.
 export const power = (shown, send, {name, k = "b", off: disabled} = {}) => h("span", {class: "power"}, [["On", true], ["Off", false]].map(([text, on]) =>
   h("button", {type: "button", k: `${k}-${text}`, "aria-label": name && `${name}: ${text}`, "aria-pressed": String(shown?.on === on), disabled, onclick: () => send({on})}, text)));
 
-// Details behind an arrow. They stay open or closed until the page is loaded again. start: open at first.
+// Details behind an arrow. They stay open or closed until the page is loaded again. start: this opens them, unless the user has closed them.
 const turned = new Map();
 export function fold(key, label, render, start = false) {
-  const shown = turned.get(key) ?? start, id = `about-${encodeURIComponent(key)}`;
+  if (start && !turned.has(key)) turned.set(key, true);      // stays open when the reason is gone: nothing moves under a finger
+  const shown = turned.get(key) ?? false, id = `about-${encodeURIComponent(key)}`;
   return {shown, id, button: h("button", {type: "button", class: "icon-button", k: `more-${key}`, "aria-expanded": String(shown), "aria-controls": id, "aria-label": label,
     onclick: () => { turned.set(key, !shown); render(); }}, icon(shown ? "up" : "down"))};
 }
