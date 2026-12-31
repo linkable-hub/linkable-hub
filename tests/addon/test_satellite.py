@@ -75,8 +75,10 @@ class Sources(unittest.TestCase):
         self.assertEqual((about["layers"], about["credit"], about["terms"]), ([["https://tile.openstreetmap.org/{z}/{x}/{y}.png", 0, 19]], "\u00a9 OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"))
         self.assertTrue(about["named"])                                                      # without a Referer it sends pictures that say "blocked"
         self.assertEqual({c["id"]: c["named"] for c in imagery.choices()}, {"usgs": False, "osm": True})
-        for host in ("tile", "a.tile", "B.tile"):
-            self.assertEqual(imagery.custom(f"https://{host}.openstreetmap.org/{{z}}/{{x}}/{{y}}.png", "Me"), {"preset": "osm"})
+        for host in ("tile.openstreetmap.org", "a.tile.openstreetmap.org", "B.tile.openstreetmap.org", "c.tile.openstreetmap.org", "tile.openstreetmap.org:443", "tile.openstreetmap.org:0443"):
+            self.assertEqual(imagery.custom(f"https://{host}/{{z}}/{{x}}/{{y}}.png", "Me"), {"preset": "osm"}, host)
+        self.assertEqual({c["id"]: c["hosts"] for c in imagery.choices()}, {"usgs": [], "osm": sorted(imagery.OSM)})     # the page says for these hosts, too, what they learn
+        self.assertRegex(imagery.SCRIPT, r'fetch\(url, \{credentials: "omit", referrerPolicy: named \? "strict-origin" : "no-referrer", signal: ends\.signal\}\)')   # nothing that goes around the browser's cache
 
     def test_servers_at_home(self):
         """The user's own map server may be there. This computer, Home Assistant and its supervisor are never one."""
@@ -142,6 +144,9 @@ class Requests(unittest.IsolatedAsyncioTestCase):
     async def test_a_service_that_is_gone_turns_the_map_off_and_keeps_the_places(self):
         raw = park()
         raw["settings"]["imagery"] = {"source": {"preset": "ny"}}                # 0.2.0-beta.1 had it
+        satellite = FixtureHub(Store(), raw).view()["map"]["satellite"]
+        self.assertEqual((satellite["source"], satellite["placed"]), (None, 17))
+        raw["settings"]["imagery"] = {"source": {"url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png", "credit": "OSM"}}     # typed in an earlier beta: the user hasn't read yet what it learns
         satellite = FixtureHub(Store(), raw).view()["map"]["satellite"]
         self.assertEqual((satellite["source"], satellite["placed"]), (None, 17))
 

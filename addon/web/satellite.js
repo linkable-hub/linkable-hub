@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 // The satellite map under the network map: pictures from a map service that the user turned on (imagery.py). Leaflet does the panning, zooming and tiles.
-// This page can't reach that service. A frame without an origin does, and may reach nothing else. So the service gets no cookies and never learns the
-// address under which Home Assistant is opened. It does see the user's internet address and the area.
+// This page can't reach that service. A frame does, and may reach nothing else. So the service gets no cookies. It does see the user's internet address and
+// the area, but not the address under which Home Assistant is opened. Only a service that asks for that ("named": OpenStreetMap) gets it, without the page.
 import {h, choose, confirmFirst, iconButton, say, toast} from "./util.js";
 import {card} from "./parts.js";
 import {carry} from "./property.js";
@@ -132,7 +132,7 @@ function layers(about) {
       else img.job = tiles.get(address(template, at), async (status, picture) => {
         if (!picture) { end(status >= 400 && status < 500 && status !== 429 ? "none" : "bad"); return; }
         let none;
-        try { none = await plain(picture); } catch { end("bad"); return; }
+        try { none = !about.drawn && await plain(picture); } catch { end("bad"); return; }
         if (none || !results.has(img)) { end("none"); return; }
         img.onload = () => end("good");
         img.onerror = () => end("bad");
@@ -342,7 +342,7 @@ export function sourceCard({view, act, render}) {
   const sees = (name, near, named) => near ? `The map pictures come from ${name}, a server in your own network.`
     : `The map pictures come from ${name}. That service learns your internet address and where your home is, because the map opens there.${named ? " It also learns the address at which you open Home Assistant: its rules ask for that." : ""}`;
   if (now && !tidy) {
-    return card({class: "card photo-card"}, h("h2", null, now.drawn ? "Street map" : "Satellite map"), h("p", null, sees(now.name, now.near, now.named)),
+    return card({class: "card photo-card"}, h("h2", null, now.drawn ? "Street map" : now.id === "own" ? "Map" : "Satellite map"), h("p", null, sees(now.name, now.near, now.named)),
       h("p", {class: "quiet"}, "The places of your lamps stay in the add-on. They are not in exports, support bundles or logs, but in Home Assistant's backups of this add-on."),
       h("div", {class: "links-row"}, !editing && h("button", {type: "button", class: "tonal", k: "place", onclick: () => { editing = true; render(); scrollTo(0, 0); }}, "Place lamps"),
         h("button", {type: "button", class: "tonal", k: "source-other", onclick: () => { tidy = true; render(); }}, "Other map service"),
@@ -350,7 +350,7 @@ export function sourceCard({view, act, render}) {
   }
   const pick = ({id, name, about, named}) => h("div", {class: "part"}, h("h3", null, name), h("p", null, about), h("p", {class: "quiet"}, sees(name, false, named)),
     h("button", {type: "button", class: "tonal", k: `source-${id}`, onclick: () => turnOn({preset: id})}, now?.id === id ? "Keep this one" : "Turn on"));
-  const theirs = h("p", {class: "quiet"}), name = () => { let host = ""; try { host = new URL(own.url.trim()).hostname; } catch { /* not yet */ } theirs.textContent = sees(host || "that service"); };
+  const theirs = h("p", {class: "quiet"}), name = () => { let host = ""; try { host = new URL(own.url.trim()).hostname; } catch { /* not yet */ } theirs.textContent = sees(host || "that service", false, choices.some(c => c.hosts.includes(host))); };
   name();
   return card({class: "card photo-card"}, h("h2", null, "Satellite or street map"),
     h("p", null, now ? "Choose where the pictures come from." : "See your lamps on a satellite picture or a street map that you can move and zoom. It needs a map service on the internet, so it is off until you choose one."),

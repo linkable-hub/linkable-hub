@@ -108,7 +108,8 @@ def custom(address, credit):
     try:
         parts = urllib.parse.urlsplit(address)
         address = parts._replace(scheme=parts.scheme.lower(), netloc=parts.netloc.lower()).geturl()
-        if _host(address) in OSM:
+        _host(address)
+        if (parts := urllib.parse.urlsplit(address)).hostname in OSM and parts.port in (None, 443):
             return {"preset": "osm"}                    # typed by hand it would come without what its rules ask for, and be blocked
     except ValueError as err:
         raise err if isinstance(err, BadSource) else BadSource("This is not an address that the map can use.") from None
@@ -153,13 +154,13 @@ def view(source):
 
 
 def choices():
-    return [{"id": i, "name": p["name"], "about": p["about"], "named": p.get("named", False)} for i, p in PRESETS.items()]
+    return [{"id": i, "name": p["name"], "about": p["about"], "named": p.get("named", False), "hosts": sorted(OSM) if i == "osm" else []} for i, p in PRESETS.items()]
 
 
 def frame_policy(source):
-    """The Content-Security-Policy of the frame: a page without an origin, which may ask the hosts of this source and nobody else.
+    """The Content-Security-Policy of the frame, which may ask the hosts of this source and nobody else.
 
-    Browsers send no Referer from a page without an origin. So the frame keeps its origin for a service that needs one ("named"): only for our own
+    It has no origin, so nothing in it can touch the add-on's page. But browsers send no Referer from there. So the frame keeps its origin for a service that needs one ("named"): only for our own
     presets, never for an address that the user typed. Its script is still ours alone, and it still reaches this one service."""
     about = view(source)
     hosts = sorted({f"https://{_host(url)}" for url, *_ in about["layers"]})

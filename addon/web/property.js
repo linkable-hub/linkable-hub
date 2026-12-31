@@ -13,7 +13,7 @@ const moved = new Map();                  // lamp or bridge -> its new spot (nul
 const saving = new Map();                 // the same -> the timer that saves it
 
 // Which map: "yes" is the user's picture, "satellite" a map service (satellite.js), "no" the diagram. That is remembered on this device.
-const nameOf = source => source?.drawn ? "Street map" : source ? "Satellite" : "Satellite or street map";
+const nameOf = source => source?.drawn ? "Street map" : source?.id === "own" ? "Map" : source ? "Satellite" : "Satellite or street map";
 export const onSatellite = () => kind === "satellite";
 function show(what) { kind = what; remember("map-photo", what); }
 export const onPhoto = view => Boolean(view.map.picture) && (kind === "yes" || editing);
