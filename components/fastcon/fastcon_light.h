@@ -59,6 +59,7 @@ class FastconLight : public Component, public light::LightOutput, public RouteCl
     this->note_command_();
   }
   bool lamp_on() const override { return this->was_on_; }
+  void may_be_off(bool maybe) override;
 
   void setup() override;
 
@@ -71,7 +72,7 @@ class FastconLight : public Component, public light::LightOutput, public RouteCl
   // Called when a transition is asked for (update_state comes only with its first step).
   std::unique_ptr<light::LightTransformer> create_default_transition() override;
 
-  // For the lamp reports: this entity and its lamps. False if Home Assistant has no such entity (internal).
+  // For the light entity event: this entity and its lamps. False if Home Assistant has no such entity (internal).
   bool describe(LightEntityReport &out) const;
 
   // An effect the lamp runs itself was chosen for this light, or ended (fastcon_lamp_effect.h). `preset`: a name of

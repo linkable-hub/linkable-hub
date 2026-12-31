@@ -25,7 +25,7 @@ build_run core -I"$ST" "$here/core_test.cpp"
 echo "-- fastcon"
 FLIB="$FC/fastcon_controller.cpp $FC/fastcon_lamps.cpp $FC/fastcon_pairing.cpp $FC/protocol.cpp $FC/utils.cpp
       $FC/fastcon_commands.cpp $FC/fastcon_sdk.cpp $FC/fastcon_keys.cpp $FC/fastcon_watch.cpp $FC/fastcon_retry.cpp
-      $FC/fastcon_radio.cpp $FC/fastcon_heartbeat.cpp $FC/fastcon_echo.cpp $FC/fastcon_linkstats.cpp $FC/fastcon_delivery.cpp $FC/fastcon_light_delivery.cpp $FC/fastcon_report.cpp $FC/fastcon_startup.cpp
+      $FC/fastcon_radio.cpp $FC/fastcon_heartbeat.cpp $FC/fastcon_echo.cpp $FC/fastcon_linkstats.cpp $FC/fastcon_delivery.cpp $FC/fastcon_light_delivery.cpp $FC/fastcon_report.cpp $FC/fastcon_startup.cpp $FC/fastcon_send_from.cpp
       $FC/fastcon_queue.cpp $FC/fastcon_scan.cpp $FC/fastcon_diag.cpp $FC/fastcon_timers.cpp"
 build_run fastcon -DUSE_BRIDGE_SELF_TEST_FASTCON -I"$here/stub" -I"$root/tests/fastcon/stub" -I"$OUT/inc" -I"$FC" -I"$ST" \
   "$here/fastcon_test.cpp" "$ST/self_test.cpp" "$ST/self_test_fastcon.cpp" $FLIB

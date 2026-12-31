@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 #pragma once
-// send_from (light.py): which of two linked bridges sends a light entity's commands. One LampRouter lives in the bridge
-// link's primary (components/bridge_link); without a link there is none and every light sends from here, as always.
+// send_from (light.py, and at run time fastcon_send_from.cpp): which of two linked bridges sends a light entity's
+// commands. One LampRouter lives in the bridge link's primary (components/bridge_link); without a link there is none and
+// every light sends from here, as always.
 // It keeps, per light: the command the link has not finished and the newest one still waiting for a place on the link.
 // Pure C++ with the clock passed in, main loop only.
 //
@@ -16,6 +17,9 @@
 // gets its turn. Not guaranteed with more lamps than places and a step on every pass of the main loop: the other
 // bridge's queue (fastcon_queue.h) gives a place to a new lamp right at the current turn, so in some orders of the
 // components a few lamps wait for seconds, or are sent from here after PLACE_MS.
+//
+// choose() changes the bridge at any time, for the commands that follow. The one under way is finished by the bridge that
+// has it: neither lost nor sent by both. The next one ends it there like any newer command does.
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -28,6 +32,11 @@ namespace fastcon {
 
 enum class SendFrom : uint8_t { THIS = 0, OTHER = 1 };
 
+// A choice made at run time, one byte per light ID in flash: never renumber. 1 = this bridge, 2 = the linked one. The
+// numbers after that are for more bridges, CHOICE_AUTO for a bridge that is chosen by itself. Neither exists yet: such a
+// value, stored by a newer version, counts as CHOICE_DEFAULT and is kept.
+static constexpr uint8_t CHOICE_DEFAULT = 0, CHOICE_THIS = 1, CHOICE_OTHER = 2, CHOICE_AUTO = 255;
+
 // The way to the other bridge.
 class LampLink {
  public:
@@ -36,6 +45,8 @@ class LampLink {
   // `data`: light data, 1 byte (off) or 6. `power`: the lamp may be off, so the other bridge must send the power command
   // whatever it remembers. YES: `id` names the command, and result() follows with it.
   virtual Taken send_lamp(uint8_t light, const std::vector<uint8_t> &data, bool power, uint32_t &id) = 0;
+  // From now on the other bridge may have commands for this lamp: a newer one from here has to end them.
+  virtual void lamp_routed(uint8_t light) {}
 };
 
 // The light entity.
@@ -45,6 +56,9 @@ class RouteClient {
   virtual void send_here(const std::vector<uint8_t> &data, bool power, const char *why) = 0;
   virtual void sent_elsewhere() = 0;        // the other bridge has put the command on air
   virtual bool lamp_on() const = 0;         // as last commanded or reported
+  // The other bridge still has a command and is no longer chosen. Until that one is on air (then false) the lamp may be
+  // off: a command from here needs the power command.
+  virtual void may_be_off(bool maybe) {}
 };
 
 class LampRouter {
@@ -55,8 +69,9 @@ class LampRouter {
   static constexpr uint32_t OWED_MS = 60000;      // link back within this: a command it missed goes over it as well
 
   void set_link(LampLink *link) { this->link_ = link; }
+  // Every light that can send over the link. `mode`: as the YAML says.
   void add(uint8_t light, SendFrom mode, RouteClient *client) {
-    if (light == 0 || mode == SendFrom::THIS || client == nullptr || this->find_(light) != nullptr)
+    if (light == 0 || client == nullptr || this->find_(light) != nullptr)
       return;
     this->lamps_.push_back(std::make_unique<Lamp>());
     Lamp &l = *this->lamps_.back();
@@ -65,10 +80,36 @@ class LampRouter {
     l.client = client;
     l.other = mode == SendFrom::OTHER;
   }
-  std::vector<uint8_t> lights() const {
+  bool has(uint8_t light) const { return this->find_(light) != nullptr; }
+  // CHOICE_DEFAULT = as the YAML says. False if this light can't be chosen for.
+  bool choose(uint8_t light, uint8_t choice, uint32_t now) {
+    Lamp *l = this->find_(light);
+    if (l == nullptr)
+      return false;
+    const SendFrom to = choice == CHOICE_THIS ? SendFrom::THIS : choice == CHOICE_OTHER ? SendFrom::OTHER : l->mode;
+    if (l->other == (to == SendFrom::OTHER))
+      return true;
+    l->other = to == SendFrom::OTHER;
+    if (l->other) {
+      // What this bridge has queued goes on until the first command over the link, which ends it here.
+      if (this->link_ != nullptr)
+        this->link_->lamp_routed(light);
+      return true;
+    }
+    l->owed = false;
+    if (l->waiting) {
+      this->here_(*l, "send_from was changed", false, now);  // the link does not have it yet
+    } else if (l->unsure) {
+      l->told_off = true;
+      l->client->may_be_off(true);
+    }
+    return true;
+  }
+  std::vector<uint8_t> lights() const {  // whose commands go to the other bridge
     std::vector<uint8_t> out;
     for (const auto &l : this->lamps_)
-      out.push_back(l->light);
+      if (l->other)
+        out.push_back(l->light);
     return out;
   }
   bool elsewhere(uint8_t light) const {  // its commands go to the other bridge
@@ -131,8 +172,11 @@ class LampRouter {
   // Something else commanded the lamp, from here or through the link's own action: what waits here is out of date.
   void commanded(uint8_t light) {
     Lamp *l = this->find_(light);
-    if (l != nullptr && !l->falling)
-      l->waiting = l->owed = false;
+    if (l == nullptr || l->falling)
+      return;
+    l->waiting = l->owed = false;
+    if (!l->other)
+      l->unsure = l->told_off = false;  // may_be_off() made that command bring the power command
   }
   // `result`: the link's word for it (docs/BRIDGE_LINK.md). Only for a command this router owns().
   void result(uint8_t light, uint32_t id, const char *result, uint32_t now) {
@@ -148,6 +192,9 @@ class LampRouter {
       l->open = l->unsure = false;
       l->unsent_from = now;
       l->renewals = 0;
+      if (l->told_off && l->data[0] != 0)
+        l->client->may_be_off(false);
+      l->told_off = false;
       l->client->sent_elsewhere();
       return;
     }
@@ -158,7 +205,7 @@ class LampRouter {
     if (strcmp(result, "replaced") == 0 || accepted || l->waiting)
       return;
     if (l->copied) {
-      l->owed = !refused && l->mode == SendFrom::OTHER;  // the link never came back in its 10 s
+      l->owed = !refused && l->other;  // the link never came back in its 10 s
       return;
     }
     this->here_(*l, refused ? "the other bridge refused it" : "the other bridge did not answer", false, now);
@@ -181,8 +228,9 @@ class LampRouter {
       if (l->waiting)
         this->here_(*l, "the bridge link is down", false, now);
       else if (l->open && !l->accepted && !l->copied)
-        // The link goes on trying for the rest of its 10 s: the lamp may hear only the other bridge.
-        this->here_(*l, "the bridge link went down", true, now);
+        // The link goes on trying for the rest of its 10 s: the lamp may hear only the other bridge. Not if that one is no
+        // longer chosen: then this command ends the one on the link.
+        this->here_(*l, "the bridge link went down", l->other, now);
     }
   }
   void loop(uint32_t now) {
@@ -218,9 +266,9 @@ class LampRouter {
  protected:
   struct Lamp {
     uint8_t light{0};
-    SendFrom mode{SendFrom::OTHER};
+    SendFrom mode{SendFrom::THIS};  // as the YAML says
     RouteClient *client{nullptr};
-    bool other{false};
+    bool other{false};  // the bridge used now
     // The newest command.
     std::vector<uint8_t> data;
     bool power{false};
@@ -236,6 +284,7 @@ class LampRouter {
     bool sent_any{false};
     uint32_t turn{0};    // in which order the link took the lamps' last commands
     bool unsure{false};  // no word yet that it went on air, so the lamp may still be off
+    bool told_off{false};  // the light was told so by choose()
     bool sending{false}, falling{false}, copying{false};
   };
   Lamp *find_(uint8_t light) const {
@@ -284,9 +333,9 @@ class LampRouter {
     l.renewals = 0;
     l.copied = copy;
     // A lamp set to `other` may be out of reach of this bridge: once the link is back it gets the command that way too.
-    l.owed = !copy && l.mode == SendFrom::OTHER;
+    l.owed = !copy && l.other;
     const bool power = l.data[0] != 0 && (l.power || l.unsure);
-    l.unsure = false;
+    l.unsure = l.told_off = false;
     l.falling = true;
     l.copying = copy;
     const std::vector<uint8_t> data = l.data;  // a handler of the command may give a newer one

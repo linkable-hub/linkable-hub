@@ -678,6 +678,17 @@ bool CommandQueue::unsent_for_light(uint8_t id) const {
   return false;
 }
 
+bool CommandQueue::power_unsent_for_light(uint8_t id) const {
+  std::lock_guard<std::mutex> lock(this->mutex_);
+  for (const auto &slot : this->slots_)
+    for (const auto &sub : slot.submissions)
+      for (const auto &p : sub.packets)
+        if (!p.sent && p.required && p.selector == nullptr &&
+            std::find(p.lights.begin(), p.lights.end(), id) != p.lights.end())
+          return true;
+  return false;
+}
+
 // millis() starts again after 49.7 days: what was on air more than a day ago must not look recent then.
 void CommandQueue::forget_old(uint32_t now) {
   std::lock_guard<std::mutex> lock(this->mutex_);

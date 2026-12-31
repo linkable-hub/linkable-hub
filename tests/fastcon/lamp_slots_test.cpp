@@ -60,6 +60,7 @@ struct Bridge {
     bool replies{false};
     size_t missing{0};                                   // this many slot lights are not in ESPHome's list
     std::vector<std::pair<uint32_t, uint32_t>> other{};  // other lights of the firmware: device ID, key
+    LampRouter *router{nullptr};                         // a second bridge
     std::function<void(SlotLightState &)> saved{};       // what ESPHome finds in flash for a lamp's light
   };
   std::vector<std::unique_ptr<light::LightState>> other_lights;
@@ -70,6 +71,7 @@ struct Bridge {
     c.set_mesh_key_kvno(1);
     c.set_repeats(1);
     c.set_pairing_sensor(&pairing);
+    c.set_lamp_router(cfg.router);
     if (cfg.yaml_device) {
       yaml_device.set_device_id(77);
       yaml_device.set_name("Shed");
@@ -339,6 +341,41 @@ static void test_refusals() {
     CHECK(!s.pair_lamp(2, "y", d, 60, true) && b.said("12 hex digits"));
   CHECK(!s.pair_lamp(2, "", A_HEX, 60, true));
   CHECK(!b.c.is_pairing());
+}
+
+// The bridge that was chosen for a lamp is kept with its number. A removed lamp takes it along: the number may get another lamp.
+static void test_send_from() {
+  wipe();
+  auto start = [](LampRouter &router) {
+    Bridge::Config cfg;
+    cfg.router = &router;
+    return cfg;
+  };
+  {
+    LampRouter router;
+    Bridge b(start(router));
+    CHECK(b.slots.add_lamp(5, "Porch", "rgbw", 0) && b.slots.add_lamp(6, "Gate", "rgbw", 0));
+    CHECK(b.save());
+  }
+  {
+    LampRouter router;
+    Bridge b(start(router));
+    b.c.send_from(5, "other");
+    b.c.send_from(6, "other");
+    CHECK(router.elsewhere(5) && router.elsewhere(6));
+    b.c.on_shutdown();
+  }
+  {
+    LampRouter router;
+    Bridge b(start(router));
+    CHECK(router.elsewhere(5) && router.elsewhere(6));
+    CHECK(b.slots.remove_lamp(5) && b.slots.add_lamp(5, "New", "rgbw", 0));
+    CHECK(b.save());
+    b.c.on_shutdown();
+  }
+  LampRouter router;
+  Bridge b(start(router));
+  CHECK(b.shown().size() == 2 && !router.elsewhere(5) && router.elsewhere(6));
 }
 
 static void test_full_list_length() {
@@ -1189,6 +1226,7 @@ int main() {
   test_types();
   test_identity();
   test_refusals();
+  test_send_from();
   test_full_list_length();
   test_flash();
   test_load_checks();

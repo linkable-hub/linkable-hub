@@ -1570,7 +1570,8 @@ data:
   object_id: kitchen
   group: "true"
   light_ids: "7,11,12"
-  sub_device: "0"
+  send_from: ""
+  send_from_why: group
 ```
 
 | Field | Meaning |
@@ -1580,6 +1581,8 @@ data:
 | `sub_device` | `"0"`: the light belongs to the bridge itself. Else ESPHome's number of the sub-device (`devices:`) it is on, as for a lamp in a [lamp slot](#lamp-slots), whose light is always named `Light`. New after 0.1.0 |
 | `group` | `"true"`: one light for several lamps (`light_ids:`). `"false"`: one lamp (`light_id:`) |
 | `light_ids` | always text: one number, or several with commas and no spaces, lowest first |
+| `send_from` | with [two linked bridges](../BRIDGE_LINK.md#change-it-without-a-new-build), the one that is chosen to send this light's commands: `this` bridge or the `other` one. Empty: can't be chosen. New after 0.1.0, as is the next one |
+| `send_from_why` | why not: `no_link` (this bridge isn't the primary of a link), `lamp_type` or `group`. Else empty |
 
 - **To find the entity:** among the light entities of the device `device_id`, look at the unique ID. Current Home Assistant
   versions write `MAC/`, the `sub_device`, `/light/` and the `name`, older ones `MAC-light-` and the `object_id`. The entity ID can't be

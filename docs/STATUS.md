@@ -24,7 +24,7 @@
 | Timers stored in the lamps (actions) | 0.1.0 | 0.1.0 | works on one RGBCW lamp (3 slots); not for lamps with the older timer list | tries on more lamps | |
 | Home Assistant add-on: lamps, groups, effects, shows and bridges on one page | 0.1.0 | 0.1.0 | experimental ([more](../addon/DOCS.md)) | more people trying it | |
 | Two linked bridges (opt-in) | 0.1.0 | 0.1.0 | works, experimental | more than two bridges | 0.4.0 |
-| A light that sends from the second bridge (`send_from: other`, opt-in) | - | - | built; worked with two bridges and five lamps | try group lights and a dropped link | 0.2.0 |
+| A light that sends from the second bridge (`send_from: other`, opt-in) | - | - | built; worked with two bridges and five lamps | try group lights, a dropped link, and choosing the bridge in the add-on | 0.2.0 |
 | Lamps know their power source (such as a smart switch) | - | - | not built yet | build it; then power-cycle a circuit and pair its lamps in one step | 0.3.0 |
 | **ELK-BLEDOM (MELK lamps)** | | | | | |
 | On/off, brightness, RGB color | 0.1.0 | 0.1.0 | works on MELK-OA21 | reports from other models, also `ELK-` ones (same family, not tested) | |

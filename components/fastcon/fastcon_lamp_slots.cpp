@@ -796,6 +796,8 @@ bool FastconLampSlots::remove_lamp(int32_t light_id) {
   const std::string name = lamp->name;
   this->note_removed_(*lamp, this->key_of_(*lamp));
   this->lamps_.erase(this->lamps_.begin() + (lamp - this->lamps_.data()));
+  if (this->controller_ != nullptr)
+    this->controller_->send_from_forget(static_cast<uint8_t>(light_id));  // another lamp may get the number
   this->changed_(true);
   this->say_("removed light " + std::to_string(light_id) + " \"" + name + "\"; restarting soon");
   return true;

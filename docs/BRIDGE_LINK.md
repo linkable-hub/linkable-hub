@@ -208,12 +208,32 @@ When both bridges send to the same lamp, it can therefore ignore a command now a
   `other`, can leave a few of them waiting for seconds; after 10 seconds the primary sends for them. Slower effects reach all lamps evenly.
 
 **What stays on the primary:** effects the lamp runs by itself, light shows, timers, `fastcon_lamp_set` and the other
-`fastcon_` actions, and pairing. The bridge chosen for a lamp in the add-on is separate: it is about the add-on's own
-commands and doesn't change `send_from`.
+`fastcon_` actions, and pairing.
+
+### Change it without a new build
+
+Host tests only, not tried on real bridges yet. Easiest in the add-on: open the lamp and choose the bridge. Or use the primary's action
+`esphome.<primary>_fastcon_send_from`:
+
+| Field | |
+|---|---|
+| `light_id` | one lamp number, 1 to 255 |
+| `from` | `this`: the primary sends. `other`: the secondary does. `default`: as `send_from` in the YAML says |
+
+- **It is kept over a restart** and wins over the YAML until you choose `default`. The bridge writes it to flash 5 seconds after the last change, so changing many
+  lamps in a row is one write. If the bridge loses power before that, the older choice is back.
+- **Nothing is sent to the lamp.** The next command takes the new way.
+- **A command under way** is finished by the bridge that has it. The other one doesn't send it as well. A newer command
+  ends it, as always. If the secondary can't finish it, the primary sends it.
+- **It needs** the link in this config and a light of its own for the lamp, of a type that works with `send_from` (see above). Otherwise the
+  action changes nothing, and the log says why. Group lights have no choice of their own: each lamp in it follows its own light.
+- **The answer** is an [`esphome.fastcon_light_entity`](protocols/fastcon.md#esphomefastcon_light_entity) event with the choice as it is
+  then in `send_from`. These events also come after every connect.
+- Removing a lamp from a [lamp slot](protocols/fastcon.md#lamp-slots) removes its choice.
 
 ## Home Assistant
 
-Actions of the primary:
+Actions of the primary (and `fastcon_send_from`, [above](#change-it-without-a-new-build)):
 
 - `bridge_link_query` (`light_ids`, 1 to 8 lights): the secondary sends FastCon's status query for these lights, then
   listens for 15 seconds. Reads only. Refused while the secondary is pairing, and with "the last query is still waiting
@@ -329,7 +349,7 @@ or `give_up` ends (3 minutes by default; only the first few sends carry the powe
 command or a CANCEL ends it, if it gets through.
 
 CANCEL is sent only when the secondary was given a query or a command for one of these lights, or the light has `send_from:
-other`, and not for the primary's own resends of a command. For a light with `send_from: other` the primary also sends it right before a LAMP_SET when the lamp may be off: after a CANCEL
+other` or had it since the last start, and not for the primary's own resends of a command. For a light with `send_from: other` the primary also sends it right before a LAMP_SET when the lamp may be off: after a CANCEL
 the secondary sends the power-on command again, whatever it remembers.
 
 The core (`bridge_link_proto`, `bridge_link_session`, `bridge_link_core`) is plain C++ with the clock, the crypto and

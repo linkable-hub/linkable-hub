@@ -553,7 +553,8 @@ fastcon::LampLink::Taken BridgeLinkPrimary::send_lamp(uint8_t light, const std::
   const uint32_t now = millis();
   // The secondary remembers on and off by itself, and what it knows may be older than what this bridge knows. After a
   // cancel its next "on" carries the power command. That message is as old as the link, so any version understands it.
-  if (power)
+  // The same if this bridge still has the power command in its own queue: it ends below.
+  if (power || (l.on && this->fastcon_->power_unsent(light)))
     this->core_.cancel(light, now);
   if (this->core_.lamp_set(l, now, &id) != nullptr)
     return this->core_.linked() ? Taken::BUSY : Taken::DOWN;
