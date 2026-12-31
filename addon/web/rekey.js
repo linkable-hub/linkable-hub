@@ -151,8 +151,8 @@ function lamps(c, s) {
   const {n, view} = c, ready = n.change.bridges.filter(b => b.status === "ready"), side = n.change.back ? "old" : "new";
   const text = {arrived: `On the ${side} key`, said: `On the ${side} key. You saw it blink.`, tried: "Tried, not moved yet", unclear: "Not sure which key it has. Check it.", noted: "The file says: on the new key. Check it.", waiting: `Still on the ${n.change.back ? "new" : "old"} key`};
   const begin = (l, bridge) => confirmFirst(`Move ${l.name}`, [
-    n.change.back ? "Reset the lamp. The BRMesh app cannot do that for a lamp it has lost. Some lamps reset when you turn their power off and on several times quickly."
-      : "Reset the lamp: delete it in the BRMesh app, then turn its power off and on. Then close the app. If the app does not have this lamp: some reset when you turn their power off and on several times quickly.",
+    n.change.back ? "Reset the lamp. The BRMesh app cannot do that for a lamp it has lost. Some lamps reset when you turn their power off and on several times quickly. Then leave it off."
+      : "Reset the lamp: delete it in the BRMesh app, then turn its power off and leave it off. Then close the app. If the app does not have this lamp: some reset when you turn their power off and on several times quickly.",
     `The lamp should be close to ${bridge.name}, or bring it there.`,
     "Until it is paired again, the lamp does not react to anything. If it fails, you can try again as often as you like."], "Search for the lamp",
   () => c.send("move", "rekey/move", {number: l.number, bridge: bridge.id}));
@@ -211,16 +211,17 @@ function session(c, s) {
   const stop = text => h("div", {class: "stop"}, h("button", {type: "button", class: "big", k: "stop", disabled: s.stopping, onclick: () => act.call("pair/stop", end, true)}, icon("stop"), s.stopping ? "Stopping…" : text));
   const head = (sign, title, text) => [h("div", {class: "head"}, icon(sign), h("div", null, h("h2", null, title), h("p", null, `${s.bridgeName}, number ${s.number}`))), h("p", null, text)];
   const close = async () => await c.send("close", "pair/stop", {network: undefined, ...end});
-  if (s.state === "joining") return {foot: stop("Stop"), cards: card(null, head("refresh", `Moving ${s.name}`, "This takes up to one minute. Leave the lamp on."))};
+  if (s.state === "joining") return {foot: stop("Stop"), cards: card(null, head("refresh", `Moving ${s.name}`, "This takes up to one minute. Switch the lamp on now and leave it on."))};
   if (s.state === "searching" || s.state === "found") {
     const over = s.state === "found";
     const pair = f => confirmFirst(`Is this ${s.name}?`, [
       `${f.typeText || `Kind not known (${f.type})`}, ID ending in ${f.end}. It gets the ${side} key and number ${s.number}.`,
       f.known.length === 0 && "The add-on did not know the ID of this lamp. It could be a neighbor's lamp.",
-      "Not sure? Cancel, turn your lamp off and search again. Your lamp should be gone from the list."].filter(Boolean), "Yes, move it",
+      "Not sure? Cancel, turn your lamp off and search again. If the lamp is still in the list, it is not yours.",
+      "Turn the lamp off now. Switch it on after you confirm: it may answer only for a short time."].filter(Boolean), "Yes, move it",
     () => c.send("join", "pair/join", {network: undefined, session: s.id, lamp: f.handle, number: s.number, name: s.name, again: true}));
     return {foot: !over && stop("Stop the search"), cards: [
-      card(null, head("search", over ? `${count(s.lamps.length, "lamp")} found` : `Searching for ${s.name}`, !over ? "This takes up to one minute. Pick the lamp as soon as it is in the list."
+      card(null, head("search", over ? `${count(s.lamps.length, "lamp")} found` : `Searching for ${s.name}`, !over ? "Switch the lamp on now. The search takes up to one minute. Pick the lamp as soon as it is in the list."
         : s.lamps.length ? `Pick ${s.name}.` : "No lamp answered. Reset the lamp, bring it closer to the bridge and search again."),
       over && h("button", {type: "button", class: "outlined between", k: "close", disabled: c.off, onclick: close}, "Back to the list")),
       s.lamps.map(f => {

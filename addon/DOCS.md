@@ -210,7 +210,7 @@ Open Networks, your network, "Change the key". The page leads you through it:
    takes almost two minutes to notice that a connection to a bridge is dead, and until then a message can be stuck and arrive late. It would look like
    an answer to the new question. The bridge stays in the list as "Not up to date" meanwhile, and the other bridges and lamps go on without it.
    The add-on waits only when you press "Update it" or end the change, and "Leave it out" ends the wait. Only if the add-on loses its data at that moment, nobody knows any more that it was a check.
-4. **Move the lamps, one at a time.** Reset a lamp, search for it, confirm. It keeps its number, its name and its light in Home Assistant. Allow about five
+4. **Move the lamps, one at a time.** Reset a lamp, search for it, confirm (switch it off and on as in [Pair a lamp](#pair-a-lamp)). It keeps its number, its name and its light in Home Assistant. Allow about five
    minutes for each (an estimate). Lamps that wait keep working with the old key. You can close the page or stop for days; the list of what has
    moved is saved, and a restart of the add-on, of a bridge or of Home Assistant changes nothing.
 5. **Forget the old key.** This is offered when every lamp has moved. Or you give up the rest: the page names each of them and asks twice.

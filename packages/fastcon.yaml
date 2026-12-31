@@ -271,7 +271,7 @@ api:
     then:
     - lambda: id(fastcon_controller).lamp_info(light_ids);
   # Pair exactly one lamp (its 12-hex-digit device ID) as light_id on the active key.
-  # The lamp must be reset into pairing mode first. force: allow a light ID already in use.
+  # The lamp must be reset first. Start this before you switch the lamp on: it may answer only for a short time. force: allow a light ID already in use.
   - action: fastcon_pair_device
     variables:
       light_id: int
