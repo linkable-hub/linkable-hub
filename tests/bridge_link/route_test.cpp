@@ -72,6 +72,17 @@ static void test_normal() {
   CHECK(!t.r.busy(7) && t.light.sent == 1 && t.light.here.empty());
 }
 
+// The clock goes on while a loop pass runs: what a callback did is a little later than the pass.
+static void test_later_than_the_pass() {
+  Rig t;
+  t.r.send(7, RED, true, 5001);
+  t.r.send(7, BLUE, false, 5001);  // waits for its gap
+  t.r.loop(5000);
+  CHECK(t.link.got.size() == 1 && t.light.here.empty() && t.r.busy(7));
+  t.r.loop(5300);
+  CHECK(t.link.got.size() == 2);
+}
+
 // Many commands in a row: at most one per gap goes out, and the last one always does.
 static void test_newest_wins() {
   Rig t;
@@ -475,6 +486,7 @@ int main() {
   test_choose_then_a_command_from_here();
   test_modes();
   test_normal();
+  test_later_than_the_pass();
   test_newest_wins();
   test_link_down();
   test_owed_expires_and_yields();

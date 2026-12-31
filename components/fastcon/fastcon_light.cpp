@@ -139,6 +139,7 @@ std::unique_ptr<light::LightTransformer> FastconLight::create_default_transition
 void FastconLight::show_(const light::LightColorValues &values) {
   if (this->state_ == nullptr)
     return;
+  this->shown_after_start_();
   this->set_was_on_(values.is_on());
   if (!this->write_pending_ && !this->state_->is_transformer_active() && this->state_->get_current_effect_index() == 0 &&
       same_light(this->state_->remote_values, values))
@@ -186,6 +187,7 @@ void FastconLight::write_lamp_effect_(light::LightState *state) {
   this->set_was_on_(true);
   this->controller_->take_power_needed(this->light_id_);
   this->note_command_();
+  this->shown_after_start_();
 }
 
 // The other bridge may not have sent the last command yet: an answer heard now can be from before it.
@@ -204,6 +206,11 @@ uint32_t FastconLight::reply_hold_() const {
 void FastconLight::heard_after_start_() {
   if (this->controller_ != nullptr)
     this->controller_->startup_heard(this->light_id_);
+}
+
+void FastconLight::shown_after_start_() {
+  if (this->controller_ != nullptr)
+    this->controller_->startup_shown(this->light_id_);
 }
 
 // The state ESPHome restored. Not what this lamp is expected to show if it is asked in a moment: then the entity follows
@@ -496,6 +503,7 @@ void FastconLight::write_state(light::LightState *state) {
   if (elsewhere) {
     this->route_data_ = light_bytes;
     this->note_command_();
+    this->shown_after_start_();
     this->controller_->light_given_elsewhere(this->light_id_);
     router->send(this->light_id_, light_bytes, with_power, millis());
     return;
@@ -521,6 +529,7 @@ void FastconLight::queue_(const std::vector<uint8_t> &light_bytes, bool with_pow
   if (!is_on || with_power)
     this->controller_->drop_older_power({static_cast<uint8_t>(this->light_id_)}, mark);
   this->note_command_();
+  this->shown_after_start_();
   this->queued_(light_bytes, with_power);
 
   ESP_LOGV(TAG, "Queued state v%s: light_id=%u, payload_len=%d",

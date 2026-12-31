@@ -11,9 +11,13 @@ external_components:
 - source:
     type: local
     path: ../components
-  components: [elk_bledom, melk]   # melk is the older name: with it, a leftover `melk:` block gets a clear message
+  components: [elk_bledom, melk, linkable_firmware]   # melk is the older name: with it, a leftover `melk:` block gets a clear message
 
 esp32_ble:
+
+# The sensor "LinkaBLE firmware": the version of LinkaBLE Hub in this firmware, for Home Assistant and the add-on.
+# To leave it out, put this into your own YAML: `linkable_firmware: !remove`
+linkable_firmware:
 
 ${elk_bledom_block}:
   id: ${elk_bledom_controller_id}

@@ -391,7 +391,7 @@ async def post_spot(request):
     hub = ready(request)
     thing, spot, moved = data["thing"], data["spot"], data["moved"]
     if not hub.store["imagery"]:
-        raise BadRequest("The satellite map is off.")
+        raise BadRequest("The map is off.")
     bridge = type(thing) is str and thing in hub.world.bridges
     if type(moved) is not bool or moved and not (bridge and spot):
         raise BadRequest("Unexpected fields.")

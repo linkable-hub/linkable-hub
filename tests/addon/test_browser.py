@@ -603,7 +603,8 @@ class Browser(unittest.TestCase):
                 expect(north.get_by_text(text)).to_have_count(shown)
 
     def test_what_a_bridge_needs(self):
-        says = {"dev-north": {"version": "0.2.0-beta.1", "newest": "0.2.0", "state": "update", "waiting": [{"kind": "key", "text": "New key: flash this bridge", "href": "#/networks"}]},
+        says = {"dev-north": {"version": "0.2.0-beta.1", "newest": "0.2.0", "state": "update", "waiting": [{"kind": "key", "text": "New key: flash this bridge", "href": "#/networks"},
+                {"kind": "lamp", "text": "Gate has no light", "href": None}, {"kind": "lamp", "text": "Shed has no light", "href": None}]},
                 "dev-south": {"version": None, "newest": "0.2.0", "state": "unknown", "waiting": []}}
 
         def firmware(view):
@@ -613,7 +614,9 @@ class Browser(unittest.TestCase):
         self.altered(page, firmware)
         north, others = page.locator(".bridge", has_text="North bridge").first, page.locator(".bridge").filter(has_not_text="North bridge")
         expect(north.locator(".fact", has_text="Firmware")).to_have_text("Firmware0.2.0-beta.1")
-        expect(north.locator(".todo")).to_have_text(["New key: flash this bridge", "Firmware 0.2.0 is available"])
+        expect(north.locator(".todo")).to_have_text(["New key: flash this bridge", "Gate has no light", "Shed has no light", "Firmware 0.2.0 is available"])
+        marks = north.locator(".todo").evaluate_all("all => all.map(e => e.dataset.k)")
+        self.assertEqual(len(set(marks)), 4, marks)
         expect(others.locator(".fact", has_text="Firmware")).to_have_count(0)               # what nobody knows is no news
         north.get_by_role("link", name="New key: flash this bridge").click()
         expect(page.get_by_role("heading", name="Networks")).to_be_visible()
@@ -626,7 +629,7 @@ class Browser(unittest.TestCase):
         page = self.open("#/bridges")
         self.altered(page, trouble)
         north = page.locator(".bridge", has_text="North bridge").first
-        expect(north.get_by_text("Offline", exact=True)).to_be_visible()
+        expect(north.get_by_text("Offline", exact=True)).to_have_class("pill bad")      # a clipped ".hidden" one would count as visible
         expect(north.locator(".dot")).to_have_class("dot bad")
         expect(north.locator(".fact", has_text="Last report")).to_contain_text("just now")
         expect(north.locator(".fact", has_text="Wi-Fi")).to_have_text("Wi-FiNot known yet")

@@ -16,7 +16,7 @@ from itertools import zip_longest
 
 import aiohttp
 
-from . import calls, imagery, netmap, sender, twins, world
+from . import calls, imagery, netmap, offers, sender, twins, world
 from .calls import AreaChange, Call, NotReady, NotTaken, Refused, check, check_area
 from .history import EVENTS as MORE_EVENTS, History
 from .networks import Networks
@@ -1200,9 +1200,52 @@ class Hub:
             return {"ready": self.world is not None, "preview": self.preview, "now": now, "networks": self._networks_view(), "steps": self.steps,
                     "map": {**netmap.view(self.world, self.store, now, changes), "picture": self.picture.about, "satellite": self._satellite()} if self.world else None,
                     "networksProblem": self.networks.locked and {"text": self.networks.locked, "startOver": self.networks.damaged},
-                    **({**self.world.view(self.store, self.asking, now, self.running), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges()} if self.world else {})}
+                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges()} if self.world else {})}
         finally:
             self.looking = False
+
+    def _with_waiting(self, view):
+        lit = self._lamps_with_a_light()
+        for bridge in view["bridges"]:
+            if bridge["firmware"]:
+                bridge["firmware"]["waiting"] = self._flash_reasons(bridge["id"], lit)
+        return view
+
+    def _flash_reasons(self, bridge, lit):
+        """What was changed here and works only after this bridge gets a new firmware: [{"kind", "text", "href": the page to finish it, or None}].
+        Only what is sure. "key": the user says when that is done (Networks.flashed), a bridge can't. lit: _lamps_with_a_light()."""
+        out = [{"kind": "key", "text": f"The new key of the network {n.name} still has to go into the configuration of this bridge. This goes away when you say that you have flashed it.", "href": f"#/rekey/{n.id}"}
+               for n in self.networks.all() if bridge in n.flash and not n.change]     # while the key changes again, that page has other steps
+        if lit is None or not self._needs_a_flash_for_lamps(bridge):
+            return out
+        told = set()
+        for n in self.networks.all():
+            names = [l.name for l in n.lamps if l.bridge == bridge and l.number not in lit and not self._own_lights(l.number, n.id)]
+            told |= {l.number for l in n.lamps}
+            if names:
+                out.append({"kind": "lamp", "text": f"{names[0]} is paired, but this bridge has no light for it yet." if len(names) == 1 else
+                            f"{len(names)} lamps are paired, but this bridge has no lights for them yet.", "href": f"#/network/{n.id}"})
+        found = offers.report(self.world, bridge)               # paired by the bridge itself: no network here has such a lamp
+        for number, *_, state, reason in found["lamps"] if found else ():
+            if state == "paired" and reason == "needs_light" and number not in told | lit:
+                out.append({"kind": "lamp", "text": f"Lamp {number} is paired, but this bridge has no light for it yet.", "href": None})
+        return out
+
+    def _lamps_with_a_light(self):
+        """The numbers of all lamps that some bridge has a light for: as the bridges told it, and also as the user typed it.
+        None: not sure, because a light never told which lamps it stands for, or is switched off in Home Assistant."""
+        there = self.world
+        lights = [i for i in there.lamps if i not in there.bluetooth]
+        told = [t for i in lights if (t := there.reported(i, self.store)) or not there.only_switches(i)]
+        if there.disabled or not all(told):
+            return None
+        return {n for t in told for n in t["lights"]} | {self.store["numbers"].get(i) for i in lights} - {None}
+
+    def _needs_a_flash_for_lamps(self, bridge):
+        """Whether a new lamp surely needs a new firmware here: this bridge and its partner are online, and neither has lamp slots."""
+        there, near = self.world, self.near(bridge) or set()
+        return near <= set(there.bridges) and all(
+            b in there.prefix and f"{there.prefix[b]}_fastcon_slot_add" not in there.services and there.online(b) is True for b in near)
 
     def _networks_view(self):
         """For the page: no key and no device IDs, only whether a key is there."""

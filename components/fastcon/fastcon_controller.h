@@ -518,6 +518,8 @@ namespace esphome
             void startup_add_light(uint8_t id);
             // The light entity took over what the lamp said.
             void startup_heard(uint8_t id) { if (startup_) startup_->heard(id); }
+            // The light entity shows the newest command: it sent it, or took it over from a group light.
+            void startup_shown(uint8_t id) { if (startup_) startup_->shown(id); }
             // False: since the start the lamp neither answered nor got a command, so its light shows only what was restored.
             bool state_known(uint8_t id) const { return !startup_ || startup_->known(id) != StartupAsk::Known::NO; }
             // Answers this soon after a command never count while this bridge asks after a start, whatever state_reply_hold.

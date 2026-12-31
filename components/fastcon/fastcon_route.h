@@ -26,6 +26,7 @@
 #include <memory>
 #include <utility>
 #include <vector>
+#include "fastcon_elapsed.h"
 
 namespace esphome {
 namespace fastcon {
@@ -212,7 +213,7 @@ class LampRouter {
   }
   void link_up(uint32_t now) {
     for (auto &l : this->lamps_)
-      if (l->owed && l->other && now - l->since < OWED_MS) {
+      if (l->owed && l->other && elapsed(now, l->since) < OWED_MS) {
         l->owed = false;
         l->power = l->data[0] != 0;
         l->waits_from = l->unsent_from = now;
@@ -234,12 +235,12 @@ class LampRouter {
     }
   }
   void loop(uint32_t now) {
-    if (this->full_ && now - this->full_at_ >= GAP_MS)
+    if (this->full_ && elapsed(now, this->full_at_) >= GAP_MS)
       this->full_ = false;  // another command may have had the place: ask again
     for (auto &l : this->lamps_)
       if (l->waiting && l->open && due_(*l, now)) {
         const bool others = this->others_wait_(l.get(), now);
-        if (others && now - l->sent_at < std::min(RENEW_MS << std::min<uint8_t>(l->renewals, 8), PLACE_MS))
+        if (others && elapsed(now, l->sent_at) < std::min(RENEW_MS << std::min<uint8_t>(l->renewals, 8), PLACE_MS))
           continue;
         if (others && l->renewals < 8)
           l->renewals++;
@@ -256,10 +257,10 @@ class LampRouter {
       this->offer_(*first, now);
     }
     for (auto &l : this->lamps_)
-      if (l->waiting && now - l->unsent_from >= PLACE_MS && (!l->open || this->others_wait_(l.get(), now)))
+      if (l->waiting && elapsed(now, l->unsent_from) >= PLACE_MS && (!l->open || this->others_wait_(l.get(), now)))
         this->here_(*l, "the bridge link is busy", false, now);
     for (auto &l : this->lamps_)
-      if (l->owed && now - l->since >= OWED_MS)
+      if (l->owed && elapsed(now, l->since) >= OWED_MS)
         l->owed = false;
   }
 
@@ -296,7 +297,7 @@ class LampRouter {
   // Which of two waiting lamps goes first; began at the same time: the one whose last turn is longer ago.
   static bool before_(const Lamp &a, const Lamp &b, uint32_t now) {
     if (a.waits_from != b.waits_from)
-      return now - a.waits_from > now - b.waits_from;
+      return elapsed(now, a.waits_from) > elapsed(now, b.waits_from);
     return a.turn < b.turn;
   }
   // Another lamp needs a place on the link now, not only when its GAP_MS is over.
@@ -306,7 +307,7 @@ class LampRouter {
         return true;
     return false;
   }
-  static bool due_(const Lamp &l, uint32_t now) { return !l.sent_any || now - l.sent_at >= GAP_MS; }
+  static bool due_(const Lamp &l, uint32_t now) { return !l.sent_any || elapsed(now, l.sent_at) >= GAP_MS; }
   void offer_(Lamp &l, uint32_t now) {
     uint32_t id = 0;
     l.sending = true;

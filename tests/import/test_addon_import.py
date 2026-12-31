@@ -55,6 +55,7 @@ try:
     check('the add-on leaves the file alone', '\n# manual_config: true\n' in out)
     check('the add-on\'s secret names are used', all(f'!secret {s}' in out for s in (
         'mesh_key', 'api_encryption_key', 'ota_password', 'wifi_ssid', 'wifi_password')))
+    check('the firmware tells its version', '\n  components: [fastcon, linkable_firmware]\n\nlinkable_firmware:\n' in out)
     check('duplicate names get the light ID, as in the add-on', 'name: "Porch (1)"' in out and 'name: "Porch (2)"' in out)
     check('color_interlock is not written', 'color_interlock' not in out)
     check('following the replies is offered for the lamps, not switched on', out.count('  # state_from_replies: true') == out.count('  light_id: ')

@@ -1029,9 +1029,10 @@ fastcon:
 - **What it costs:** one question covers up to 8 lamps and listens for up to 6 seconds. Only status queries are sent,
   nothing that changes a lamp.
 - **Commands, pairing and light shows go first.** A command goes out at once, also while the bridge listens. A lamp that
-  got one isn't asked here any more, and an older answer doesn't replace the command: answers are ignored for
-  `state_reply_hold` after it, here for at least 3 seconds. After an effect or scene for a group, the lamps are still asked,
-  because the bridge doesn't know which lamps are in it.
+  got one from its own light or a group light isn't asked here any more, and an older answer doesn't replace the command:
+  answers are ignored for `state_reply_hold` after it, here for at least 3 seconds. After an action such as `fastcon_lamp_set`
+  the lamp is still asked, because actions don't change its light. After an effect or scene for a group, the lamps are still
+  asked too, because the bridge doesn't know which lamps are in it.
 - **Two linked bridges:** if the secondary does the [readback](#readback-opt-in), it also asks these questions, and the
   primary doesn't. Without a link each bridge asks for its own lights.
 - **With `readback:`** these questions come first; readback goes on as usual.

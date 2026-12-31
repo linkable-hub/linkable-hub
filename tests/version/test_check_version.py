@@ -33,6 +33,9 @@ assert any("not a version" in p for p in run(header=HEADER.replace("1.2.0", "1.2
 assert "expected one" in run(header="#pragma once\n")[0]
 assert "a.cpp: defines a version too (1.2.1)" in run(other='#ifndef X\n#  define FASTCON_VERSION "1.2.1"\n#endif\n')[0]
 assert run(other='#include "version.h"\nlog(FASTCON_VERSION);\n') == []
+assert run(header="// words\n" + HEADER.replace("\n", "   // more\n")) == []
+for more in ("#define FASTCON_RETRIES 3\n", "int x;\n", "#include <cstdint>\n"):
+    assert "only the version may be here" in run(header=HEADER + more)[0], more
 ADDON = 'name: LinkaBLE Hub\nversion: "1.2.0"\npanel_title: LinkaBLE Hub\n'
 assert run(addon=ADDON) == []
 assert "addon/config.yaml: version 1.1.0" in run(addon=ADDON.replace("1.2.0", "1.1.0"))[0]

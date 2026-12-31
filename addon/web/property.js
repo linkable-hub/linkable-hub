@@ -13,6 +13,7 @@ const moved = new Map();                  // lamp or bridge -> its new spot (nul
 const saving = new Map();                 // the same -> the timer that saves it
 
 // Which map: "yes" is the user's picture, "satellite" a map service (satellite.js), "no" the diagram. That is remembered on this device.
+const nameOf = source => source?.drawn ? "Street map" : source?.id === "own" ? "Map" : source ? "Satellite" : "Satellite or street map";
 export const onSatellite = () => kind === "satellite";
 function show(what) { kind = what; remember("map-photo", what); }
 export const onPhoto = view => Boolean(view.map.picture) && (kind === "yes" || editing);
@@ -177,7 +178,7 @@ export function mapPicker({view, render}) {
   if (editing) return null;
   const now = kind === "yes" && !view.map.picture ? "no" : kind;
   const pick = (one, text) => h("button", {type: "button", class: "chip", k: `photo-${one}`, "aria-pressed": String(now === one), onclick: () => { show(one); render(); }}, text);
-  return h("div", {class: "chips scroller", k: "map-kind", role: "group", "aria-label": "Kind of map"}, view.map.picture && pick("yes", "On my picture"), pick("no", "Diagram"), pick("satellite", "Satellite"));
+  return h("div", {class: "chips scroller", k: "map-kind", role: "group", "aria-label": "Kind of map"}, view.map.picture && pick("yes", "On my picture"), pick("no", "Diagram"), pick("satellite", nameOf(view.map.satellite.source)));
 }
 
 export function placingBar(context, things) {

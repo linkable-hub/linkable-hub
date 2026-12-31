@@ -5,11 +5,13 @@ Also a lamp strip that offers effects itself, and a second group whose lamps nob
 import copy
 import json
 import pathlib
+import re
 import sys
 
 NORTH, SOUTH = "dev-north", "dev-south"
 LIGHTS = {"light.oak_1": "1", "light.oak_2": "2", "light.oak_10": "10", "light.evil": "7", "light.porch": "12", "light.step": "21",
           "light.hedge": "22", "light.all_oaks": "1,2,10"}
+NOW = re.search(r'^version: "(.+)"$', (pathlib.Path(__file__).resolve().parents[2] / "addon/config.yaml").read_text(encoding="utf-8"), re.M)[1]
 
 
 def report(device, lamp, verdict, **more):
@@ -42,6 +44,10 @@ def newer(raw):
             "effect_list": ["None", "Scene: Sunrise", "Scene: Disco", "Scene: Ocean"], "effect": "None"}},
         {**state, "entity_id": "light.drive_group", "attributes": {
             "friendly_name": "Drive lights", "supported_color_modes": ["rgb", "white"], "brightness": 120, "color_mode": "white"}}]
+    sensor, value = (next(r for r in rows if r["entity_id"] == "sensor.north_ring") for rows in (raw["entities"], raw["states"]))
+    for side, bridge, says in ("north", NORTH, NOW), ("south", SOUTH, "0.1.0"):       # south has older firmware
+        raw["entities"].append({**sensor, "entity_id": f"sensor.{side}_firmware", "original_name": "LinkaBLE firmware", "device_id": bridge})
+        raw["states"].append({**value, "entity_id": f"sensor.{side}_firmware", "state": says, "attributes": {"friendly_name": "LinkaBLE firmware"}})
     raw["esphome_services"].update({f"ble_bridge_{side}_fastcon_lamp_report": {} for side in ("north", "south")})
     raw["events"] = [entity(SOUTH if i in ("light.step", "light.hedge") else NORTH, i.partition(".")[2], lights) for i, lights in LIGHTS.items()] + [
         e for e in raw["events"] if e["type"] == "esphome.fastcon_lamp_info"] + [

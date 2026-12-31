@@ -26,6 +26,7 @@ timeout -k 5 120 python3 "$here/test_map.py"
 timeout -k 5 120 python3 "$here/test_satellite.py"
 timeout -k 5 120 python3 "$here/test_bluetooth.py"
 timeout -k 5 120 python3 "$here/test_offers.py"
+timeout -k 5 120 python3 "$here/test_firmware.py"
 timeout -k 5 120 python3 "$here/test_support.py"
 timeout -k 5 300 python3 "$here/test_rekey.py"  # takes about 2 minutes
 if [ "$BROWSER_TESTS" = skip ]; then

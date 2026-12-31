@@ -195,7 +195,7 @@ static void test_plan() {
   s.asked(ids, 1, 17500, 6500);
   s.heard(200);
   CHECK(s.known(200) == StartupAsk::Known::HEARD && s.known(5) == StartupAsk::Known::NO);
-  s.commanded(6);
+  s.shown(6);
   CHECK((s.not_heard() == Bytes{5}));
   CHECK(next(37499).empty());
   CHECK((next(37500) == Bytes{5}));
@@ -217,6 +217,30 @@ static void test_plan() {
   CHECK(s.not_heard() == std::vector<uint8_t>{5});
   s.commanded(5);
   CHECK(s.not_heard().empty());
+}
+
+// An action commands the lamp, not its light: the lamp counts as commanded and is still asked, until the light shows it.
+static void test_plan_commanded_and_shown() {
+  for (int how = 0; how < 3; how++) {
+    StartupAsk s;
+    s.add(5, 1000);
+    s.begin(1000);
+    uint8_t ids[8];
+    const auto due = [&](uint32_t now) { return s.next(now, ids, 8, [](uint8_t) { return false; }); };
+    s.commanded(5);
+    CHECK(s.not_heard().empty() && s.known(5) == StartupAsk::Known::COMMANDED && !s.finished(1000));
+    CHECK(due(11000) == 1);
+    if (how == 0) s.shown(5);
+    if (how == 1) s.heard(5);
+    CHECK(s.finished(11000) == (how < 2) && due(11000) == (how < 2 ? 0 : 1));
+    s.commanded(5);  // later: its light has shown the lamp's state once, as at any other time
+    CHECK(s.finished(11000) == (how < 2));
+  }
+  StartupAsk s;
+  s.add(5, 1000);
+  s.shown(5);
+  s.shown(9);  // not one of ours
+  CHECK(s.known(5) == StartupAsk::Known::COMMANDED && s.not_heard().empty() && s.finished(1000));
 }
 
 static void test_clock_wrap() {
@@ -320,14 +344,47 @@ static void test_the_user_comes_first() {
   }
 }
 
-static void test_a_command_for_every_lamp_ends_it() {
+static void test_a_command_from_every_light_ends_it() {
   Rig r;
   r.lamp(7);
   r.lamp(8);
   r.boot();
-  r.c.lamp_set({7, 8}, true, 200, 255, 0, 0, -1, -1);
+  r.press(0, true);
+  r.press(1, true);
   r.run(25 * 60000);
   CHECK(sent().queries == 0 && r.c.state_known(7) && r.c.state_known(8));
+}
+
+// An action changes the lamp, not its light: whenever it comes, the lamp is asked afterwards, and the light follows.
+static void test_an_action_is_not_the_lights_own_command() {
+  for (uint32_t at = 0; at < 20000; at += 487) {
+    Rig r;
+    text_sensor::TextSensor sensor;
+    r.c.set_not_heard_sensor(&sensor);
+    r.lamp(7);
+    r.boot();
+    r.run(at);
+    r.lamps = [](uint8_t) { return OFF_SAID; };  // what is still on the way is from before the command
+    r.c.lamp_set({7}, true, 200, 255, 0, 0, -1, -1);
+    r.run(20);
+    CHECK(sensor.state == "none" && r.c.state_known(7) && !r.on(0));
+    r.lamps = [](uint8_t) { return RED100_SAID; };
+    r.run(2 * 60000);
+    CHECK(r.on(0));
+    const size_t mark = air.size();
+    r.run(25 * 60000);
+    CHECK(sent(mark).queries == 0 && r.on(0));  // it answered: not asked again
+  }
+  // One that never answers is left alone in the end, like any other.
+  Rig s;
+  s.lamp(7);
+  s.boot();
+  s.c.lamp_set({7}, true, 200, 255, 0, 0, -1, -1);
+  s.run(25 * 60000);
+  const size_t mark = air.size();
+  CHECK(sent().queries > 0);
+  s.run(3600000);
+  CHECK(air.size() == mark && s.c.state_known(7) && !s.on(0));
 }
 
 static void test_pairing_and_holds_come_first() {
@@ -488,12 +545,14 @@ static void test_off_unless_asked_for() {
 
 int main() {
   test_plan();
+  test_plan_commanded_and_shown();
   test_clock_wrap();
   test_lights_show_what_the_lamps_say();
   test_lamps_that_miss_questions();
   test_a_silent_lamp_is_left_alone_in_the_end();
   test_the_user_comes_first();
-  test_a_command_for_every_lamp_ends_it();
+  test_a_command_from_every_light_ends_it();
+  test_an_action_is_not_the_lights_own_command();
   test_pairing_and_holds_come_first();
   test_two_bridges();
   test_others_come_first();

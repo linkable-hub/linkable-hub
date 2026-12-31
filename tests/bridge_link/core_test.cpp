@@ -62,7 +62,10 @@ struct TestApp : public LinkApp {
   bool lamp_aired(uint8_t, uint32_t) override { return aired; }
   void on_lamp_result(const LampSet &l, const char *result, const char *) override {
     results.push_back(std::to_string(l.light) + ":" + result);
+    if (on_result)
+      on_result(l, result);
   }
+  std::function<void(const LampSet &, const std::string &)> on_result;
   void on_query_result(uint32_t, const char *result, const char *) override { queries.push_back(result); }
   void on_reply(const Reply &r) override { replies.push_back(r); }
   std::string refusal() const { return refusals.empty() ? "" : refusals.back(); }
@@ -1425,6 +1428,29 @@ static void test_clock_wrap() {
   CHECK(p.ha.queries.back() == "accepted");
 }
 
+// The clock goes on while a loop pass runs: a command given from inside a callback is a little later than the pass.
+static void test_command_from_a_callback_is_later() {
+  Pair p;
+  p.connect();
+  p.run(1000);
+  int given = 0;
+  p.ha.on_result = [&](const LampSet &l, const std::string &result) {
+    if (result == "not_confirmed" && given++ == 0)
+      CHECK(p.primary.lamp_set(l, p.now + 1) == nullptr);
+  };
+  LampSet l;
+  l.light = 7;
+  l.on = true;
+  CHECK(p.primary.lamp_set(l, p.now) == nullptr);
+  p.run(20000);  // it never goes on air
+  CHECK(given == 1 && p.up() && p.ha.links.size() == 1);
+  CHECK(p.ha.results == std::vector<std::string>({"7:accepted", "7:not_confirmed", "7:accepted"}));
+  CHECK(p.na.lamps.size() == 2);
+  // Only a little: something long ago stays long ago, also after half the clock's range.
+  CHECK(elapsed(1000, 1001) == 0 && elapsed(1000, 1000) == 0 && elapsed(1001, 1000) == 1);
+  CHECK(elapsed(5, UINT32_MAX - 4) == 10 && elapsed(0x90000000, 0) == 0x90000000);
+}
+
 static void test_backoff() {
   Backoff b;
   uint32_t now = 1000;
@@ -1507,6 +1533,7 @@ int main() {
   RUN(test_slowly_growing_delay_ends_the_link);
   RUN(test_slow_link_still_works);
   RUN(test_clock_wrap);
+  RUN(test_command_from_a_callback_is_later);
   RUN(test_backoff);
   printf("bridge_link core: %d checks, %d failed\n", g_checks, g_failed);
   return g_failed != 0;
