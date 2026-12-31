@@ -940,15 +940,14 @@ class World:
     @staticmethod
     def _holds(asked, shown, shown_at, status, said, settle=SETTLE_MS):
         """Whether what is said about the lamp is about what was asked for on the page. If not, "confirmed" and "different" are about what the bridge expects:
-        nothing was asked, or something else came since. That can also be more of the same, a color for a lamp that was only turned on. Then the lamp
-        differs from what was asked for only if its own answer since says so."""
+        nothing was asked, or something else came since. That can also be more of the same, a color for a lamp that was only turned on. So the lamp
+        differs from what was asked for only if its own answer since says so: one that is on in another color still does what "on" asked for."""
         if not asked or not shown:
             return False
-        if (shown_at or 0) <= asked["at"] + settle:
-            return True
-        if same_look(asked, shown) is False:
+        fresh = (shown_at or 0) <= asked["at"] + settle           # nothing changed since the request
+        if not fresh and same_look(asked, shown) is False:
             return False
-        return status != "different" or bool(said and said["at"] >= shown_at and same_look(asked, said) is False)
+        return status != "different" or bool(said and said["at"] >= (asked["at"] if fresh else shown_at) and same_look(asked, said) is False)
 
     @staticmethod
     def _status(shown, shown_at, asked, said, heard_at, silent_at, question, now, report=None, judges=False, settle=SETTLE_MS, listens=False):

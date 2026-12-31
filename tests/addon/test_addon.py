@@ -296,8 +296,8 @@ class View(unittest.TestCase):
         # Only what was asked for on the page and still counts may be called "what you asked for".
         holds = world.World._holds
         for verdict in ("confirmed", "different"):
-            self.assertIs(holds({**red, "at": 1000}, red, 1000, verdict, None), True)
-            self.assertIs(holds({**red, "at": 1000}, off, 1500, verdict, None), True)                # Home Assistant needs a moment
+            self.assertIs(holds({**red, "at": 1000}, red, 1000, verdict, {**(red if verdict == "confirmed" else off), "at": 2000}), True)
+            self.assertIs(holds({**red, "at": 1000}, off, 1500, verdict, {**(red if verdict == "confirmed" else off), "at": 2000}), True)      # Home Assistant needs a moment
             for asked, shown, at in ((None, red, 1000), ({**red, "at": 1000}, off, 90_000), ({**red, "at": 1000}, None, None)):
                 self.assertIs(holds(asked, shown, at, verdict, {**off, "at": 95_000}), False)
         self.assertIs(holds({**red, "at": 1000}, red, 90_000, "confirmed", None), True)
@@ -308,7 +308,10 @@ class View(unittest.TestCase):
         self.assertIs(holds(on, blue, 90_000, "different", None), False)
         self.assertIs(holds(on, blue, 90_000, "different", {**off, "at": 95_000}), True)            # but off is
         self.assertIs(holds(on, blue, 90_000, "different", {**off, "at": 50_000}), False)           # not if it was off before the color came
-        self.assertIs(holds(on, blue, 1000, "different", {**red, "at": 2000}), True)                # nothing came since
+        # Nothing came since the request: the same. Only an answer that contradicts it is about what was asked for.
+        for said, about in (({**red, "at": 2000}, False), ({**off, "at": 2000}, True), ({**off, "at": 500}, False), (None, False)):
+            self.assertIs(holds(on, blue, 1000, "different", said), about)
+        self.assertIs(holds({**red, "at": 1000}, red, 1000, "different", {**red, "color": None, "at": 2000}), False)     # nothing to compare
         self.assertIs(holds(on, blue, 90_000, "confirmed", {**blue, "at": 95_000}), True)
         self.assertEqual(status(None, None, red, question=99_000), "asking")
         self.assertEqual(status(None, None, red, question=50_000), "unheard")                       # nobody says that a bridge listened
@@ -340,6 +343,10 @@ class View(unittest.TestCase):
             hub.store["replies"]["light.oak_1"] = {**answer, "at": 1_300_000}
             lamp = by_name(hub.view(1_301_000), "Oak 1")
             self.assertEqual((lamp["status"], lamp["askedHolds"]), ("different", holds))
+            state["last_updated"] = "1970-01-01T00:16:40+00:00"                             # nothing changed since the request: no difference
+            lamp = by_name(hub.view(1_301_000), "Oak 1")
+            self.assertEqual((lamp["status"], lamp["askedHolds"]), ("different", holds))
+            state["last_updated"] = "1970-01-01T00:20:00+00:00"
 
     def test_no_answer_needs_a_bridge_that_listened(self):
         """Porch was asked and nothing came. Most bridges ask and do not listen, and then that says nothing."""
