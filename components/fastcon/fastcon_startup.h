@@ -43,15 +43,22 @@ class StartupAsk {
                         this->lights_.end());
   }
 
-  // A command for this light was queued: what it asks for is newer than any answer to an older question. Nothing more is
-  // asked here. 0 = a group or the whole mesh, and nobody knows whether this lamp is in it: it is still asked, later (its
-  // light ignores answers for a moment after such a command).
+  // A command for this light was queued: what it asks for is newer than any answer to an older question. The lamp is still
+  // asked, until its light shows that command (shown()): an action such as fastcon_lamp_set changes the lamp, not the light.
+  // 0 = a group or the whole mesh, and nobody knows whether this lamp is in it: nothing changes here. After any of these
+  // the light ignores answers for a moment.
   void commanded(uint8_t id) {
-    for (auto &l : this->lights_)
-      if (l.id == id && l.known == Known::NO) {
-        l.known = Known::COMMANDED;
-        this->changed_ = true;
-      }
+    Light *l = this->find_(id);
+    if (l != nullptr && l->known == Known::NO) {
+      l->known = Known::COMMANDED;
+      this->changed_ = true;
+    }
+  }
+  // Its light entity sent the command itself, or took it over from a group light: nothing more is asked here.
+  void shown(uint8_t id) {
+    this->commanded(id);
+    if (Light *l = this->find_(id))
+      l->shown = true;
   }
   // Its light entity took over an answer.
   void heard(uint8_t id) {
@@ -59,6 +66,7 @@ class StartupAsk {
     if (l != nullptr && l->known != Known::HEARD) {
       this->changed_ |= l->known == Known::NO;
       l->known = Known::HEARD;
+      l->shown = true;
     }
   }
 
@@ -120,7 +128,7 @@ class StartupAsk {
   }
   // The latest question went out less than `ms` ago.
   bool asked_within(uint32_t ms, uint32_t now) const { return this->asked_ && now - this->asked_at_ < ms; }
-  // Nothing left to ask or to wait for: every lamp is known, or was silent in every round.
+  // Nothing left to ask or to wait for: every light shows what is known of its lamp, or the lamp was silent in every round.
   bool finished(uint32_t now) const {
     return !this->asked_within(this->wait_ms_, now) && std::none_of(this->lights_.begin(), this->lights_.end(), [this](const Light &l) { return this->open_(l); });
   }
@@ -145,9 +153,10 @@ class StartupAsk {
   struct Light {
     uint8_t id{0}, tries{0};
     Known known{Known::NO};
+    bool shown{false};  // its light entity shows what is known
     uint32_t at{0};
   };
-  bool open_(const Light &l) const { return l.known == Known::NO && l.tries < ROUNDS; }
+  bool open_(const Light &l) const { return !l.shown && l.tries < ROUNDS; }
   Light *find_(uint8_t id) {
     for (auto &l : this->lights_)
       if (l.id == id)
