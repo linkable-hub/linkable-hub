@@ -198,6 +198,8 @@ LAMP_LIGHT_SCHEMA = cv.All(
 _ONLY_ONE_LAMP = cv.invalid(
     f"not on a light with {CONF_LIGHT_IDS}: set it on the lamps' own entities, the group light follows them"
 )
+_NO_LAMP_EFFECTS = f"the lamps' own effects are not supported on a light with {CONF_LIGHT_IDS}; ESPHome's other effects are"
+
 GROUP_LIGHT_SCHEMA = BASE_SCHEMA.extend(
     {
         cv.GenerateID(CONF_OUTPUT_ID): cv.declare_id(FastconGroupLight),
@@ -206,8 +208,7 @@ GROUP_LIGHT_SCHEMA = BASE_SCHEMA.extend(
         cv.Optional(CONF_STORED_GROUP): cv.int_range(min=1, max=252),
         cv.Optional(CONF_STATE_FROM_REPLIES): _ONLY_ONE_LAMP,
         cv.Optional(CONF_STATE_REPLY_HOLD): _ONLY_ONE_LAMP,
-        cv.Optional(CONF_LAMP_EFFECTS): cv.invalid(f"effects are not supported on a light with {CONF_LIGHT_IDS}"),
-        cv.Optional(CONF_EFFECTS): cv.invalid(f"effects are not supported on a light with {CONF_LIGHT_IDS}"),
+        cv.Optional(CONF_LAMP_EFFECTS): cv.invalid(_NO_LAMP_EFFECTS),
     }
 )
 
@@ -216,7 +217,10 @@ def CONFIG_SCHEMA(config):
     if isinstance(config, dict) and CONF_LIGHT_IDS in config:
         if CONF_LIGHT_ID in config:
             raise cv.Invalid(f"Use either {CONF_LIGHT_ID} (one lamp) or {CONF_LIGHT_IDS} (a group), not both")
-        return GROUP_LIGHT_SCHEMA(config)
+        config = GROUP_LIGHT_SCHEMA(config)
+        if any(EFFECT_KEY in e for e in config.get(CONF_EFFECTS, [])):
+            raise cv.Invalid(_NO_LAMP_EFFECTS)
+        return config
     return LAMP_LIGHT_SCHEMA(_add_lamp_effects(config))
 
 

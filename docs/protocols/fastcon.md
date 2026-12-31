@@ -174,7 +174,11 @@ off, it gets the power command too.
   group last sent.
 - `fastcon_lamp_set`, `fastcon_lamp_raw` and commands from the other bridge don't change any light in Home Assistant, so not
   the group either.
-- No effects, and no fading: with a transition the lamps go to its end at once.
+- No fading: with a transition the lamps go to its end at once.
+- ESPHome's light effects work on a group (`effects:`), each step as one command. The lamps' own lights show only the first
+  step. While an effect runs, the group doesn't follow its lamps: a lamp switched off alone comes back with the next step.
+  Each step also ends questions to these lamps that are still open. An effect has none of the flash limits of
+  [light shows](../SHOWS.md#safety): fast, large changes can cause seizures in people with photosensitive epilepsy.
 - With `delivery:`, at most 32 lamps are confirmed at the same time. In a larger group the others get the command as they
   would without `delivery:`, but nobody checks them.
 - `readback:` asks lamps that are only in a group light too. Their answers go into the [lamp reports](#lamp-reports), not into
@@ -1317,7 +1321,7 @@ presets that aren't listed. The flashes (`r_jump`, `g_jump`, `b_jump`, `rgb_whit
   replies; only a lamp that reports off turns the light off.
 - **A light show or an action** (such as `fastcon_lamp_set`) that gives the lamp a color ends the effect in the lamp, but Home
   Assistant keeps showing it in the list. Choose the effect again, or "None". A group light's command ends it in both.
-- Only for the light types `rgbw`, `rgbcw` and `rgb`, and not for group lights.
+- Only for the light types `rgbw`, `rgbcw` and `rgb`, and not for group lights (these take ESPHome's own `effects:`).
 - `lamp_effects: true` takes about 0.5 KB of memory per light (measured with 21 lights and all 21 effects: 10 KB in all).
 
 On two RGBW lamps (type 43169) every effect except the four flashes was started from the effect list, and the lamps' own
