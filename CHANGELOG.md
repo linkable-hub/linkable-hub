@@ -8,13 +8,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 Notable changes, newest first. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Experimental features that live on unreleased branches are listed once they reach `main`.
 
-## Unreleased
-
-### Fixed
-- **Add-on: lamp numbers, signals and the lamps of a group stayed "Not known yet" with a current Home Assistant** (seen with
-  2026.12.3), although the bridge told them. Home Assistant now names the lights of ESPHome devices in another form, and the
-  add-on looked for the old one. It knows both now.
-
 ## 0.1.0 - 2026-12-30
 
 The first release. The short version is in the [release post](docs/releases/0.1.0.md).
@@ -79,7 +72,7 @@ The detailed entries follow. The fixes and changes are relative to earlier priva
   Tested with made-up lamps, not tried in Home Assistant's phone apps.
 - **FastCon: the pairing status sensor lists the lamps a search hears** (`0,<device id>,<type>,seen`). A search is
   `fastcon_pair_device` with the device ID `000000000000`, which pairs no lamp. Before, they were only in the bridge's log.
-  Host-tested, not tried with a lamp yet.
+  A search listed six RGBW lamps and paired none; the sensor's list itself is only host-tested.
 - **Group lights can use the groups made in the BRMesh app.** With `stored_group: <number>` a group light sends its
   command to the group stored in the lamps, so no selector goes first that a lamp could miss. With all lamps on or all
   off, a change is 3 or 6 frames instead of 6 to 9 (default `repeats`). Tried on one group of 12 RGBW
@@ -196,6 +189,9 @@ The detailed entries follow. The fixes and changes are relative to earlier priva
   (now stated in the docs).
 
 ### Fixed
+- **Add-on: lamp numbers, signals and the lamps of a group stayed "Not known yet" with a current Home Assistant** (seen with
+  2026.12.3), although the bridge told them. Home Assistant now names the lights of ESPHome devices in another form, and the
+  add-on looked for the old one. It knows both now.
 - **Bridge link: asking the lamps every few seconds could keep the link down.** Every short pause between two listens started
   the primary's 45 s wait for a quiet radio again. Now listens less than 10 s apart count as one wait, and every pairing still gets its full 45 s.
 - **FastCon: lamps could ignore a bridge after it restarted.** Probably because it started counting its messages from 0
@@ -285,6 +281,8 @@ The detailed entries follow. The fixes and changes are relative to earlier priva
 - More tests of `query_listen`: replies during a light's hold, lamps on two keys, and a listen or key check at the same time.
 
 ### Documentation
+- **FastCon: pairing and white, from Zoft123's tests with six bulbs.** Start pairing before you switch the lamp on, and give
+  RGBW lamps warm 127 and cold 127 for white in `fastcon_lamp_set`.
 - **FastCon: lamps honor the forward flag.** Measured on RGBW lamps: they obey and answer frames marked "don't relay", and
   don't relay the status queries tried. See docs/protocols/fastcon.md.
 

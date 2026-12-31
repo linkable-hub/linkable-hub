@@ -4,6 +4,10 @@ Experimental. One page in Home Assistant with the lamps, groups, effects, shows 
 
 ## Install
 
+The button does steps 1 and 2 for you: it opens your own Home Assistant, which asks before it adds the repository.
+
+[![Add the repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Flinkable-hub%2Flinkable-hub)
+
 1. In Home Assistant, open the add-on store (newer versions call add-ons apps), then the menu at the top right, then **Repositories**.
 2. Add `https://github.com/linkable-hub/linkable-hub`.
 3. Pick **LinkaBLE Hub**, install it and start it. Home Assistant builds it on your computer, which can take a few minutes.
@@ -158,16 +162,17 @@ importer from Zoft123's add-on is there.
 Not tried with a real lamp yet. It needs a bridge with the FastCon pairing actions and firmware that lists the lamps a search hears
 (see the [changelog](../CHANGELOG.md)). With older firmware the page can only say that something answered.
 
-1. Reset the lamp: delete it in the BRMesh app, then turn its power off and on. A new lamp needs no reset. Close the app.
+1. Reset the lamp: delete it in the BRMesh app, then turn its power off and leave it off. A new lamp needs no reset. Close the app.
 2. Choose the bridge, the network whose key it uses, and a free number. The add-on cannot check which key a bridge uses.
    It refuses a number that this bridge or its linked partner uses: once one of them has paired a lamp in a network, all numbers of that network.
    If another network has the number and the add-on does not know which bridge reaches that lamp, it only warns.
-3. Search. This lists the lamps that answer and pairs none.
-4. Pick one lamp, name it and confirm. Only that lamp is paired. A new network is saved only now, not by the search.
+3. Search, then switch the lamp on: it may answer only for a short time after that. The search lists the lamps that answer and pairs none.
+4. Turn the lamp off again. Pick it in the list, name it and confirm, then switch it on. Only that lamp is paired. A new network is saved only now, not by the search.
 5. Add the lamp to the bridge's configuration and flash it. Until then Home Assistant does not show the lamp.
 
 **A lamp in the list can be a neighbor's, or one already in use** whose power was off. The add-on marks those it knows and asks twice. To check,
-turn your lamp off and search again: it should be gone from the list. The BRMesh app loses a lamp you pair here, and there is no tested way back.
+turn your lamp off and search again: if it is still in the list, it is not yours. If it is gone, that alone proves little, because a lamp may
+answer only shortly after it is switched on. The BRMesh app loses a lamp you pair here, and there is no tested way back.
 
 **Home Assistant records what a search finds.** The bridge puts the device IDs of all lamps that answer, a neighbor's too, into its sensor
 "FastCon pairing", and Home Assistant keeps that sensor's history. The add-on's page shows only the last four characters. To keep the IDs out of the
@@ -205,7 +210,7 @@ Open Networks, your network, "Change the key". The page leads you through it:
    takes almost two minutes to notice that a connection to a bridge is dead, and until then a message can be stuck and arrive late. It would look like
    an answer to the new question. The bridge stays in the list as "Not up to date" meanwhile, and the other bridges and lamps go on without it.
    The add-on waits only when you press "Update it" or end the change, and "Leave it out" ends the wait. Only if the add-on loses its data at that moment, nobody knows any more that it was a check.
-4. **Move the lamps, one at a time.** Reset a lamp, search for it, confirm. It keeps its number, its name and its light in Home Assistant. Allow about five
+4. **Move the lamps, one at a time.** Reset a lamp, search for it, confirm (switch it off and on as in [Pair a lamp](#pair-a-lamp)). It keeps its number, its name and its light in Home Assistant. Allow about five
    minutes for each (an estimate). Lamps that wait keep working with the old key. You can close the page or stop for days; the list of what has
    moved is saved, and a restart of the add-on, of a bridge or of Home Assistant changes nothing.
 5. **Forget the old key.** This is offered when every lamp has moved. Or you give up the rest: the page names each of them and asks twice.

@@ -54,7 +54,7 @@ export function pairPage(ctx) {
   if (!s) return {top, body: h("div", {class: "page"}, setup(ctx, bridges, send))};
   const where = `${s.bridgeName}, network ${s.networkName}`;
   if (s.state === "joining") return {top, foot: stop("Stop"), body: h("div", {class: "page"}, card(null, h("div", {class: "head"}, icon("refresh"),
-    h("div", null, h("h2", null, `Pairing ${s.name}`), h("p", null, where))), h("p", null, `The lamp gets number ${s.number}. This takes up to one minute. Leave the lamp on.`)))};
+    h("div", null, h("h2", null, `Pairing ${s.name}`), h("p", null, where))), h("p", null, `The lamp gets number ${s.number}. This takes up to one minute. Switch the lamp on now and leave it on.`)))};
   if (s.state === "searching" || s.state === "found") return {top, foot: s.state === "searching" && stop("Stop the search"), body: h("div", {class: "page"}, results(ctx, s, where, send))};
 
   const [title, text] = ending(s);
@@ -97,7 +97,7 @@ function setup({view, render}, bridges, send) {
   return [
     card(null, h("h2", null, "Before you start"), h("ol", {class: "points between"},
       h("li", null, "Pick a lamp that is close to the bridge."),
-      h("li", null, "Reset it: delete the lamp in the BRMesh app, then turn its power off and on. A new lamp needs no reset."),
+      h("li", null, "Reset it: delete the lamp in the BRMesh app, then turn its power off and leave it off. A new lamp needs no reset."),
       h("li", null, "Close the BRMesh app, so that it does not answer the lamp first."))),
     busy.map(b => card({class: "card note"}, icon("warn"), h("div", null, h("p", null, `${b.name} is searching or pairing already. That was not started from this page.`),
       h("button", {type: "button", class: "outlined between", k: `end-${b.id}`, onclick: () => send("pair/end", {bridge: b.id}, true)}, "Stop it")))),
@@ -134,18 +134,19 @@ function results({view, act, render}, s, where, send) {
   const pair = () => confirmFirst(`Pair “${form.name.trim()}”?`, [
     `It gets number ${number} from ${s.bridgeName}, in the network ${s.networkName}.`,
     `Is it yours? It is this one: ${kind(picked)}, ID ending in ${picked.end}. It could be a neighbor's lamp, or one already in use.`,
-    "Not sure? Cancel, turn your lamp off and search again. Your lamp should be gone from the list.",
+    "Not sure? Cancel, turn your lamp off and search again. If the lamp is still in the list, it is not yours.",
+    "Turn the lamp off now. Switch it on after you confirm: it may answer only for a short time.",
     "The BRMesh app loses this lamp.",
     "There is no tested way back yet."], "Pair this lamp", () => picked.known.length ? second() : go(false));
   return [
     card(null, h("div", {class: "head"}, icon("search"), h("div", null, h("h2", null, over ? count(s.lamps.length, "lamp") + " found" : "Searching"), h("p", null, where))),
-      h("p", null, !over ? "This takes up to one minute. You can pick a lamp as soon as it is in the list."
+      h("p", null, !over ? "Switch the lamp on now. The search takes up to one minute, and you can pick a lamp as soon as it is in the list."
         : s.lamps.length ? "Pick the lamp you want to pair." : s.heard
           ? "The bridge heard an answer, but it does not say from which lamp. Its firmware may be too old for this page. Or it is a lamp that the bridge cannot pair."
           : "No lamp answered. Reset the lamp, bring it closer to the bridge and search again."),
       over && h("button", {type: "button", class: "outlined between", k: "new-search", disabled: form.busy, onclick: () => send("pair/stop", {session: s.id, state: s.state})}, "Search again")),
     s.lamps.length > 0 && card({class: "card note"}, icon("warn"), h("p", null, "A lamp in this list can be a neighbor's, or one already in use. "
-      + "To check, turn your lamp off and search again. It should be gone from the list. Then turn it on and search once more.")),
+      + "To check, turn your lamp off and search again: a lamp that is still in the list is not yours.")),
     s.lamps.map(l => h("button", {type: "button", class: "card found", k: `l-${l.handle}`, "aria-pressed": String(l.handle === form.pick), onclick: () => { form.pick = l.handle; render(); }},
       h("span", {class: "badge dark"}, icon("bulb")), h("div", null, h("b", null, kind(l)), h("small", null, `ID ending in ${l.end}`),
         l.known.map(k => h("span", {class: "caution"}, icon("warn"), `In use: ${k.name}, number ${k.number}, ${k.network}`)),

@@ -370,6 +370,8 @@ on hardware on 2026-12-24. So an `rgbw` light always has two separate modes in H
 sent as warm 127 and cold 127, as the app does. There is no option for this. The former option `color_interlock` is refused
 with a message; delete the line. The other light types are untested here and keep one mode with color and white together
 (what `color_interlock: false` was), and so does `rgbw` with `supports_cwww: true`.
+In the action `fastcon_lamp_set`, give both as 127 yourself: other pairs (255/0, 0/255, 127/128, 255/255) were ignored by the
+two RGBW models tried, and the old color stayed.
 
 ## Mesh key and key ring
 
@@ -464,13 +466,15 @@ Not flashed yet, so keeping the entities and updating over Wi-Fi are untested.
 
 ## Pairing one named lamp
 
-1. Reset the lamp into pairing mode (in the BRMesh app delete the device, then power-cycle the lamp; it then
-   broadcasts discovery frames). Close the app so it does not answer first.
+1. Reset the lamp: delete it in the BRMesh app, then turn it off at the wall and leave it off. Close the app so it does
+   not answer first.
 2. Find its 12-hex-digit device ID: call `fastcon_pair_device(light_id, 60, "000000000000", false)` with a free light ID.
    That is a search. No lamp has this ID, so none is paired; the lamps that answer are in the bridge log
    ("Found lamp <device id>, type <type> -> ignored") and in the pairing status sensor as `0,<device id>,<type>,seen`
-   (host-tested, not tried with a lamp yet). At most about seven fit in the sensor, the latest answer first.
-3. Call `fastcon_pair_device(light_id, seconds, device_id, force)`. Only that lamp is offered the light ID and
+   (a search listed six RGBW lamps and paired none; the sensor's list itself is only host-tested). At most about seven fit in the sensor, the latest answer first.
+   **A lamp may answer only for a short time after it is switched on.** So start the search first, then switch the lamp on.
+3. Turn the lamp off at the wall and call `fastcon_pair_device(light_id, seconds, device_id, force)`, then switch the lamp on
+   while the bridge is still pairing. Don't flick the switch several times: that resets some lamps. Only that lamp is offered the light ID and
    the active key; every other lamp that answers is ignored, logged once and listed as `seen`.
    `force` allows a light ID that is already in the lamp list.
 4. The pairing status sensor shows `<light id>,<device id>,<type>,ok` when the lamp's heartbeat arrives.
@@ -1197,8 +1201,9 @@ data:
 | `group` | `"true"`: one light for several lamps (`light_ids:`). `"false"`: one lamp (`light_id:`) |
 | `light_ids` | always text: one number, or several with commas and no spaces, lowest first |
 
-- **To find the entity:** among the light entities of the device `device_id`, it is the one whose unique ID ends in
-  `-light-` and the `object_id`. The entity ID can't be used for that, as people change it.
+- **To find the entity:** among the light entities of the device `device_id`, look at the unique ID. Current Home Assistant
+  versions write `MAC/0/light/` and the `name`, older ones `MAC-light-` and the `object_id`. The entity ID can't be used for that,
+  as people change it.
 - **When:** 5 seconds after Home Assistant (or another program using ESPHome's API) connects, 20 events a second, then
   all lamp reports. Also on the action below.
 - Lights marked `internal` are left out, and so are lamps without a light entity and MELK lights.
