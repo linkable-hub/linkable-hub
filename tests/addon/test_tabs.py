@@ -300,6 +300,8 @@ class Requests(Web):
         self.assertEqual(hub.areas_sent, [{"entity_id": "light.mailbox", "device_id": "dev-mailbox", "area_id": "shed"}])
         self.assertEqual(shown("mailbox"), ("shed", True))
         self.assertEqual({i: shown(i) for i in before}, before)          # the other lamps of the bridge stay where they are
+        self.assertEqual(shown("mailbox_lid"), ("shed", False))          # another light on the same device moves along
+        self.assertIsNone(hub.world.lamps["light.mailbox"]["area_id"])   # and the lamp has no area of its own that hides it
         await self.send(hub, client, "area", {"lamps": ["light.mailbox"], "area": None})
         self.assertEqual(shown("mailbox"), (None, False))
 

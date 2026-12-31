@@ -165,7 +165,7 @@ service there. **The map pictures come from that service. It learns your interne
 
 ## Areas
 
-Areas belong to Home Assistant; the add-on keeps none. It shows a light's own area, else the area of its bridge. When you set an area here, it is
+Areas belong to Home Assistant; the add-on keeps none. It shows a light's own area, else the area of its device (the bridge, or the lamp's own). When you set an area here, it is
 written to Home Assistant, and a change made there shows here at once. New areas are made in Home Assistant.
 
 If a lamp is [a device of its own](../docs/protocols/fastcon.md#a-device-for-each-lamp), Home Assistant keeps the area at that device, so the add-on sets it there.

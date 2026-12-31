@@ -258,16 +258,18 @@ Use `via`, not `child`: with `child` the bridge's name gets into the entity IDs,
 labels you gave them there are lost, and automations can point to entities that are gone. Do it in two flashes:
 
 1. Make a backup of Home Assistant, and write down the names and areas you gave the lights there.
-2. Add `devices:`, and `device_id:` to each light. **Every light keeps its `name:`, exactly as it was.** Flash, and wait until Home Assistant shows the bridge online with
-   all its lights. Names look doubled now ("Mailbox Mailbox"); that is normal.
+2. Add `devices:`, and `device_id:` to each light. **Every light keeps its `name:`, exactly as it was. Give each device exactly
+   that same name, letter for letter:** in step 4 Home Assistant finds the light by it. If you want another name, set it in step 3. Flash, wait until Home Assistant
+   shows the bridge online with all its lights, and then about 3 more minutes. Names look doubled now ("Mailbox Mailbox"); that is normal.
 3. In Home Assistant, open the device of each lamp. Give it the area, and your own name if you had one. If you are asked whether to rename the entity IDs
    too, say no. Then take the name and the area off the light itself.
-4. Change each `name:` to `name: None`, and flash again.
+4. Change each `name:` to `name: None`, flash again, and wait the same way.
 
 Entity IDs, labels and history stay. An automation that uses the bridge as a *device*, or its area, no longer reaches the lamps: choose the lamps there.
 
 **To go back,** don't flash the old config right after step 2 or 4: Home Assistant deletes the lights together with their devices. First flash the config of step 2, and put
 names and areas back on the lights. Then flash it without `device_id:` but still with `devices:`, and only then the old one.
+Wait after each flash as in step 2.
 
 Tried with Home Assistant 2026.12.4 and a simulated bridge with made-up lights (ESPHome 2026.12.3), not with a real bridge.
 

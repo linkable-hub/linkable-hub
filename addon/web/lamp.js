@@ -126,7 +126,7 @@ export function facts(lamp, view, act, at) {
     kind: ["Stands for", KINDS[lamp.kind || (lamp.number && "lamp")] || null, edit("Set what it stands for", () => choose("This light stands for",
       [[null, lamp.toldKind ? `As the bridge says: ${KINDS[lamp.toldKind].toLowerCase()}` : "Not known yet"], ["lamp", "One lamp"],
         ["group", "Several lamps", "It is then listed under Groups."]], lamp.typedKind, kind => set({kind})))],
-    area: ["Area", areas.size > 1 ? [lamp.ways.map(w => h("small", null, `${w.area || "No area"} at ${w.bridge}`)), h("small", null, "Set one area to use it for all.")] : [lamp.area || "No area", lamp.area && !lamp.areaOwn && h("small", null, "the area of its bridge")],
+    area: ["Area", areas.size > 1 ? [lamp.ways.map(w => h("small", null, `${w.area || "No area"} at ${w.bridge}`)), h("small", null, "Set one area to use it for all.")] : [lamp.area || "No area", lamp.area && !lamp.areaOwn && h("small", null, "from its device")],
       edit("Set area", () => pickArea({view, act}, [lamp]))],
   };
 }
