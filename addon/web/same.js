@@ -39,8 +39,9 @@ export function waysCard(ctx, lamp) {
     rows([fact.number, fact.kind]), w.why && [h("p", {class: "quiet"}, WHY[w.why]), h("div", {class: "links"},
       h("button", {type: "button", class: "plain", k: `apart-${w.id}`, "aria-label": `Not the same lamp: ${w.name}, ${w.bridge}`, onclick: () => apart(w)}, "Not the same lamp"))]]; };
   return card({"aria-labelledby": "ways"}, titled(act, lamp, {id: "ways"}, `${lamp.ways.length} bridges reach this lamp`),
-    rows([["Send commands through", pinned ? pinned.bridge : ["Automatic", h("small", null, `now ${used.bridge}`)], iconButton("edit", "Choose the bridge", () => pickWay(act, lamp))]]),
+    rows([["Send commands from", pinned ? pinned.bridge : ["Automatic", h("small", null, `now ${used.bridge}`)], iconButton("edit", "Choose the bridge", () => pickWay(act, lamp))]]),
     pinned && pinned !== used && h("p", {class: "caution"}, icon("warn"), `${pinned.bridge} can't reach the lamp now. Until it can, commands go through ${used.bridge}.`),
+    lamp.sender?.note && h("p", {class: "caution"}, icon("warn"), lamp.sender.note),
     lamp.ways.map(w => heardLine(w, ctx, w.id, {mark: w === used && h("span", {class: "status good"}, icon("check"), "In use"), more: details(w)})),
     lamp.signals.map(s => heardLine(s, ctx, `${lamp.id}|${s.bridge}`, {more: h("p", {class: "quiet"}, "Hears the lamp, but has no light for it.")})));
 }

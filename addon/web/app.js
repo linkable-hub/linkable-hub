@@ -61,8 +61,9 @@ async function load() {
 }
 
 // again: what to do with a yes, if the add-on wants one first.
+// failed: gets the text of what went wrong, for a place of its own on the page.
 // again: sends it once more, with the lights of the question that the user said yes to.
-function post(path, data, done, atOnce, again) {
+function post(path, data, done, atOnce, again, failed = toast) {
   epoch++;
   busy++;
   const ends = new AbortController();
@@ -90,13 +91,13 @@ function post(path, data, done, atOnce, again) {
         if (!alike.asked) confirmFirst(answer.ask.title, answer.ask.lines, answer.ask.yes, () => again(answer.ask.lights));     // once for a double tap
         alike.asked = true;
       }
-      else if (!response.ok) toast(answer.error || "That did not work.");
+      else if (!response.ok) failed(answer.error || "That did not work.");
       else {
         good = answer;
         if (done) toast(done(answer));
       }
     } catch {
-      if (!mine || mine.has(ends)) toast("The add-on did not answer.");
+      if (!mine || mine.has(ends)) failed("The add-on did not answer.");
     }
     clearTimeout(timer);
     mine?.delete(ends);
@@ -157,6 +158,7 @@ const act = {
   bridge: data => post("bridge", data, () => "Saved in the add-on."),
   same: (pairs, same, confirm) => post("same", {pairs, same, ...confirm && {confirm}}, () => same ? "Now listed as one lamp." : same === false ? "Now listed as separate lamps." : "Undone.",
     false, confirm => act.same(pairs, same, confirm)),
+  sender: (lamp, bridge, failed) => post("lamp/sender", {lamp, bridge}, null, true, null, failed),     // takes seconds: commands do not wait for it
   way: (lamp, way) => post("way", {lamp, way}, () => "Saved in the add-on."),
 };
 

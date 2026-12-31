@@ -847,9 +847,9 @@ class World:
         return {
             "id": entity_id, "name": entity_id, "number": None, "kind": None, "bridge": "", "device": None, "bluetooth": False, "network": None, "area": None, "reach": "missing",
             "areaId": None, "areaOwn": False, "typedNumber": None, "typedKind": None, "toldNumber": None, "toldKind": None, "members": None,
-            "effectBy": None, "effects": [], "effect": None, "ways": [], "used": entity_id, "pinned": None, "shownBy": "light", "notSame": [],
+            "effectBy": None, "effects": [], "effect": None, "askedHolds": False, "ways": [], "used": entity_id, "pinned": None, "shownBy": "light", "notSame": [],
             "modes": {"known": False, "brightness": False, "color": False, "white": False, "warm": None, "mixedWhite": False},
-            "shown": None, "shownAt": None, "asked": None, "askedHolds": False, "said": None, "status": "unknown", "silentAt": None, "missed": None, "heardAt": None,
+            "shown": None, "shownAt": None, "asked": None, "said": None, "status": "unknown", "silentAt": None, "missed": None, "heardAt": None,
             "rssi": None, "signals": [], "askProblem": "number",
             "about": {"type": None, "typeText": None, "version": None, "caps": None, "group": None, "at": None}}
 

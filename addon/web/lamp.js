@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 // One lamp, or the controls for several lamps at once.
-import {h, icon, iconButton, choose, askNumber, rgbOf, hueOf} from "./util.js";
+import {h, icon, iconButton, choose, askNumber, rgbOf, hueOf, say} from "./util.js";
 import {ASK_PROBLEM, COLORS, age, count, levelOf, look, percent, sentence, signal} from "./text.js";
 import {badge, card, fold, power, reach, rows, stateText, topBar} from "./parts.js";
 import {list} from "./lamps.js";
@@ -143,15 +143,29 @@ export function nowCard({now, act, render}, lamp, {chips, ask, identify, more, o
   about?.shown && h("div", {class: "part", id: about.id}, more));
 }
 
-// Which bridge sends the commands. sender: {now, choices: [{id, name, signal}], can, why}; without it, the bridge that has the lamp.
-export function senderRow(lamp, act) {
-  const {sender} = lamp;
+// Which bridge sends the commands. sender: {now, choices: [{id, name, signal}], can, why, note}; null if there is only one bridge.
+// now: null if nobody tells; then only the light's own bridge is known.
+const changing = new Map();      // lamp id -> {to: name} while the bridge is told, then {error} if that failed, until the page is left
+export function senderRow(lamp, {act, render}) {
+  const {sender} = lamp, state = changing.get(lamp.id);
   if (!sender) return ["Bridge", lamp.bridge];
-  const name = sender.choices.find(c => c.id === sender.now)?.name || lamp.bridge;
-  if (!sender.can) return ["Sent by", [name, sender.why && h("small", null, sender.why)]];
-  return ["Sent by", h("button", {type: "button", class: "drop", k: "sender", "aria-haspopup": "dialog", "aria-label": `Sent by ${name}. Change`, onclick: () => choose("Send commands from",
-    sender.choices.map(c => [c.id, c.name, Number.isFinite(c.signal) ? `${signal(c.signal)[0]}, ${c.signal} dBm` : "Signal not known"]), sender.now,
-    bridge => { if (bridge !== sender.now) act.call("lamp/sender", {lamp: lamp.id, bridge}); })}, h("span", {class: "cut"}, name), icon("down"))];
+  const now = sender.choices.find(c => c.id === sender.now)?.name, name = now || lamp.bridge;
+  const small = [state?.to && h("small", null, `Changing to ${state.to}. This takes a few seconds.`), state?.error && h("small", {class: "bad"}, state.error),
+    sender.note && h("small", {class: "fair"}, sender.note)];
+  if (!sender.can) return [now ? "Sent by" : "Bridge", [name, small, sender.why && h("small", null, `Who sends can't be chosen. ${sender.why}`)]];
+  const send = async bridge => {
+    if (bridge === sender.now) return;
+    const next = {to: sender.choices.find(c => c.id === bridge).name};
+    changing.set(lamp.id, next);
+    say("");
+    render();
+    await act.sender(lamp.id, bridge, text => { next.error = text; say(text); });
+    if (next.error) delete next.to; else changing.delete(lamp.id);
+    render();
+  };
+  return ["Sent by", [h("button", {type: "button", class: "drop", k: "sender", "aria-haspopup": "dialog", "aria-label": `Sent by ${name}. Change`, "aria-disabled": state?.to && "true",
+    onclick: () => !state?.to && choose("Send commands from", sender.choices.map(c => [c.id, c.name, Number.isFinite(c.signal) ? `${signal(c.signal)[0]}, ${c.signal} dBm` : "Signal not known"]),
+      sender.now, send)}, h("span", {class: "cut"}, name), icon("down")), small]];
 }
 
 export function lampPage(ctx, asked, back = "#/lights") {
@@ -172,7 +186,7 @@ export function lampPage(ctx, asked, back = "#/lights") {
     ["Can do (Home Assistant)", modes.known ? can.length ? `On, off, ${can.join(", ")}` : "On, off" : null, "what Home Assistant can set"]];
   const open = told.filter(t => !t[1]).map(t => t[2] || t[0].toLowerCase());
   const what = card(null, h("h2", null, "What this lamp is"),
-    rows([several ? lamp.number && ["Lamp number", String(lamp.number)] : fact.number, several ? null : fact.kind, fact.area, several ? null : senderRow(lamp, act), ...told.filter(t => t[1]).map(t => t.slice(0, 2))]),
+    rows([several ? lamp.number && ["Lamp number", String(lamp.number)] : fact.number, several ? null : fact.kind, fact.area, several ? null : senderRow(lamp, ctx), ...told.filter(t => t[1]).map(t => t.slice(0, 2))]),
     open.length > 0 && h("p", {class: "quiet"}, `Not known yet: ${open.join(", ")}.`,
       !lamp.bluetooth && !(about.type && about.version) && " Lamps tell their type and version only right after pairing, and the bridge forgets it when it restarts."),
     !lamp.askProblem && !lamp.bluetooth && h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "info", onclick: () => act.info([id])}, several ? "Read from the bridges" : "Read from the bridge")),
@@ -185,4 +199,5 @@ export function lampPage(ctx, asked, back = "#/lights") {
 
 export function forgetColors() {
   for (const key of Object.keys(own)) delete own[key];
+  for (const [id, state] of changing) if (!state.to) changing.delete(id);
 }

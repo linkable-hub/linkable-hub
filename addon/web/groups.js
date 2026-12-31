@@ -4,7 +4,7 @@
 import {h, icon} from "./util.js";
 import {STATUS} from "./text.js";
 import {card, fact, fold, help, rows, stateText, topBar} from "./parts.js";
-import {controls, facts, nowCard} from "./lamp.js";
+import {controls, facts, nowCard, senderRow} from "./lamp.js";
 import {link, onOff} from "./lamps.js";
 
 const lampOf = (view, member) => view.lamps.find(l => l.id === member.id);
@@ -50,5 +50,5 @@ export function groupPage(ctx, group) {
     nowCard(ctx, group, {chips: [confirmed(view, group)], ask: "Ask its lamps", identify: "Identify (they blink)"}),
     controls([group.id], group.modes, group.shown, {act, hold}),
     card(null, h("h2", null, "Its lamps"), members(view, group)),
-    card(null, h("h2", null, "What this light is"), rows([fact.kind, fact.area, ["Bridge", group.bridge]])))};
+    card(null, h("h2", null, "What this light is"), rows([fact.kind, fact.area, senderRow(group, ctx)])))};
 }

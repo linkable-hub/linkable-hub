@@ -1112,21 +1112,46 @@ class Browser(unittest.TestCase):
         what = page.locator(".card", has=page.get_by_role("heading", name="What this lamp is"))
         expect(what.locator("dt", has_text="Bridge")).to_have_count(1)
         expect(what).not_to_contain_text("Sent by")
-        sender = {"now": "dev-north", "can": True, "why": None, "choices": [{"id": "dev-north", "name": "North bridge", "signal": -52},
-                                                                              {"id": "dev-south", "name": "BLE Bridge South", "signal": None}]}
-        self.altered(page, lambda view: self.lamp(view, "Oak 1").update(sender=sender))
-        page.route("**/api/lamp/sender", lambda route: route.fulfill(json={}))
+        sender = {"now": "dev-north", "can": True, "why": None, "note": None, "choices": [
+            {"id": "dev-north", "name": "North bridge", "signal": -52}, {"id": "dev-south", "name": "BLE Bridge South", "signal": None}]}
+
+        def told(**change):
+            self.altered(page, lambda view: self.lamp(view, "Oak 1").update(sender={**sender, **change}))
+        told()
+        held = []
+        page.route("**/api/lamp/sender", lambda route: held.append(route))
         now = what.get_by_role("button", name="Sent by North bridge. Change")
+
+        def pick(name):
+            now.click()
+            page.get_by_role("dialog", name="Send commands from").get_by_role("button", name=name).click()
         now.click()
         expect(page.get_by_role("dialog").get_by_role("button", name="North bridge")).to_contain_text("Strong, -52 dBm")
         page.get_by_role("dialog").get_by_role("button", name="North bridge").click()   # nothing changes, so nothing is sent
-        now.click()
-        page.get_by_role("dialog").get_by_role("button", name="BLE Bridge South").click()
+        pick("BLE Bridge South")
+        expect(what).to_contain_text("Changing to BLE Bridge South.")
+        expect(now).to_have_attribute("aria-disabled", "true")
+        now.click(force=True)                                                           # not twice
+        expect(page.get_by_role("dialog")).to_have_count(0)
+        page.get_by_role("button", name="Off", exact=True).click()                      # does not wait for it
         page.wait_for_timeout(300)
-        self.assertEqual(self.sent("lamp/sender"), [{"lamp": "light.oak_1", "bridge": "dev-south"}])
-        self.altered(page, lambda view: self.lamp(view, "Oak 1").update(sender={**sender, "can": False, "why": "Only one bridge reaches it."}))
-        expect(what).to_contain_text("Only one bridge reaches it.")
-        expect(now).to_have_count(0)
+        self.assertEqual(len(self.sent("light")), 1)
+        held[0].fulfill(status=503, json={"error": "North bridge did not confirm it."})
+        expect(what.locator(".bad")).to_have_text("North bridge did not confirm it.")
+        expect(what).not_to_contain_text("Changing to")
+        expect(page.get_by_role("alert")).to_have_text("North bridge did not confirm it.")
+        pick("BLE Bridge South")
+        expect(what.locator(".bad")).to_have_count(0)
+        told(now="dev-south", note="The link is down, so North bridge sends until it is back.")
+        held[1].fulfill(json={"done": 1})
+        expect(what.get_by_role("button", name="Sent by BLE Bridge South. Change")).to_be_visible()
+        expect(what).to_contain_text("The link is down, so North bridge sends until it is back.")
+        expect(what).not_to_contain_text("Changing to")
+        self.assertEqual(self.sent("lamp/sender"), [{"lamp": "light.oak_1", "bridge": "dev-south"}] * 2)
+        told(now=None, can=False, why="North bridge needs newer firmware for this.")     # nobody tells who sends, so the page does not say it either
+        expect(what).to_contain_text("BridgeNorth bridgeWho sends can't be chosen. North bridge needs newer firmware for this.")
+        expect(what).not_to_contain_text("Sent by")
+        self.problems = [p for p in self.problems if "503" not in p]                    # the browser notes the failed request
 
     def test_choosing_lamps_for_an_effect_makes_room(self):
         self.serve(self.newer)

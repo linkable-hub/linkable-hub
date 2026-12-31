@@ -257,7 +257,7 @@ class OneLamp(unittest.TestCase):
         expect(page.get_by_text("twice")).to_have_count(0)
         page.goto(self.url + f"#/lamp/{A}")
         expect(page.get_by_role("heading", name="Signal at each bridge")).to_be_visible()
-        for text in ("Another bridge has", "Send commands through", "Not the same lamp", "Newest in"):
+        for text in ("Another bridge has", "Send commands from", "Not the same lamp", "Newest in"):
             expect(page.get_by_text(text)).to_have_count(0)
 
 
