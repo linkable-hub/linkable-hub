@@ -293,6 +293,10 @@ class View(unittest.TestCase):
         white = {**red, "color": {"white": True}}
         self.assertEqual(status({**white, "at": 1000}, {**white, "color": None, "at": 2000}, white), "sent")       # no color, but no white either
         self.assertEqual(status({**red, "at": 1000}, None, off, shown_at=90_000), "unconfirmed")     # changed elsewhere since
+        # Only what was asked for on the page and still counts may be called "what you asked for".
+        holds = world.World._holds
+        self.assertEqual([holds({**red, "at": 1000}, red, 1000), holds({**red, "at": 1000}, red, 90_000), holds({**red, "at": 1000}, off, 1500)], [True] * 3)
+        self.assertEqual([holds(None, red, 1000), holds({**red, "at": 1000}, off, 90_000), holds({**red, "at": 1000}, None, None)], [False] * 3)
         self.assertEqual(status(None, None, red, question=99_000), "asking")
         self.assertEqual(status(None, None, red, question=50_000), "unheard")                       # nobody says that a bridge listened
         self.assertEqual(status(None, None, red, question=50_000, listens=True), "no_answer")

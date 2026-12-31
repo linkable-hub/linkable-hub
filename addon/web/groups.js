@@ -2,52 +2,53 @@
 // Copyright (c) 2026 Chris Valentino
 // Lights that stand for several lamps.
 import {h, icon} from "./util.js";
-import {ASK_PROBLEM, REACH, count} from "./text.js";
-import {badge, card, rows, stateText, topBar} from "./parts.js";
-import {controls, effectNote, facts} from "./lamp.js";
+import {STATUS} from "./text.js";
+import {card, fact, fold, help, rows, stateText, topBar} from "./parts.js";
+import {controls, facts, nowCard, senderRow} from "./lamp.js";
 import {link, onOff} from "./lamps.js";
 
 const lampOf = (view, member) => view.lamps.find(l => l.id === member.id);
 const nameOf = member => member.name || `Lamp ${member.number}`;
 
-// How many of its lamps said that they show what was asked for. Nothing is said while nobody can know.
+// How many of its lamps said that they show what they should. Nothing is said while nobody can know.
 function confirmed(view, group) {
   const lamps = group.members?.map(m => lampOf(view, m));
-  if (!lamps || group.effect) return null;
-  const good = lamps.filter(l => l?.status === "confirmed").length;
-  if (good === lamps.length) return h("span", {class: "status good"}, icon("check"), good === 1 ? "Its lamp confirmed" : `All ${good} lamps confirmed`);
-  return lamps.some(l => l && !["unconfirmed", "unknown", "not_heard"].includes(l.status)) ? h("span", {class: "status"}, `${good} of ${count(lamps.length, "lamp")} confirmed`) : null;
+  if (!lamps || group.effect || group.reach !== "ok") return null;
+  const good = lamps.filter(l => l?.status === "confirmed").length, all = good === lamps.length;
+  return (good || lamps.some(l => l && !["unconfirmed", "unknown", "not_heard"].includes(l.status)))
+    && fact(null, all ? "good" : "", all && icon("check"), `${good} of ${lamps.length} confirmed`);
 }
 
-export function groupsPage({view, act}) {
+// One lamp of a group: its name, and a mark when it answered.
+function member(view, group, m) {
+  const lamp = lampOf(view, m);
+  if (!lamp) return h("li", {class: "chip"}, nameOf(m), h("small", null, "no light of its own"));
+  const [text, sign, kind] = STATUS[lamp.status], mark = kind && !lamp.effect && lamp.reach === "ok";
+  return h("li", null, h("a", {class: "chip", href: `#/lamp/${encodeURIComponent(lamp.id)}/${encodeURIComponent(group.id)}`, k: `m-${group.id}-${m.number}`},
+    lamp.name, mark && h("span", {class: `status ${kind}`}, icon(sign), h("span", {class: "hidden"}, text))));
+}
+const members = (view, group) => group.members ? h("ul", {class: "wrap"}, group.members.map(m => member(view, group, m)))
+  : h("p", {class: "quiet"}, "Members not known yet. Newer bridge firmware tells them.");
+
+export function groupsPage({view, act, render}) {
   const groups = view.lamps.filter(l => l.kind === "group");
-  const one = g => h("li", null, card({class: "card lamp group"}, badge(g, "normal"),
-    h("span", {class: "about"}, h("span", {class: "name"}, link(g)),
-      h("span", {class: "line"}, h("b", null, stateText(g)), g.reach === "ok" && confirmed(view, g)),
-      h("span", {class: "quiet"}, g.members ? `${count(g.members.length, "lamp")}: ${g.members.map(nameOf).join(", ")}` : "Members not known yet"),
-      g.area && h("span", {class: "quiet cut"}, g.area)),
-    onOff(g, act)));
-  return {top: topBar("Groups"), body: h("div", {class: "page wide"},
-    h("p", {class: "quiet"}, "A group is one light for several lamps: one command reaches them all. Open it for brightness and color."),
-    groups.length ? h("ul", {class: "cards roomy"}, groups.map(one)) : h("p", {class: "empty"}, "No groups yet. You make them in the bridge's configuration (light_ids)."),
-    groups.some(g => !g.members) && h("p", {class: "quiet"}, "Which lamps belong to a group is told by newer bridge firmware."))};
+  const one = g => {
+    const about = fold(`g-${g.id}`, `Lamps of ${g.name}`, render), color = g.reach === "ok" && g.shown?.on && (g.shown.color?.rgb || [235, 220, 197]);
+    return h("li", null, card({class: "card group"}, h("div", {class: "lamp"},
+      h("span", {class: `dot ${color ? "lit" : "none"}`, "aria-hidden": "true", style: color && {color: `rgb(${color})`}}),
+      h("span", {class: "about"}, h("span", {class: "name"}, link(g)), h("span", {class: "line"}, h("b", null, stateText(g)), confirmed(view, g))),
+      onOff(g, act), about.button),
+    about.shown && h("div", {class: "part", id: about.id}, members(view, g), g.area && g.areaOwn && h("p", {class: "quiet"}, `Area: ${g.area}`))));
+  };
+  return {top: topBar("Groups", {actions: help("About groups", "One command reaches all lamps of a group. Tap its name for brightness and color.", "You make groups in the bridge's configuration (light_ids).")}),
+    body: groups.length ? h("ul", {class: "cards"}, groups.map(one)) : h("p", {class: "empty"}, "No groups yet. You make them in the bridge's configuration (light_ids).")};
 }
 
-export function groupPage({view, act, hold}, group) {
-  const {members} = group, fact = facts(group, view, act);
-  const status = card(null, h("div", {class: "sum"}, badge(group, "roomy"), h("p", null, group.reach === "ok" ? stateText(group) : REACH[group.reach][1])),
-    h("p", {class: "line"}, group.reach === "ok" && confirmed(view, group)),
-    group.reach === "ok" && effectNote(group, act),
-    group.askProblem ? h("p", {class: "quiet"}, ASK_PROBLEM[group.askProblem])
-      : h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "ask", onclick: () => act.ask([group.id])}, "Ask its lamps"),
-        h("button", {type: "button", class: "plain", k: "identify", onclick: () => act.identify([group.id])}, "Identify (they blink)")));
-  const who = card(null, h("h2", null, "Its lamps"), members
-    ? h("ul", {class: "members"}, members.map(m => {
-      const lamp = lampOf(view, m);
-      return h("li", null, lamp ? [badge(lamp, "compact"), h("a", {href: `#/lamp/${encodeURIComponent(lamp.id)}/${encodeURIComponent(group.id)}`, k: `m-${m.number}`}, lamp.name), h("span", {class: "quiet"}, stateText(lamp))]
-        : [h("span", {class: "badge compact dark"}, String(m.number)), h("span", null, nameOf(m)), h("span", {class: "quiet"}, "has no light of its own")]);
-    }))
-    : h("p", {class: "quiet"}, "Members not known yet. Newer bridge firmware tells them; until then they are in the bridge's configuration (light_ids)."));
-  const what = card(null, h("h2", null, "What this light is"), rows([fact.kind, fact.area, ["Bridge", group.bridge]]));
-  return {top: topBar(group.name, {back: "#/groups"}), body: h("div", {class: "page"}, status, controls([group.id], group.modes, group.shown, {act, hold, group: true}), who, what)};
+export function groupPage(ctx, group) {
+  const {view, act, hold} = ctx, fact = facts(group, view, act);
+  return {top: topBar(group.name, {back: "#/groups"}), body: h("div", {class: "page"},
+    nowCard(ctx, group, {chips: [confirmed(view, group)], ask: "Ask its lamps", identify: "Identify (they blink)"}),
+    controls([group.id], group.modes, group.shown, {act, hold}),
+    card(null, h("h2", null, "Its lamps"), members(view, group)),
+    card(null, h("h2", null, "What this light is"), rows([fact.kind, fact.area, senderRow(group, ctx)])))};
 }
