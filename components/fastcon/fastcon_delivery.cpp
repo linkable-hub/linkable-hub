@@ -39,6 +39,7 @@
 // it does not judge the delivery). The table of recent bursts is bounded: when a burst still running has to be
 // evicted, its light's replies are not judged until that burst is surely over (delivery_seen_lost_), so an overflow
 // never turns a late copy of an old burst into evidence. This drops duplicates only; it is not command matching.
+#include "fastcon_elapsed.h"
 #include <algorithm>
 #include <cstdio>
 
@@ -114,7 +115,7 @@ DeliveryReport FastconController::delivery_report_(const Delivery &d, const char
   r.relay_attempts = d.relay_attempts;
   r.forward = d.forward;
   r.no_readback = d.no_readback;
-  r.elapsed_ms = static_cast<int32_t>(now - d.created - d.paused);
+  r.elapsed_ms = static_cast<int32_t>(elapsed(now, d.created) - d.paused);
   r.replies = d.replies;
   r.mismatches = d.mismatches;
   return r;
@@ -272,7 +273,7 @@ void FastconController::delivery_attempt_(Delivery &d, uint32_t now) {
     // Others wait for a slot: they go first. This send comes when it is the light's turn again (delivery_loop_).
     d.fast = false;
     d.waiting = true;
-    d.fast_used = std::min(now - d.phase_at, delivery_fast_last(this->delivery_timing_));
+    d.fast_used = std::min(elapsed(now, d.phase_at), delivery_fast_last(this->delivery_timing_));
     d.next_at = now + this->delivery_timing_.slow_interval_ms;
     ESP_LOGI(TAG, "DELIVERY wait light=%u after %u sends: others go first", d.light, (unsigned) d.slice_sends);
     return;
@@ -280,8 +281,8 @@ void FastconController::delivery_attempt_(Delivery &d, uint32_t now) {
   d.prompted = false;
   if (d.slice_sends < 255)
     d.slice_sends++;
-  const uint32_t elapsed = now - d.created - d.paused;
-  const bool forward = d.no_readback || d.started_relayed || elapsed - d.paused_ms >= this->delivery_direct_window_ms_;
+  const uint32_t age = elapsed(now, d.created) - d.paused;
+  const bool forward = d.no_readback || d.started_relayed || age - d.paused_ms >= this->delivery_direct_window_ms_;
   if (forward && !d.forward && !d.no_readback && !d.started_relayed)
     d.escalated = true;
   d.forward = forward;
@@ -317,7 +318,7 @@ void FastconController::delivery_attempt_(Delivery &d, uint32_t now) {
   if (d.no_readback) {
     d.next_at = now + this->delivery_timing_.fast_interval_ms;
   } else if (d.fast) {
-    const uint32_t off = delivery_next_offset(this->delivery_timing_, now - d.phase_at);
+    const uint32_t off = delivery_next_offset(this->delivery_timing_, elapsed(now, d.phase_at));
     if (off > delivery_fast_last(this->delivery_timing_))
       d.fast = false;  // the fast phase is over: slow mode from here, the slot is free
     d.next_at = d.phase_at + off;
@@ -325,7 +326,7 @@ void FastconController::delivery_attempt_(Delivery &d, uint32_t now) {
     d.next_at = now + this->delivery_timing_.slow_interval_ms;
   }
   ESP_LOGI(TAG, "DELIVERY attempt light=%u n=%u forward=%u elapsed_ms=%u%s", d.light, d.attempts, forward ? 1 : 0,
-           (unsigned) elapsed, d.fast ? "" : " slow=1");
+           (unsigned) age, d.fast ? "" : " slow=1");
 }
 
 // Pairing needs the radio more: its requests and replies go out once a second and take turns with everything queued.
@@ -338,7 +339,7 @@ bool FastconController::delivery_pause_(uint32_t now) {
     for (auto &d : this->deliveries_) {
       if (d.no_readback)
         continue;
-      const uint32_t by = std::min(passed, now - d.created);
+      const uint32_t by = std::min(passed, elapsed(now, d.created));
       d.next_at += by;
       d.phase_at += by;
       d.paused_ms += by;
@@ -390,7 +391,7 @@ void FastconController::delivery_loop_(uint32_t now) {
       i++;
       continue;
     }
-    if (now - d.created - d.paused >= this->delivery_timing_.give_up_ms) {
+    if (elapsed(now, d.created) - d.paused >= this->delivery_timing_.give_up_ms) {
       this->delivery_finish_(i, "failed", d.mismatches > 0 ? "mismatch" : "no_reply", now);
       continue;
     }
@@ -597,7 +598,7 @@ void FastconController::delivery_reply_(uint16_t light, uint8_t kind, const std:
     }
     const bool early = !d.no_readback && d.early < DELIVERY_EARLY_MAX;
     ESP_LOGI(TAG, "DELIVERY mismatch light=%u n=%u elapsed_ms=%u (not applied yet: %s)", d.light, d.attempts,
-             (unsigned) (now - d.created - d.paused), early ? "resending" : "resend on schedule");
+             (unsigned) (elapsed(now, d.created) - d.paused), early ? "resending" : "resend on schedule");
     if (!early)
       break;
     // Not applied yet: the next resend comes now, but never closer than fast_interval after the last one.

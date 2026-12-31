@@ -82,6 +82,8 @@ Experimental features that live on unreleased branches are listed once they reac
   longer pass for a recent one. A group command right after a restart gets a number of its own, so that a lamp doesn't take it for one it already had.
 - **Bridge link: a command given from inside another command's result could end the link** ("sending stalled"), or get "no answer"
   at once.
+- **FastCon with `delivery:`: a lamp command given from inside another event could count as failed at once,** for example from an
+  automation that runs when a lamp is identified. The lamp still got it once, but no resends.
 
 ### Documentation
 - **Lamps without an ESP32 were tried for real:** the add-on's `bluetooth` option controlled 21 lamps in one home. One or a few at a time
