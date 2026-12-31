@@ -21,7 +21,7 @@ function firmwareChip(b) {
 // What the user can do something about. Everything else is a chip or a detail.
 function todo(b) {
   const f = b.firmware, line = (key, text, href) => h(href ? "a" : "p", {class: "todo", href: href || null, k: `todo-${b.id}-${key}`}, icon("warn"), h("span", null, text), href && icon("right"));
-  return [...(f?.waiting || []).filter(w => w.text).map(w => line(w.kind, w.text, w.href)),
+  return [...(f?.waiting || []).filter(w => w.text).map((w, i) => line(`${w.kind}-${i}`, w.text, w.href)),
     f?.state === "update" && line("update", f.newest ? `Firmware ${f.newest} is available` : "Newer firmware is available", null)].filter(Boolean);
 }
 

@@ -191,7 +191,8 @@ def render(state, controller):
             'captive_portal:', '']
     if state['settings'].get('enable_web_server'):
         out += ['web_server:', '  port: 80', '  version: 3', '']
-    out += ['external_components:', f'- source: {SOURCE}', '  components: [fastcon]', '',
+    out += ['external_components:', f'- source: {SOURCE}', '  components: [fastcon, linkable_firmware]', '',
+            'linkable_firmware:', '',
             'esp32_ble:', '',
             'fastcon:', '  id: fastcon_controller', '  mesh_key: !secret mesh_key', '  pairing_status:',
             '    name: "Pairing"', '']
