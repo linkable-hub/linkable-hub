@@ -100,7 +100,6 @@ group "group light with a lamp twice" "light_ids lists lamp 1 more than once" "[
 group "group light with lamps too far apart" "lamps 1 and 105 are too far apart" "[1, 105]"
 group "light_id and light_ids" "Use either light_id (one lamp) or light_ids (a group), not both" "[1, 3]" "  light_id: 1"
 group "state_from_replies on a group light" "set it on the lamps' own entities" "[1, 3]" "  state_from_replies: true"
-group "effects on a group light" "effects are not supported on a light with light_ids" "[1, 3]" "  effects: [{random: }]"
 group "color_interlock on a group light" "color_interlock is no longer an option" "[1, 3]" "  color_interlock: false"
 group "group light and lamp of different types" "Lamp 1 has its own light with another light_type" "[1, 3]" "- platform: fastcon
   light_id: 1
@@ -136,7 +135,8 @@ refused "lamp effects on a white lamp" "Lamp effects need a color lamp, not ligh
   lamp_effects: true
   name: "Garden light"
 Y
-group "lamp effects on a group light" "effects are not supported on a light with light_ids" "[1, 3]" "  lamp_effects: true"
+group "lamp effects on a group light" "the lamps' own effects are not supported on a light with light_ids" "[1, 3]" "  lamp_effects: true"
+group "one lamp effect on a group light" "the lamps' own effects are not supported on a light with light_ids" "[1, 3]" "  effects: [{fastcon: {preset: full_color}}]"
 refused "state_from_replies on an rgb light" "only supported for light_type rgbw and rgbcw" <<'Y'
 - platform: fastcon
   light_id: 1
@@ -262,6 +262,8 @@ done
 # The package's own script.execute; 2026.10.1 writes it as an action object, 2026.12.2 as a call
 grep -qE '^ *((::)?fastcon_announce->execute\(\)|new\(.*\) script::ScriptExecuteAction<.*>\(fastcon_announce\));' "$main" ||
   { echo "not in main.cpp: the script.execute of fastcon_announce" >&2; exit 1; }
+# Here, because the config with lamp slots below is built in the same place.
+if grep -q 'lamp_slots' "$main"; then echo "lamp slots in a config without them" >&2; exit 1; fi
 echo "== lamp slots: what reaches the firmware"
 # Since 2026.12 a device in the YAML needs a relation; before, it is not an option.
 relation=$("$PY" -c 'import esphome.core.config as c; print("\\n    relation: child" * hasattr(c, "DEVICE_RELATIONS"))')
@@ -302,9 +304,6 @@ for want in 'ESPHOME_DEVICE_COUNT 4' 'ESPHOME_ENTITY_LIGHT_COUNT 6' 'USE_FASTCON
 done
 # The lamps get their lights after the ones in the YAML have taken their light IDs: the last thing before App.setup().
 grep -B2 'App.setup()' "$main" | grep -q -- '->begin();' || { echo "begin() is not last" >&2; exit 1; }
-if grep -l 'lamp_slots' $(find "$tmp/examples/.esphome" -name main.cpp ! -path "$main"); then
-  echo "lamp slots in a config without them" >&2; exit 1
-fi
 echo "== too old ESPHome"
 "$PY" "$here/tests/esphome/test_old_esphome.py"
 if [ "$1" = "--compile" ]; then (ulimit -v 16000000; "$E" compile all-packages.yaml); fi

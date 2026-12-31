@@ -11,6 +11,8 @@
 // - A change of a lamp's entity, or a status reply it took over: the group is on if any of its lamps is on, and then
 //   shows brightness and color of the lamp that is on and changed last. With all lamps off it is off and keeps its own
 //   brightness and color for the next turn-on.
+// - An effect of the group: the lamps' entities show its first step only (else each step would be a message to Home
+//   Assistant for every lamp), and it runs on whatever the lamps' own entities do.
 // Lamps without an entity of their own count with what a group light last sent them.
 //
 // Between two changes for the same lamp the one asked for last wins, in whatever order ESPHome writes them (order_).
@@ -137,13 +139,22 @@ void FastconGroupLight::send_(const light::LightColorValues &values) {
   const uint8_t stored = here.size() == this->light_ids_.size() ? this->stored_group_ : 0;
   if (!here.empty())
     this->controller_->group_light_set(here, this->kind_, this->type_code_, values, this->supports_cwww_, stored);
+  const uint32_t effect = this->state_ == nullptr ? 0 : this->state_->get_current_effect_index();
+  const bool next_step = effect != 0 && effect == this->shown_effect_;
+  // A lamp that misses the command ending an effect would stay at one of its steps: that command is sent twice.
+  this->repeat_ = effect == 0 && this->shown_effect_ != 0;
+  this->repeat_at_ = millis() + 600;
+  this->shown_effect_ = effect;
   for (uint8_t id : ids) {
     if (board.newer_than(id, order)) {
       this->reread_ = true;
       continue;  // an automation on this command already changed it again
     }
+    const LightBoard::Lamp *lamp = board.find(id);
+    const bool was_on = lamp->known && lamp->values.is_on();
     board.note(id, values);
-    board.show(id, values);
+    if (!next_step || was_on != values.is_on())
+      board.show(id, values);
   }
 }
 
@@ -168,6 +179,16 @@ bool FastconGroupLight::from_lamps_(light::LightColorValues &out) const {
 void FastconGroupLight::loop() {
   if (this->controller_ == nullptr || this->state_ == nullptr || this->first_write_ || this->order_ != this->sent_order_)
     return;  // its own change goes first
+  if (this->state_->get_current_effect_index() != 0)
+    return;  // following a lamp would end the effect; its next step sets the lamps anyway
+  if (this->repeat_ && static_cast<int32_t>(millis() - this->repeat_at_) >= 0) {
+    this->repeat_ = false;
+    bool newer = false;  // a lamp was changed since: leave it all as it is
+    for (uint8_t id : this->light_ids_)
+      newer |= this->controller_->light_board().newer_than(id, this->sent_order_);
+    if (!newer)
+      this->send_(this->sent_);
+  }
   const uint32_t version = this->controller_->light_board().version();
   if (version == this->seen_version_ && !this->reread_)
     return;

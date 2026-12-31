@@ -46,6 +46,9 @@ Experimental features that live on unreleased branches are listed once they reac
   `state_from_replies: true` what they show, for up to about 20 minutes, and changes nothing on them. `ask_after_start: false`
   turns it off; with a Bluetooth proxy it is off unless you set it to `true`. `not_heard:` is a text sensor with the lamps that
   haven't answered yet. Tried on one lamp. See [After a start](docs/protocols/fastcon.md#after-a-start-ask_after_start).
+- **ESPHome light effects on group lights** (`effects:`). Each step is one command for all lamps, at the brightness set in Home
+  Assistant. The lamps' own lights show only the first step, and the command that ends an effect is sent twice. Tried on one
+  group of 12 RGBW lamps with nine effects, about 7 s each: after switching off, all 12 lamps said they were off, each time.
 - **Docs: a [Something doesn't work](docs/TROUBLESHOOTING.md) page,** and first-time steps in the README: first bridge, switching
   from another FastCon component, no app or no ESP32.
 
