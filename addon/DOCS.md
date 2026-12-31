@@ -138,12 +138,13 @@ the map says so. It needs a light for the lamp at two bridges or more. If the ad
 
 ### Satellite map
 
-A satellite map that you can move and zoom, below the same lamps, bridges and lines. Choose "Satellite" above the map. It is off until you turn on a map
+A satellite picture or a street map that you can move and zoom, below the same lamps, bridges and lines. Choose "Satellite or street map" above the map. It is off until you turn on a map
 service there. **The map pictures come from that service. It learns your internet address and where your home is, because the map opens there.** Later it sees each area you look at. Nothing is asked before you turn it on.
 
 | Service | Area | Terms |
 |---|---|---|
 | U.S. Geological Survey | United States. Sharp enough for houses; the closest pictures can take 20 seconds | "Free and in the public domain", with the credit that the map shows: [USGS](https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map) |
+| OpenStreetMap | The whole world. A drawn map, no photos: streets, and in many places the houses | Free within its [rules](https://operations.osmfoundation.org/policies/tiles/), with the credit that the map shows. It can turn a user away who loads very much |
 | Another map service | What it offers | You need the right to use it. Its pages say so |
 
 - **Another map service:** type a tile address with `{z}`, `{x}` and `{y}`, or a WMS address with `layers=`, and whose pictures these are. It has to begin with
@@ -155,7 +156,8 @@ service there. **The map pictures come from that service. It learns your interne
 - **Moving a bridge:** the add-on asks whether you moved the bridge itself or only correct the map. With the arrow keys it asks when you go on to something else. After a real move its
   earlier numbers are gray, until it hears the lamps again. Its totals still include the questions from before; restart the bridge to count anew.
 - **Closer than the sharpest pictures:** the last ones are enlarged.
-- **Privacy:** the pictures are fetched without cookies, and without telling the service the address of your Home Assistant. The page can reach the chosen
+- **Privacy:** the pictures are fetched without cookies, and without telling the service the address of your Home Assistant. **OpenStreetMap is the exception:** its
+  rules ask for that address (such as `https://my-home.example:8123`, never the page), so your browser sends it. The page can reach the chosen
   service only. The places are not in exports, support bundles or logs, but they are part of Home Assistant's backups of the add-on. "Turn off" can delete them.
 
 ## Areas

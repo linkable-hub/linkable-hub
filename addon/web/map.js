@@ -320,7 +320,7 @@ function onGround(context, {things, lines, small, waiting, more, edit, width, ti
     node.style.transformOrigin = `${x}px ${y}px`;
   }
   const kind = `map ${open ? "picking" : ""} ${edit ? "edit" : ""}`;
-  return h("div", {class: "photo"}, frame(width, draw("svg", {class: `${kind} over`, role: "group", "aria-label": "Lamps and bridges on the satellite map. The same is in the table below."}, scene), scene),
+  return h("div", {class: "photo"}, frame(width, draw("svg", {class: `${kind} over`, role: "group", "aria-label": "Lamps and bridges on the map. The same is in the table below."}, scene), scene),
     more && draw("svg", {class: `${kind} waiting`, viewBox: `0 18 ${width} ${16 + more.height}`, role: "group", "aria-label": title}, label(width / 2, 42, [title], "part-name"), waiting));
 }
 
