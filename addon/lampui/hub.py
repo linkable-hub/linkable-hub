@@ -390,8 +390,8 @@ class Hub:
                     raise
                 raise partly("Try again.") from None
             done.append(lamp)
-            if self.world and lamp in self.world.lamps:      # its own news of this come a moment later
-                self.world.lamps[lamp]["area_id"] = area_id
+            if self.world and lamp in self.world.lamps:
+                self.world.set_area(lamp, area_id)
 
     async def _send_area(self, fields):
         raise NotImplementedError
@@ -1643,6 +1643,13 @@ class LiveHub(Hub):
         await self._command("call_service", domain=call.domain, service=call.service, service_data=call.data)
 
     async def _send_area(self, fields):
+        """With device_id: the area goes there. What the light has itself from before would hide it, so that goes away."""
+        lamp, device = fields["entity_id"], fields.get("device_id")
+        if device:
+            await self._command("config/device_registry/update", device_id=device, area_id=fields["area_id"])
+            if not self.there().lamps.get(lamp, {}).get("area_id"):
+                return
+            fields = {"entity_id": lamp, "area_id": None}
         await self._command("config/entity_registry/update", **fields)
 
     async def _load_loop(self):

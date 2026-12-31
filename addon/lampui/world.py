@@ -55,6 +55,8 @@ SHOWS = {
 assert max(s[0] for s in SHOWS.values()) == SHOWS_MAX
 
 
+SLOT_LIGHT = "Light"         # what the firmware calls the light of every lamp in a lamp slot (components/fastcon/lamp_slots.py): the lamp's name is its device's
+
 BLUETOOTH = "linkable_hub_bluetooth"     # start of the unique IDs of the lights that bluetooth_lamps.py makes
 BLUETOOTH_ID = re.compile(BLUETOOTH + r"_([a-z0-9]{1,32})_([1-9][0-9]{0,2})")
 
@@ -436,7 +438,8 @@ class World:
         stop = self.stop_script()
         return Allowed(frozenset(self.lamps), frozenset(self.prefix.values()),
                        frozenset(scripts | ({stop} if stop else set())), self.services, frozenset(scripts),
-                       frozenset((i, name) for i in self.lamps for name in self.own_effects(i)), frozenset(self.areas))
+                       frozenset((i, name) for i in self.lamps for name in self.own_effects(i)), frozenset(self.areas),
+                       devices=frozenset((i, self.lamps[i]["sub_device"]["id"]) for i in self.lamps if self.is_its_device(i)))
 
     def relevant(self, entity_id):
         return entity_id in self.lamps or entity_id in self.watched_sensors() or entity_id in self.found_entities or self._own_script(entity_id) is not None
@@ -587,8 +590,16 @@ class World:
 
     def lamp_name(self, entity_id):
         entity = self.lamps[entity_id]
+        device, own = entity.get("sub_device") or {}, entity.get("original_name")
         friendly = self.states.get(entity_id, {}).get("attributes", {}).get("friendly_name")
-        return str(entity.get("name") or entity.get("original_name") or friendly or entity_id)
+        return str(entity.get("name") or (None if device and own == SLOT_LIGHT else own) or device.get("name_by_user") or device.get("name") or friendly or entity_id)
+
+    def is_its_device(self, entity_id):
+        """Whether this light is on a device of its own below the bridge and has no name of its own there (name: None). Home Assistant then takes no area
+        for the light, only for the device."""
+        entity = self.lamps[entity_id]
+        name = entity.get("name")
+        return bool(entity.get("sub_device")) and not (entity.get("original_name") if name is None else name)
 
     def only_switches(self, entity_id):
         """Surely no FastCon lamp, for example a status LED: every type of FastCon light can at least be dimmed (get_traits() in fastcon_light.cpp).
@@ -763,7 +774,14 @@ class World:
         if entity.get("area_id") in self.areas:
             return entity["area_id"], True
         area = (entity.get("sub_device") or self.bridges[entity["device_id"]]).get("area_id")
-        return (area if area in self.areas else None), False
+        return (area, self.is_its_device(entity_id)) if area in self.areas else (None, False)
+
+    def set_area(self, entity_id, area_id):
+        """What Home Assistant has just taken. Its own news of this come a moment later."""
+        entity = self.lamps[entity_id]
+        if self.is_its_device(entity_id):
+            entity["sub_device"]["area_id"], area_id = area_id, None
+        entity["area_id"] = area_id
 
     # -- effects that run in the lamps ---------------------------------------------------------------------------------
 
