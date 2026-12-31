@@ -114,9 +114,11 @@ class FastconLight : public Component, public light::LightOutput, public RouteCl
   // --- state_from_replies ---
   void note_command_();
   void queued_(const std::vector<uint8_t> &light_bytes, bool with_power);
-  // After a start (ask_after_start): the reply hold in force, an answer the light takes, and the first, restored state.
+  // After a start (ask_after_start): the reply hold in force, an answer the light takes, a command it shows, and the
+  // first, restored state.
   uint32_t reply_hold_() const;
   void heard_after_start_();
+  void shown_after_start_();
   void restored_shown_(light::LightState *state);
   // A group light (light_ids) sent `values` to this lamp: show them, send nothing.
   void show_(const light::LightColorValues &values);

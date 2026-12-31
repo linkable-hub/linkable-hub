@@ -84,6 +84,8 @@ Experimental features that live on unreleased branches are listed once they reac
   at once.
 - **FastCon with `delivery:`: a lamp command given from inside another event could count as failed at once,** for example from an
   automation that runs when a lamp is identified. The lamp still got it once, but no resends.
+- **FastCon: a light could stay wrong after a restart if an action commanded its lamp first.** `fastcon_lamp_set` and other actions
+  don't change the light in Home Assistant, but the bridge took the lamp's state as known and no longer asked. Now it still asks.
 
 ### Documentation
 - **Lamps without an ESP32 were tried for real:** the add-on's `bluetooth` option controlled 21 lamps in one home. One or a few at a time
