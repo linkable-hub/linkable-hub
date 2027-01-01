@@ -209,7 +209,7 @@ class Networks(test_browser.Browser):
     def export(self, page, password=None, keys=True):
         page.goto(self.url + "#/export")
         if not keys:
-            page.get_by_role("radio", name="Without the keys").check()
+            page.get_by_role("radio", name="Without keys").check()
         if password:
             page.get_by_role("checkbox", name="Protect with a password").check()
             page.get_by_label("Password, at least 10 characters").fill(password)
@@ -225,7 +225,7 @@ class Networks(test_browser.Browser):
                 expect(page.get_by_role("dialog")).to_contain_text("Whoever has this file can control your lamps.")
                 self.look(page, "export-confirm")
                 self.confirm(page, "Export")
-        self.assertRegex(download.value.suggested_filename, r"^linkable-hub-networks-\d{4}-\d\d-\d\d(-no-keys)?\.json$")
+        self.assertRegex(download.value.suggested_filename, r"^linkable-hub-config-\d{4}-\d\d-\d\d\.json$" if keys else r"^linkable-hub-networks-\d{4}-\d\d-\d\d-no-keys\.json$")
         return pathlib.Path(download.value.path()).read_text()
 
     def test_export(self):
@@ -251,7 +251,10 @@ class Networks(test_browser.Browser):
     def test_import_again(self):
         for width, scheme in ((412, "dark"), (1400, "light"), (1400, "dark"), (412, "light"), (360, "light")):
             page = self.begin(width=width, scheme=scheme)
-            text = self.export(page, password=PASSWORD)
+            text = page.evaluate("""async password => {                    // the file of an older version, or of during a key change
+              const {view} = await (await fetch('api/state')).json(), body = JSON.stringify({networks: view.networks.map(n => n.id), keys: true, password});
+              return (await fetch('api/networks/export', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Lamp-Page': '1'}, body})).text();
+            }""", PASSWORD)
             page.goto(self.url + "#/networks")
             page.get_by_role("link", name="Garden").click()
             for old, new in (("Porch", "Door"), ("Oak 1", "Oak one")):

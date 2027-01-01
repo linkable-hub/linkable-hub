@@ -88,7 +88,7 @@ const trouble = text => card({class: "card note", role: "alert"}, icon("warn"), 
 
 // Whether this is a config of this app. Everything else goes to the readers of networks, which tell for themselves.
 function isConfig(text) {
-  try { return JSON.parse(text.replace(/^\uFEFF/, ""))?.format === "linkable-hub-backup"; } catch { return false; }
+  try { return JSON.parse(text.replace(/^\uFEFF/, ""))?.format === "linkable-hub-backup"; } catch { return text.slice(0, 200).includes('"linkable-hub-backup"'); }      // cut off
 }
 
 async function read(text, {act, render}) {

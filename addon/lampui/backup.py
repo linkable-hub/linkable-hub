@@ -91,7 +91,7 @@ def read(text, password=None):
     text = text.removeprefix("\ufeff")
     data = read_object(text, BACKUP)
     if data is None:
-        raise brmesh.ExportError("this is not a config of this app")
+        raise _damaged() if f'"{BACKUP}"' in text[:200] else brmesh.ExportError("this is not a config of this app")
     number = data.get("version")
     if type(number) is not int or number < 1:
         raise _damaged()

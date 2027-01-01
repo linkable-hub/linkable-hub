@@ -989,9 +989,11 @@ class File(unittest.TestCase):
             return {**self.data["networks"], "networks": [{**network, **change}]}
         change = {"key": "01020304", "at": 1, "lamps": {}, "bridges": {}, "backup": True, "back": False, "ending": False, "own": True, "made": False, "fresh": True}
         cut = self.text[:len(self.text) // 2]
-        for text in ("", "x", "[]", "null", "5", "[" * 100_000, cut, "{}", json.dumps({"format": "else", "version": 1})):
+        for text in ("", "x", "[]", "null", "5", "[" * 100_000, "{}", json.dumps({"format": "else", "version": 1})):
             with self.subTest(text[:20]), self.assertRaisesRegex(brmesh.ExportError, "not a config"):
                 backup.read(text)
+        with self.assertRaisesRegex(brmesh.ExportError, "damaged"):                                # the download was cut off
+            backup.read(cut)
         for wrong in ({"version": 0}, {"version": True}, {"version": "1"}, {"version": 2}, {"saved": None}, {"saved": []}, {"networks": None}, {"networks": []}, {"networks": {}},
                       {"networks": networks_with(key="xyz")}, {"networks": networks_with(name="")}, {"networks": networks_with(name="a\nb")}, {"networks": networks_with(lamps=[{"number": 300}])},
                       {"networks": networks_with(more=1)}, {"networks": networks_with(change=change)}, {"networks": {**self.data["networks"], "version": 99}},
