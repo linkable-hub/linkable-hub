@@ -145,7 +145,7 @@ class Adopted(unittest.IsolatedAsyncioTestCase):
         north = hub.view()["bridges"][0]
         self.assertEqual((north["link"]["to"], north["link"]["apart"]), (None, {"names": [next(d["name"] for d in FIXTURE["devices"] if d["id"] == SOUTH)], "sure": True}))
         self.assertEqual(hub.pairing.bridge_problem(NORTH), "apart")
-        with self.assertRaisesRegex(Problem, "linked to one that is not added"):
+        with self.assertRaisesRegex(Problem, "Add the bridge it is linked to"):
             hub.pairing.check_search(NORTH, None, 50, "New")
         hub.start_over.add([SOUTH])
         self.assertIsNone(hub.world.apart(NORTH))
@@ -512,7 +512,7 @@ class Over(unittest.IsolatedAsyncioTestCase):
                 run = lambda: hub.start_over.clear(mark, False) if step == "clear" else hub.start_over.restore(found)
                 disk = hub.store.path.read_text()
                 fails = mock.patch("lampui.store.os.replace", side_effect=OSError)
-                with self.subTest(step), fails, self.assertRaisesRegex(NotSaved, "Nothing was changed"):
+                with self.subTest(step), fails, self.assertRaisesRegex(NotSaved, "Nothing changed"):
                     run()
                 self.assertEqual((hub.store.path.read_text(), hub.store.data, hub.networks.all(), hub.picture.data), (disk, data, saved, jpeg))
                 real, left = os.replace, [1]                                                       # room for one file
@@ -567,7 +567,7 @@ class Over(unittest.IsolatedAsyncioTestCase):
         hub.networks.delete(next(n.id for n in hub.networks.all() if n.name == "Garden"))
         hub.networks.add("Shed 99")
         data = copy.deepcopy(hub.store.data)
-        with self.assertRaisesRegex(NotSaved, "at most 32"):
+        with self.assertRaisesRegex(NotSaved, "At most 32"):
             hub.start_over.restore(found)
         self.assertEqual((hub.store.data, len(hub.networks.all())), (data, networks.MAX_NETWORKS))
 
@@ -724,12 +724,12 @@ class Over(unittest.IsolatedAsyncioTestCase):
         hub.start_over = type(hub.start_over)(hub)                                                # a restart
         self.assertNotEqual(hub.start_over.mark(), earlier)                                       # so the mark cannot be used to try out keys
         for mark in ("", "0" * 64, earlier):
-            with self.assertRaisesRegex(NotSaved, "Make a new backup"):
+            with self.assertRaisesRegex(NotSaved, "Make a new one"):
                 hub.start_over.clear(mark, True)
         for change in (lambda: hub.store["numbers"].update({"light.oak_10": 10}), lambda: hub.networks.add("Shed"), hub.picture.remove):
             mark = hub.start_over.contents()[0]
             change()
-            with self.assertRaisesRegex(NotSaved, "Make a new backup"):
+            with self.assertRaisesRegex(NotSaved, "Make a new one"):
                 hub.start_over.clear(mark, True)
         mark = hub.start_over.contents()[0]
         hub.on_event("esphome.fastcon_link_stats", FIXTURE["events"][0]["data"], 5)               # what a bridge tells is no change
@@ -763,7 +763,7 @@ class Over(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(hub.view()["startOver"]["ownLights"])
         with mock.patch.object(hub, "bluetooth", object()):
             self.assertTrue(hub.view()["startOver"]["ownLights"])
-            with self.assertRaisesRegex(NotSaved, "must stay"):
+            with self.assertRaisesRegex(NotSaved, "Bluetooth lights need the networks"):
                 hub.start_over.clear(hub.start_over.contents()[0], False)
         raw = newer(FIXTURE)
         own_light(raw, "a1b2c3d4")
@@ -864,7 +864,7 @@ class File(unittest.TestCase):
         for table, entry in (("same", lambda i: (f"light.a|light.b{i}", "not")), ("numbers", lambda i: (f"light.a{i}", 1)), ("order", lambda i: f"light.a{i}")):
             kind = list if table == "order" else dict
             self.assertEqual(len(backup.read(saved(**{table: kind(map(entry, range(most)))})).tables[table]), most)
-            with self.subTest(table), self.assertRaisesRegex(brmesh.ExportError, "more entries"):
+            with self.subTest(table), self.assertRaisesRegex(brmesh.ExportError, "too many entries"):
                 backup.read(saved(**{table: kind(map(entry, range(most + 1)))}))
             self.hub.store.data[table] = kind(map(entry, range(most + 1)))
             with self.assertRaises(backup.TooLarge):                                               # nobody starts over with a file that cannot be read
@@ -878,7 +878,7 @@ class File(unittest.TestCase):
 
     def test_from_a_newer_version(self):
         for newer_one in ({"version": 2}, {"networks": {**self.data["networks"], "version": networks.VERSION + 1, "networks": "something new"}}):
-            with self.subTest(newer_one), self.assertRaisesRegex(brmesh.ExportError, "Update the add-on"):
+            with self.subTest(newer_one), self.assertRaisesRegex(brmesh.ExportError, "Update the app"):
                 backup.read(json.dumps({**self.data, **newer_one}))
 
     def test_with_a_password(self):
@@ -886,7 +886,7 @@ class File(unittest.TestCase):
         self.assertEqual(set(json.loads(text)), {"format", "version", "protected"})
         with self.assertRaises(backup.NeedsPassword):
             backup.read(text)
-        with self.assertRaisesRegex(brmesh.ExportError, "password is wrong"):
+        with self.assertRaisesRegex(brmesh.ExportError, "wrong password"):
             backup.read(text, "another password")
         self.assertEqual(backup.read(text, "a good password").tables, MINE)
         for inside in ({**self.data, "version": 2}, json.loads(text), {**self.data, "protected": {}}, {"format": "else"}):
@@ -931,6 +931,30 @@ class File(unittest.TestCase):
             backup.read(export)
         with self.assertRaisesRegex(brmesh.ExportError, "full backup"):
             exporting.parse(self.text)
+
+
+class Damaged(unittest.IsolatedAsyncioTestCase):
+    async def test_start_over_then_restore(self):
+        """The way the page names for a damaged file: a restore is refused until the user has started over, and works then."""
+        source = home()
+        mark, contents = source.start_over.contents()
+        found = backup.read(backup.write(*contents))
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "networks.json"
+            path.write_text("{broken")
+            hub = home()
+            with self.assertLogs("lampui", "WARNING"):
+                hub.networks = Networks(path)
+            self.assertEqual(hub.start_over.problem(), "The saved networks are damaged. Start over, then restore your backup. Or restore this app in Home Assistant.")
+            with self.assertRaisesRegex(NotSaved, "Start over, then restore"):
+                hub.start_over.restore(found)
+            self.assertEqual(path.read_text(), "{broken")
+            hub.networks.start_over()
+            self.assertIsNone(hub.start_over.problem())
+            hub.start_over.restore(found)
+            self.assertEqual([(n.name, n.key, n.lamps) for n in hub.networks.all()], [(n.name, n.key, n.lamps) for n in source.networks.all()])
+            self.assertEqual([n.key for n in Networks(path).all()], [n.key for n in source.networks.all()])      # on the disk, too
+            self.assertEqual([p.read_text() for p in pathlib.Path(folder).glob("*.unreadable-*")], ["{broken"])
 
 
 class Requests(base.Web):

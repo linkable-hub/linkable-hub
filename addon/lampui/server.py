@@ -71,11 +71,11 @@ def trouble(err, what):
         return ask_first(err)
     if isinstance(err, Refused):
         LOG.warning("refused a call that is not on the list")
-        return error(403, "The add-on does not do that.")
+        return error(403, "The app can't do that.")
     if isinstance(err, (NotReady, aiohttp.ClientError, asyncio.TimeoutError)):
         return error(503, "Home Assistant did not take it. Try again.")
     LOG.error("%s: %s", what, where(err))
-    return error(500, "Something went wrong in the add-on.")
+    return error(500, "Something went wrong in the app.")
 
 
 def make_guard(preview_port=None):
@@ -102,7 +102,7 @@ def make_guard(preview_port=None):
         if not allowed_peer(request):
             response = error(403, "Open this page through Home Assistant.")
         elif request.method not in ("GET", "HEAD") and not same_page(request):
-            response = error(403, "This request did not come from the page itself.")
+            response = error(403, "This request did not come from the page.")
         else:
             try:
                 response = await handler(request)
@@ -160,7 +160,7 @@ def lamp_list(hub, value, most=MAX_LAMPS):
     if type(value) is not list or not value or not all(type(i) is str for i in value):
         raise BadRequest("Choose at least one lamp.")
     if len(value) > most:
-        raise BadRequest(f"At most {most} lights at once. Choose fewer.")
+        raise BadRequest(f"At most {most} lights at once.")
     if len(set(value)) != len(value) or not all(i in hub.world.lamps for i in value):
         raise BadRequest("Unknown lamp.")
     hub.there()                          # a lamp that several bridges reach counts once
@@ -176,7 +176,7 @@ def one_light(hub, value):
 
 def save(hub):
     if not hub.store.save():
-        raise web.HTTPInsufficientStorage(reason="This could not be saved yet. The add-on keeps trying until it restarts.")
+        raise web.HTTPInsufficientStorage(reason="Not saved yet. The app keeps trying until it restarts.")
 
 
 def whole(value, low, high):
@@ -241,7 +241,7 @@ async def post_light(request):
         raise BadRequest("None of these lamps can do that.")
     done = await hub.set_lights(some, change)
     if not done:
-        raise BadRequest("These lamps are not there any more.")
+        raise BadRequest("These lamps are gone.")
     return web.json_response({"done": len(done), "left": len(lamps) - len(done)})
 
 
@@ -252,7 +252,7 @@ def lamp_action(name):
         lamps = lamp_list(hub, data["lamps"])
         some = [i for i in lamps if any(hub.world.ask_problem(w, hub.store) is None for w in hub.world.ways(i))]
         if not some:
-            raise BadRequest("The add-on needs to know the lamp's number for that. Set it on the lamp's page.")
+            raise BadRequest("Set the lamp's number on its page first.")
         done = await getattr(hub, name)(some)
         if not done:
             raise BadRequest("The bridge does not offer that.")
@@ -276,9 +276,9 @@ async def post_same(request):
         raise BadRequest("Unexpected fields.")
     pairs = [two_lights(hub, p) for p in data["pairs"]]
     if len(hub.store["same"]) + len(pairs) > MAX_ORDER:
-        raise BadRequest("The add-on cannot keep more of these answers.")
+        raise BadRequest("Too many answers saved.")
     if hub.say_same(pairs, data["same"], data["confirm"]):
-        raise BadRequest("These cannot be the same lamp: they have different numbers, or one of them is already together with another lamp of the same bridge.")
+        raise BadRequest("Not one lamp: different numbers, or already joined at the same bridge.")
     save(hub)
     return web.json_response({"done": len(pairs)})
 
@@ -346,7 +346,7 @@ async def post_picture(request):
         raise BadRequest("Unexpected fields.") from None
     except OSError as err:
         LOG.warning("the picture cannot be saved or removed: %s", type(err).__name__)
-        raise web.HTTPInsufficientStorage(reason="The add-on could not write to its folder. Nothing was changed.") from None
+        raise web.HTTPInsufficientStorage(reason="Could not be saved. Nothing changed.") from None
     return web.json_response({"done": 1})
 
 
@@ -356,7 +356,7 @@ async def post_place(request):
     hub = ready(request)
     thing, place = data["thing"], data["place"]
     if not hub.picture.about:
-        raise BadRequest("There is no picture any more.")
+        raise BadRequest("The picture is gone.")
     if type(thing) is not str or thing not in hub.world.bridges:
         thing = lamp_list(hub, [thing])[0]
     if place is not None:
@@ -428,7 +428,7 @@ def post_pause(pause):
     async def handler(request):
         show = (await body(request, "show"))["show"]
         if type(show) is not str or not await ready(request).pause_show(show, pause):
-            raise BadRequest("This show does not run any more.")
+            raise BadRequest("This show has ended.")
         return web.json_response({"done": 1})
     return handler
 
@@ -438,7 +438,7 @@ async def post_stop(request):
     hub = ready(request)
     text = await hub.stop_shows()
     if not text:
-        raise BadRequest("Nothing here can stop a show.")
+        raise BadRequest("No way to stop a show here.")
     return web.json_response({"done": 1, "text": text})
 
 
@@ -511,7 +511,7 @@ async def post_effect(request):
             raise BadRequest("Unknown effect.")
     done = await hub.start_effect(lamps, preset, speed, name, stops)
     if not done:
-        raise BadRequest("None of these lamps can run this effect.")
+        raise BadRequest("None of these can run this effect.")
     return web.json_response({"done": len(done), "left": len(lamps) - len(done)})
 
 
@@ -520,7 +520,7 @@ async def post_effect_end(request):
     hub = ready(request)
     done, note = await hub.stop_effect(lamp_list(hub, data["lamps"]))
     if not done:
-        raise BadRequest("These lamps are not there any more.")
+        raise BadRequest("These lamps are gone.")
     return web.json_response({"done": len(done), "note": note})
 
 
@@ -613,7 +613,7 @@ async def post_import_save(request):
     hub, waiting = request.app[HUB], request.app[WAITING]
     meshes = waiting.get(data["ticket"])
     if meshes is None:
-        raise BadRequest("This preview is too old. Read the export again.")
+        raise BadRequest("Too old. Read the export again.")
     mesh = meshes[whole(data["network"], 0, len(meshes) - 1)]
     if mesh is None:
         raise BadRequest("This network is saved already.")
@@ -743,7 +743,7 @@ async def page(request):
 
 
 def make_app(hub, preview_port=None):
-    from . import network_api, start_over_api                # they use this module
+    from . import install_api, network_api, start_over_api                # they use this module
     app = web.Application(middlewares=[make_guard(preview_port)], client_max_size=MAX_BODY)
     app[HUB] = hub
     app[WAITING], app[start_over_api.BACKUPS] = importers.Waiting(), importers.Waiting()
@@ -754,7 +754,7 @@ def make_app(hub, preview_port=None):
         "light": post_light, "ask": lamp_action("ask"), "identify": lamp_action("identify"), "stats": lamp_action("read_stats"),
         "info": lamp_action("read_info"), "shows/play": post_play, "shows/pause": post_pause(True), "shows/resume": post_pause(False), "shows/stop": post_stop, "order": post_order,
         "lamp": post_lamp, "same": post_same, "way": post_way, "lamp/sender": post_sender, "map/picture": post_picture, "map/place": post_place, "map/source": post_source, "map/spot": post_spot, "bridge": post_bridge, "import/read": post_import_read, "import/save": post_import_save, "networks/block": post_block,
-        "networks/start-over": post_start_over, **network_api.ROUTES, **start_over_api.ROUTES,
+        "networks/start-over": post_start_over, **network_api.ROUTES, **start_over_api.ROUTES, **install_api.ROUTES,
         "pair/search": post_pair_search, "pair/join": post_pair_join, "pair/stop": post_pair_stop, "pair/end": post_pair_end,
         "offer/mode": post_offer_mode, "offer/accept": post_offer_accept, "offer/ignore": post_offer_ignore,
         "area": post_area, "effects/start": post_effect, "effects/stop": post_effect_end,

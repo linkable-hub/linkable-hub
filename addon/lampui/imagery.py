@@ -17,13 +17,13 @@ AREAS = "?bbox={bbox}&bboxSR=3857&imageSR=3857&size={size},{size}&format=jpg&f=i
 # Only services whose own pages say that their pictures are free to use. addon/DOCS.md, "Satellite map", has the sources. Esri and Google are left out: they ask for a contract.
 # layers: address, first and last zoom level of its own pictures. The page enlarges the last ones beyond that. boxes: west, south, east, north; nothing is asked for outside.
 PRESETS = {
-    "usgs": {"name": "U.S. Geological Survey", "about": "United States. Sharp enough for houses and large trees.",
+    "usgs": {"name": "U.S. Geological Survey", "about": "United States. Shows houses and large trees.",
              "credit": "Map services and data available from U.S. Geological Survey, National Geospatial Program.",
              "layers": [["https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}", 0, 16],
                         ["https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage" + AREAS, 17, 18]],
              "boxes": [[-180, 15, -64, 72], [144, 13, 147, 21], [-171.5, -15, -168, -10.5]]},
     # Its rules (operations.osmfoundation.org/policies/tiles): this address, the credit with its link, and no hidden Referer. So "named" lets the browser send where the page is, without a path.
-    "osm": {"name": "OpenStreetMap", "about": "The whole world. A drawn map, no photos: streets, and in many places the houses.", "drawn": True, "named": True,
+    "osm": {"name": "OpenStreetMap", "about": "Worldwide. A drawn map, no photos.", "drawn": True, "named": True,
             "credit": "\u00a9 OpenStreetMap contributors", "terms": "https://www.openstreetmap.org/copyright",
             "layers": [["https://tile.openstreetmap.org/{z}/{x}/{y}.png", 0, 19]], "boxes": None},
 }
@@ -68,9 +68,9 @@ class BadSource(ValueError):
 def _host(address):
     parts = urllib.parse.urlsplit(address)
     if parts.scheme != "https":
-        raise BadSource("The address has to start with https://.")
+        raise BadSource("The address must start with https://.")
     if not HOST.fullmatch(parts.netloc) or parts.port == 0:             # also no user name and no password
-        raise BadSource("The name of the server in this address is not right.")
+        raise BadSource("The server name is not right.")
     name = parts.hostname
     if name in OURS or name.endswith((".localhost", ".local.hass.io")):
         raise BadSource("This is not a map service, but this computer or Home Assistant.")
@@ -78,7 +78,7 @@ def _host(address):
         try:
             ip = ipaddress.IPv4Address(name)
         except ValueError:
-            raise BadSource("The name of the server in this address is not right.") from None
+            raise BadSource("The server name is not right.") from None
         if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved or ip in SUPERVISOR:
             raise BadSource("This is not a map service, but this computer or Home Assistant.")
     return parts.netloc
@@ -99,12 +99,12 @@ def custom(address, credit):
         raise BadSource("Unexpected fields.")
     address, credit = address.strip(), " ".join(credit.split())
     if not credit or len(credit) > CREDIT_MAX or not credit.isprintable():
-        raise BadSource(f"Write whose pictures these are, with at most {CREDIT_MAX} characters. Most services tell the exact words.")
+        raise BadSource(f"Whose pictures are these? At most {CREDIT_MAX} characters.")
     if len(address) > ADDRESS_MAX or not SAFE.fullmatch(address):
-        raise BadSource("This is not an address that the map can use.")
+        raise BadSource("The map can't use this address.")
     names = re.findall(r"\{([^{}]*)\}", address)
     if "s" in names:
-        raise BadSource("Put a letter in place of {s}, for example a.")
+        raise BadSource("Replace {s} with a letter, for example a.")
     try:
         parts = urllib.parse.urlsplit(address)
         address = parts._replace(scheme=parts.scheme.lower(), netloc=parts.netloc.lower()).geturl()
@@ -112,16 +112,16 @@ def custom(address, credit):
         if (parts := urllib.parse.urlsplit(address)).hostname in OSM and parts.port in (None, 443):
             return {"preset": "osm"}                    # typed by hand it would come without what its rules ask for, and be blocked
     except ValueError as err:
-        raise err if isinstance(err, BadSource) else BadSource("This is not an address that the map can use.") from None
+        raise err if isinstance(err, BadSource) else BadSource("The map can't use this address.") from None
     if sorted(names) == ["x", "y", "z"]:
         if re.search(r"[{}]", re.sub(r"\{[xyz]\}", "", address)):
-            raise BadSource("This is not an address that the map can use.")
+            raise BadSource("The map can't use this address.")
         return {"url": address, "credit": credit}
     if re.search(r"[{}]", address):
-        raise BadSource("The address needs {z}, {x} and {y}, each once, and nothing else in braces.")
+        raise BadSource("The address needs {z}, {x} and {y} once each, and no other braces.")
     given = urllib.parse.parse_qsl(urllib.parse.urlsplit(address).query, keep_blank_values=True)
     if not any(k.lower() == "layers" and v for k, v in given):
-        raise BadSource("The address needs {z}, {x} and {y}. A WMS address needs layers=, with the name of the layer.")
+        raise BadSource("The address needs {z}, {x} and {y}, or layers= for WMS.")
     ours = {"service": "WMS", "request": "GetMap", "version": "1.1.1", "srs": "EPSG:3857", "styles": "", "format": "image/jpeg"}
     ours.update({k.lower(): v for k, v in given if k.lower() in ("styles", "format")})
     rest = [(k, v) for k, v in given if k.lower() not in (*ours, "crs", "bbox", "width", "height")]

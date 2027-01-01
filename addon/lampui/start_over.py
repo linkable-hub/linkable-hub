@@ -19,9 +19,9 @@ from .store import EMPTY
 
 LOG = logging.getLogger("lampui.start_over")
 ADDED, REMOVED = "added", "removed"
-OWN_LIGHTS = "Your networks also make the lights of this computer's Bluetooth in Home Assistant, and those must stay. Keep the networks, or remove them one by one on the Networks page."
-UNSAVED = "The add-on could not write to its folder. Nothing was changed."
-HALF = "The add-on could not write all of its files. This page still has everything, but after a restart something may be missing. Save a backup now."
+OWN_LIGHTS = "This computer's Bluetooth lights need the networks. Keep them, or remove them one by one."
+UNSAVED = "Could not be saved. Nothing changed."
+HALF = "Not everything was saved. A restart may lose some. Save a backup now."
 BY_BRIDGE = ("stats", "info", "reports", "earlier", "entities")          # tables with keys that start with a bridge ("lengths" has scripts too)
 
 
@@ -55,7 +55,7 @@ class StartOver:
         """bridges: IDs of found ones. Returns how many typed numbers were left out."""
         hub, there, before = self.hub, self.hub.there(), len(self.hub.store["numbers"])
         if not bridges or not all(b in there.found for b in bridges):
-            raise NotSaved("This bridge is not there any more. Look again.")
+            raise NotSaved("This bridge is gone. Look again.")
         self.fresh.update(bridges)
         self._decide(bridges, ADDED)
         hub.told = {(p, action) for p, action in hub.told if p not in {hub.world.prefix.get(b) for b in bridges}}         # it is asked again: what it told meanwhile was not kept
@@ -79,9 +79,11 @@ class StartOver:
         """Takes a bridge and its lamps off the page. What the user said about them stays saved, for when it is added again."""
         hub, there = self.hub, self.hub.there()
         if bridge not in there.bridges:
-            raise NotSaved("This bridge is not there any more. Look again.")
+            raise NotSaved("This bridge is gone. Look again.")
         if self._changing():                     # also one that has no part in it: it may still reach lamps of that network
             raise NotSaved(self._changing())
+        if self.hub.install.busy(bridge):
+            raise NotSaved(self.hub.install.busy(bridge))
         if self._pairs(bridge):
             raise NotSaved("This bridge is searching or pairing. Stop that first.")
         self._decide([bridge], REMOVED)
@@ -101,7 +103,7 @@ class StartOver:
         if not store.save():
             store["bridges"].clear()
             store["bridges"].update(before)
-            raise NotSaved("This could not be saved. Nothing was changed.")
+            raise NotSaved("Could not be saved. Nothing changed.")
         self.hub.see_again()
 
     # -- backup --------------------------------------------------------------------------------------------------------
@@ -111,6 +113,8 @@ class StartOver:
         networks = self.hub.networks
         if networks.locked:
             return networks.locked
+        if self.hub.install.active():
+            return "A bridge is being updated. Wait for that."
         return self._changing() or ("A lamp is being searched or paired. Finish that first." if self._pairs() else None)
 
     def check(self):
@@ -143,14 +147,14 @@ class StartOver:
         hub, there = self.hub, self.hub.there()
         self.check()
         if not hmac.compare_digest(mark.encode(), self.mark().encode()):
-            raise NotSaved("Something has changed since the backup, or there is none yet. Make a new backup first.")
+            raise NotSaved("The backup is missing or outdated. Make a new one.")
         if not keep_networks and self._makes_own_lights():
             raise NotSaved(OWN_LIGHTS)
         store, old = hub.store, hub.store.data
         store.data = {k: type(v)() for k, v in EMPTY.items()}
         store["bridges"].update(dict.fromkeys([*old["bridges"], *there.bridges, *there.found], REMOVED))
         self._all_or_nothing(old, () if keep_networks else (hub.networks.forget_all,), hub.picture.remove)
-        for memory in (hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles, hub.shows.listed, hub.shows.runs, self.restored):
+        for memory in (hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.pairing.noticed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles, hub.shows.listed, hub.shows.runs, self.restored):
             memory.clear()
         hub.pairing.session = None                                       # an ended one, or check() had said no
         hub.see_again()

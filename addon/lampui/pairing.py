@@ -28,7 +28,7 @@ GONE_S = 120                 # after a restart: how long to wait for Home Assist
 MAX_FOUND = 64
 SPARE_NUMBERS = 4            # how many free numbers a search tries that is not about a new lamp
 ACTIVE = ("searching", "joining")
-APART = "This bridge is linked to one that is not added here. Add your other bridges first, so that no lamp number is used twice."
+APART = "Add the bridge it is linked to first. Else two lamps may get one number."
 TROUBLE = (NotReady, Refused, aiohttp.ClientError, OSError, asyncio.TimeoutError)
 
 
@@ -64,6 +64,7 @@ class Pairing:
         self.permit = None       # for the allow-list: what may be paired right now
         self.force = False       # and whether its bridge knows the number with another key
         self.poll = 0.4
+        self.noticed = {}        # bridge -> what notice() saw last
 
     # -- what is possible ----------------------------------------------------------------------------------------------
 
@@ -77,16 +78,45 @@ class Pairing:
             return "cannot"
         if there.online(bridge) is not True:
             return "offline"
-        report = there.pairing_report(bridge)
-        if report and report["on"] and not self._ours(bridge):
+        if self._pairs_lamps(bridge) and not self._ours(bridge):
             return "busy"
         return "apart" if there.apart(bridge) else None              # nobody here knows which numbers that one uses
 
+    def notice(self):
+        """With every news from Home Assistant: does a bridge that says "on" pair, or does it only listen for lamps' answers? Firmware up to
+        0.2.0-beta.4 says "on" for both, and a linked bridge listens every minute. Pairing starts with a report of 0 counts. A listen counts
+        on from the last report and never adds a lamp. In doubt it is pairing until the next "off": after every gap in what was seen, and
+        while there are no counts to go on from."""
+        there = self.hub.world
+        for bridge in [b for b in self.noticed if b not in there.bridges]:
+            del self.noticed[bridge]
+        for bridge in there.bridges:
+            report, last = there.pairing_report(bridge), self.noticed.get(bridge)
+            if report is None:                   # no state yet, or away: anything can have started meanwhile
+                self.noticed.pop(bridge, None)
+                continue
+            if last and last["at"] and report["at"] and report["at"] < last["at"]:
+                continue                         # read before what came meanwhile
+            pairs, lamps = report["on"], {e[:2] for e in report["entries"]}
+            if pairs and not there.says_on_for_pairing_only(bridge) and last and last["adverts"] and report["adverts"] and lamps <= last["lamps"]:
+                pairs = last["pairs"] or report["adverts"] < last["adverts"]     # fewer: its counts have started again
+            self.noticed[bridge] = {"at": report["at"], "pairs": pairs, "adverts": report["adverts"], "lamps": lamps}
+
+    def missed(self):
+        """Home Assistant was away, and with it whatever the bridges said meanwhile."""
+        self.noticed.clear()
+
+    def _pairs_lamps(self, bridge):
+        report, seen = self.hub.there().pairing_report(bridge), self.noticed.get(bridge)
+        return report is not None and report["on"] and (seen is None or seen["pairs"])
+
     def _check_bridge(self, bridge):
+        if self.hub.install.busy(bridge):
+            raise Problem(self.hub.install.busy(bridge))
         problem = self.bridge_problem(bridge)
         if problem:
             raise Problem({"busy": "This bridge is searching or pairing already. Stop that first.", "offline": "This bridge is offline.", "apart": APART}
-                          .get(problem, "This bridge cannot pair lamps from here."))
+                          .get(problem, "This bridge can't pair lamps here."))
 
     def _ours(self, bridge):
         return self.session is not None and self.session.state in ACTIVE and self.session.bridge == bridge
@@ -165,14 +195,14 @@ class Pairing:
         lamp, old = network.lamp(number), network.removed.get(number)
         # Asked of the lamp itself: a doubt with the same number can name another one.
         if lamp and (device_id is None or lamp.device_id != device_id):
-            return f"Number {number} belongs to {lamp.name}. Choose a free number."
+            return f"Number {number} belongs to {lamp.name}. Choose another."
         if number in network.unsure and (device_id is None or network.unsure[number].device_id != device_id):
-            return f"Number {number} may belong to a lamp whose pairing had no clear end. Choose another number."
+            return f"Number {number} may belong to a half-paired lamp. Choose another."
         if old and (device_id is None or old.lamp.device_id != device_id):
-            return f"Number {number} may still be in use by the lamp that had it ({old.lamp.name}). Choose a free number."
+            return f"Number {number} may still be used by {old.lamp.name}. Choose another."
         others = {n for n, d in self._saved_at(self._may_reach(bridge)) if d != device_id}
         if number in others | self.used_at(bridge) - mine:
-            return f"Number {number} is in use on this bridge. Choose a free number."
+            return f"Number {number} is in use on this bridge. Choose another."
         return None
 
     def still_used(self, network, number, bridge):
@@ -202,11 +232,11 @@ class Pairing:
         try:
             networks.settle()
         except NotSaved:
-            raise Problem("How the last pairing ended could not be saved yet. Check that there is free space, then try again.") from None
+            raise Problem("The last pairing could not be saved. Free some space, then try again.") from None
         network = self._network(network_id, new)
         changing = next((n for n in networks.all() if n.change and (n is network or bridge in n.change.bridges and not n.change.bridges[bridge].out)), None)
         if changing:
-            raise Problem(f"The key of {changing.name} is being changed. Finish that first. Its lamps are paired again on the page of that change.")
+            raise Problem(f"The key of {changing.name} is being changed. Pair its lamps on that page.")
         if bridge not in self.hub.there().bridges or network is None:
             raise Problem("Choose a bridge and a network.")
         self._check_bridge(bridge)
@@ -219,7 +249,7 @@ class Pairing:
     def _nothing_runs(self):
         networks = self.hub.networks
         if self.session and self.session.state in ACTIVE:
-            raise Problem("A search or pairing is running already, here or in another window.")
+            raise Problem("A search or pairing is running already.")
         if networks.pending:
             raise Problem("Another lamp is still being paired.")
 
@@ -250,7 +280,7 @@ class Pairing:
         # The bridge refuses a number it knows with another key. It may know more of them than the add-on, so there are a few tries.
         spare = self.spare(bridge)
         if not spare:
-            raise Problem("The search needs a free lamp number, and all 255 are in use.")
+            raise Problem("All 255 lamp numbers are in use.")
         session = self.session = Session(bridge, network_id, number, lamp.name)
         session.move = True
         session.until = self._ms() + SEARCH_S * 1000
@@ -284,7 +314,7 @@ class Pairing:
         device_id = next((d for d, (h, _) in session.lamps.items() if h == handle), None)
         network = self._network(session.network, session.new)
         if device_id is None or network is None:
-            raise Problem("Choose one of the lamps that were found.")
+            raise Problem("Choose a lamp that was found.")
         if session.move:
             if number != session.number:
                 raise Problem("The lamp keeps its number. Look again.")
@@ -294,14 +324,14 @@ class Pairing:
         if problem:
             raise Problem(problem)
         if self.hub.networks.places(device_id) and again is not True:
-            raise Problem("This lamp is saved as a lamp in use. Confirm that you mean it.")
+            raise Problem("This lamp is in use. Confirm that you mean it.")
         # The search has emptied the bridge's list. If this lamp is in it with this number, that is from somebody else, and after a
         # restart of the add-on it would look like the end of this pairing.
         report = self._report(session.bridge)
         if report is None:
             raise Problem("This bridge is offline.")
         if any(d == device_id and n == number for n, d, _, _ in report["entries"]):
-            raise Problem("This bridge has given the lamp this number already. Search again.")
+            raise Problem("The lamp has this number already. Search again.")
         kind = session.lamps[device_id][1]
         lamp = Lamp(number, name or f"Lamp {number}", brmesh.LIGHT_TYPES.get(kind), kind or None, device_id, bridge=session.bridge)
         until = self._ms() + JOIN_S * 1000
@@ -314,7 +344,7 @@ class Pairing:
         state: what the page showed. A page that is behind must not stop the pairing that was started elsewhere meanwhile."""
         session = self._this(session_id)
         if state != session.state:
-            raise Problem("This has changed in the meantime. Look again.")
+            raise Problem("This has changed. Look again.")
         if session.state == "joining":
             session.stopping = True          # its own task stops the bridge and finds out how far it came
         elif session.state == "searching":
@@ -327,12 +357,12 @@ class Pairing:
     async def end_other(self, bridge):
         """Stops a search or pairing that did not start here, or that a restart left behind."""
         if bridge not in self.hub.there().bridges or self.bridge_problem(bridge) != "busy":
-            raise Problem("Nothing is running on this bridge.")
+            raise Problem("Nothing is running here.")
         await self._call(bridge, "fastcon_stop_pairing")
 
     def _this(self, session_id):
         if self.session is None or self.session.id != session_id:
-            raise Problem("That is over already. Look again.")
+            raise Problem("That is over already.")
         return self.session
 
     # -- the work ------------------------------------------------------------------------------------------------------

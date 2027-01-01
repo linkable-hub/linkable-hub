@@ -19,7 +19,7 @@ sys.path.insert(0, str(HERE.parent.parent / "addon"))
 from aiohttp.test_utils import TestClient, TestServer, unused_port  # noqa: E402
 
 import test_addon                                                   # noqa: E402  (its fixture, and quiet logs)
-from lampui import hub as hubs, importers, networks as store_file, pairing, server        # noqa: E402
+from lampui import hub as hubs, importers, networks as store_file, pairing, server, world        # noqa: E402
 from lampui.calls import NOBODY, PAIR, Allowed, Call, NotReady, Refused, check            # noqa: E402
 from lampui.networks import Lamp, Networks, NotSaved, Pending, Unsure       # noqa: E402
 from lampui.store import Store                                      # noqa: E402
@@ -610,6 +610,86 @@ class Pair(unittest.IsolatedAsyncioTestCase):
             await hub.pairing.end_other(NORTH)
         self.assertEqual(len(hub.sent), 1)
 
+    async def test_a_listen_is_not_pairing(self):
+        """Firmware up to 0.2.0-beta.4 says "on" for both. The counts tell them apart: pairing starts at 0, a listen goes on from the last report."""
+        def heard(n):
+            return f"heard={n}/9/0/0/0/0/0/0/0/0;"
+        old = f"30,{ID1},43169,wait;0,{ID2},43169,seen;"
+        for what, before, reports, problem in (
+                ("listens every minute", "off|" + heard(900), ["on|" + heard(900), "on|" + heard(990), "off|" + heard(999), "on|" + heard(1050)], None),
+                ("the second listen after a restart", "unknown", ["on|" + heard(0), "on|" + heard(50), "off|" + heard(70), "on|" + heard(70)], None),
+                ("an on whose start was missed", "unknown", ["on|" + heard(50)], "busy"),
+                ("the first one can be pairing", "unknown", ["on|" + heard(0), "on|" + heard(50)], "busy"),
+                ("the list of the last pairing is still there", f"off|{old}{heard(900)}", [f"on|{old}{heard(950)}"], None),
+                ("away, and nobody knows what began meanwhile", "off|" + heard(900), ["unavailable", "unknown", "on|" + heard(50)], "busy"),
+                ("away, with more counts than before", "off|" + heard(30), ["unavailable", "on|" + heard(200)], "busy"),
+                ("away after the list was cleared", "off|", ["unavailable", "on|" + heard(50)], "busy"),
+                ("nothing to go on from", "off|", ["on|" + heard(50)], "busy"),
+                ("away while it paired", "off|", ["on|" + heard(0), "on|" + heard(500), "unavailable", "on|" + heard(40)], "busy"),
+                ("the next listen after it was away", "off|" + heard(900), ["unavailable", "on|" + heard(50), "off|" + heard(70), "on|" + heard(80)], None),
+                ("pairing", "off|" + heard(900), ["on|" + heard(0), "on|" + heard(50), "on|" + heard(950)], "busy"),
+                ("pairing starts during a listen", "off|" + heard(900), ["on|" + heard(950), "on|" + heard(0), "on|" + heard(50)], "busy"),
+                ("only the connection was away", "off|" + heard(900), ["on|" + heard(0), "on|" + heard(50), "unavailable", "on|" + heard(80)], "busy"),
+                ("the first report is missing", "off|" + heard(900), ["on|" + heard(50)], "busy"),
+                ("it has found a lamp", "off|", [f"on|0,{ID1},43169,seen;{heard(3)}"], "busy"),
+                ("a listen after pairing", "off|", ["on|" + heard(0), "off|" + heard(70), "on|" + heard(80)], None)):
+            with self.subTest(what):
+                hub = self.bridge()
+                for text in (before, *reports):
+                    hub.tell(text)
+                self.assertEqual(hub.pairing.bridge_problem(NORTH), problem)
+                self.assertEqual(hub.install.problem(NORTH) is None, problem is None)
+                if problem:
+                    await hub.pairing.end_other(NORTH)
+                else:
+                    with self.assertRaises(pairing.Problem):
+                        await hub.pairing.end_other(NORTH)
+                    hub.pairing.search(NORTH, self.garden, 31)       # pairing ends the listen
+                    await test_addon.until(lambda: hub.sent and hub.sent[-1].service.endswith(PAIR))
+                    self.assertEqual(self.session["state"], "searching")
+
+    async def test_an_on_whose_start_nobody_saw(self):
+        hub = self.bridge()
+        sensor, text = hub.world.sensors[NORTH]["FastCon pairing"], "heard={}/9/0/0/0/0/0/0/0/0;".format
+        hub.pairing.noticed.clear()                      # the add-on has just started
+        hub.tell("on|" + text(900))
+        self.assertEqual(hub.pairing.bridge_problem(NORTH), "busy")
+        hub.tell("off|" + text(950))
+        hub.tell("on|" + text(990))
+        self.assertIsNone(hub.pairing.bridge_problem(NORTH))
+        for before, after in ((990, 1200), (990, 50), (0, 50)):       # Home Assistant was away
+            hub.tell("off|" + (text(before) if before else ""))
+            hub.pairing.missed()
+            hub.tell("on|" + text(after))
+            self.assertEqual(hub.pairing.bridge_problem(NORTH), "busy", (before, after))
+        hub.tell("off|" + text(70))
+        # Home Assistant's whole list can be older than what came meanwhile.
+        hub.tell("on|" + text(90))
+        late = {**hub.world.states[sensor], "state": "on|" + text(80), "last_updated": "2026-01-01T00:00:00+00:00"}
+        hub._new_world({**hub.world.states, sensor: late})
+        hub.tell("on|" + text(95))
+        self.assertIsNone(hub.pairing.bridge_problem(NORTH))
+        # After Home Assistant was away its clock can be earlier than before.
+        hub.pairing.missed()
+        hub._new_world({**hub.world.states, sensor: {**late, "state": "on|" + text(0)}})
+        self.assertEqual(hub.pairing.bridge_problem(NORTH), "busy")
+        # A bridge that is removed and comes back.
+        hub.tell("off|" + text(900))
+        with mock.patch.object(hub.world, "bridges", {}):
+            hub.pairing.notice()
+        self.assertEqual(hub.pairing.noticed, {})
+
+    async def test_newer_firmware_says_on_for_pairing_only(self):
+        counts = "heard={}/9/0/0/0/0/0/0/0/0;".format
+        for firmware, problem in (("0.2.0-beta.5", "busy"), ("0.2.0", "busy"), ("0.2.0-beta.4", None), ("0.1.0", None), ("unavailable", None)):
+            with self.subTest(firmware):
+                hub = self.bridge()
+                hub.world.sensors[NORTH][world.FIRMWARE] = "sensor.north_firmware"
+                hub.world.states["sensor.north_firmware"] = {"entity_id": "sensor.north_firmware", "state": firmware, "attributes": {}}
+                hub.tell("off|" + counts(30))
+                hub.tell("on|" + counts(50))             # its start was missed
+                self.assertEqual(hub.pairing.bridge_problem(NORTH), problem)
+
     async def test_restart_in_the_middle(self):
         for report, state in ((f"on|30,{ID1},43169,ok;", "done"), (f"off|30,{ID1},43169,ok;", "done"), (f"off|30,{ID1},43169,wait;", "unknown"),
                               (f"off|8,{ID1},43169,ok;", "unknown"), (f"off|30,{ID2},43169,ok;", "unknown"), ("off|", "unknown"), ("unavailable", "unknown")):
@@ -643,7 +723,7 @@ class Pair(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(hub.networks, "_save", side_effect=NotSaved("no")):
             session = await self.reach("done")
             self.assertEqual(session["why"], "unsaved")
-            with self.assertRaisesRegex(pairing.Problem, "could not be saved yet"):
+            with self.assertRaisesRegex(pairing.Problem, "last pairing could not be saved"):
                 hub.pairing.search(NORTH, self.garden, 31)
         with self.assertRaisesRegex(pairing.Problem, "New lamp"):                # there is space again: the lamp and its number are known
             hub.pairing.search(NORTH, self.garden, 30)
@@ -956,7 +1036,7 @@ class Pair(unittest.IsolatedAsyncioTestCase):
         await self.reach("done")
         self.assertEqual([l.number for l in hub.networks.get(self.session["network"]).lamps], [30])
         await self.stop()
-        with mock.patch.object(store_file, "MAX_NETWORKS", 2), self.assertRaisesRegex(NotSaved, "at most 2"):
+        with mock.patch.object(store_file, "MAX_NETWORKS", 2), self.assertRaisesRegex(NotSaved, "At most 2"):
             hub.pairing.search(NORTH, None, 31, "Third")
 
     async def test_no_search_without_the_saved_networks(self):

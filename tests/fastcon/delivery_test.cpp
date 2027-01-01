@@ -160,6 +160,20 @@ static size_t log_count(const std::string &needle) {
   return n;
 }
 
+// Its listens every few seconds are no news for the pairing status.
+static void test_pairing_status_stays() {
+  FastconController c;
+  fresh(c);
+  text_sensor::TextSensor sensor;
+  int said = 0;
+  sensor.on_state = [&](const std::string &) { said++; };
+  c.set_pairing_sensor(&sensor);
+  set_red(c);
+  bool listened = false;
+  for (int i = 0; i < 300; i++) { run(c, 100); listened |= c.is_pairing(); }
+  CHECK(listened && said == 0, "delivery listens, and the pairing status stays as it is");
+}
+
 // --- 1. pure rules ---------------------------------------------------------------------------------------------
 static void test_match_rule() {
   DeliveryWant w;
@@ -1702,6 +1716,7 @@ static void test_command_later_than_the_pass() {
 }
 
 int main() {
+  test_pairing_status_stays();
   test_command_later_than_the_pass();
   test_match_rule();
   test_schedule_rule();

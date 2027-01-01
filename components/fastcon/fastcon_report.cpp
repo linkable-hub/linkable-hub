@@ -254,7 +254,7 @@ void FastconController::readback_loop_(uint32_t now) {
   this->delivery_query_target_ = TARGET_ASK;
   this->query_state_queue_(ask, 0);
   this->delivery_query_target_ = 0;
-  this->listen_for_replies_(ASK_LISTEN_S);
+  this->listen_for_replies_(ASK_LISTEN_S, false, true);
   this->ask_listen_ = true;
   this->ask_until_ = this->pairing_until_;
 }

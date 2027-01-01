@@ -77,18 +77,18 @@ class View(unittest.TestCase):
             next(s for s in raw["states"] if s["entity_id"] == "binary_sensor.north_link")["state"] = "off"
             says(raw, OAK, "other")
         got = sender(home(change=down), OAK)
-        self.assertEqual((got["now"], got["can"], got["note"]), (SOUTH, True, "The link is down, so North bridge sends until it is back."))
+        self.assertEqual((got["now"], got["can"], got["note"]), (SOUTH, True, "Link down: North bridge sends until it is back."))
         self.assertIsNone(sender(home(change=down), PORCH)["note"])                  # it sends itself anyway
 
     def test_why_not(self):
-        self.cannot(home(action=False, tells=False), OAK, "North bridge needs newer firmware for this.", None)     # the YAML may say anything
-        self.cannot(home(), STEP, "This light is at BLE Bridge South. Only a light at North bridge can use either bridge.", SOUTH)
+        self.cannot(home(action=False, tells=False), OAK, "North bridge needs newer firmware.", None)     # the YAML may say anything
+        self.cannot(home(), STEP, "This light is at BLE Bridge South. Only lights at North bridge can use either bridge.", SOUTH)
         self.assertEqual(sender(home(), OAK)["by"], None)
-        self.cannot(home(), GROUP, "Each lamp of a group has its own choice.", None)
-        self.cannot(home(change=lambda raw: says(raw, OAK, "", "lamp_type")), OAK, "Lamps of this type can only be controlled from North bridge.", NORTH)
-        self.cannot(home(change=lambda raw: says(raw, OAK, "", "no_link")), OAK, "North bridge is not set up to use a second bridge.", NORTH)
-        self.cannot(home(tells=False), OAK, "North bridge doesn't offer this for this light.", None)
-        self.cannot(home(change=lambda raw: says(raw, OAK, "auto")), OAK, "North bridge has told a choice that this add-on doesn't know. Update the add-on.", None)
+        self.cannot(home(), GROUP, "Choose for each lamp of the group.", None)
+        self.cannot(home(change=lambda raw: says(raw, OAK, "", "lamp_type")), OAK, "This lamp type works only from North bridge.", NORTH)
+        self.cannot(home(change=lambda raw: says(raw, OAK, "", "no_link")), OAK, "North bridge can't use a second bridge.", NORTH)
+        self.cannot(home(tells=False), OAK, "North bridge can't do this for this light.", None)
+        self.cannot(home(change=lambda raw: says(raw, OAK, "auto")), OAK, "Update the app: it does not know the choice of North bridge.", None)
 
         def offline(raw):
             own = {e["entity_id"] for e in raw["entities"] if e["device_id"] == NORTH}
@@ -112,7 +112,7 @@ class View(unittest.TestCase):
                 raw["settings"] = {**raw.get("settings", {}), "bridges": {SOUTH: "removed", NORTH: "added"}}
             return change
         hub = home(change=third)
-        self.cannot(hub, OAK, "The add-on can't tell which bridge North bridge is linked to.", None)
+        self.cannot(hub, OAK, "Unknown which bridge North bridge is linked to.", None)
         self.assertEqual(sender(hub, OAK)["by"], "the bridge linked to North bridge")
         self.assertEqual((sender(hub, PORCH)["now"], sender(hub, PORCH)["by"]), (NORTH, None))           # route "this": no doubt
         for route, now, by in (("other", None, SOUTH_NAME), ("this", NORTH, None)):
@@ -186,15 +186,15 @@ class Choose(unittest.IsolatedAsyncioTestCase):
         post = await self.serve(hub)
         for lamp, bridge, error in ((OAK, WEST, "This lamp can't be controlled from that bridge."), (OAK, None, "This lamp can't be controlled from that bridge."),
                                     (OAK, [NORTH], "This lamp can't be controlled from that bridge."), ("light.nobody", NORTH, "Unknown lamp."),
-                                    (STEP, NORTH, "This light is at BLE Bridge South. Only a light at North bridge can use either bridge."),
-                                    (GROUP, SOUTH, "Each lamp of a group has its own choice.")):
+                                    (STEP, NORTH, "This light is at BLE Bridge South. Only lights at North bridge can use either bridge."),
+                                    (GROUP, SOUTH, "Choose for each lamp of the group.")):
             self.assertEqual(await post("lamp/sender", lamp=lamp, bridge=bridge), (400, error))
         self.assertEqual((await post("lamp/sender", lamp=OAK))[0], 400)
         self.assertFalse(hub.sent)
 
     async def test_only_the_word_of_the_bridge_counts(self):
         for answers, status, error, now in (([], 503, "North bridge has not confirmed it. Look again in a moment.", NORTH),
-                                            (["this"], 503, "North bridge did not take it. Its log says why.", NORTH), (["this", "other"], 200, None, SOUTH)):
+                                            (["this"], 503, "North bridge did not take it.", NORTH), (["this", "other"], 200, None, SOUTH)):
             hub = home()
             post = await self.serve(hub)
 
@@ -222,7 +222,7 @@ class Choose(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_primary_is_offline(self):
         """The add-on's part is done and kept, and the page says what is not."""
-        text = "North bridge is offline and keeps its own choice. Choose again when it is back."
+        text = "North bridge is offline and keeps its choice. Choose again later."
 
         def offline(raw):
             own = {e["entity_id"] for e in raw["entities"] if e["device_id"] == NORTH}

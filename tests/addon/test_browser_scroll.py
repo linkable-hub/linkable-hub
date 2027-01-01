@@ -257,7 +257,7 @@ class Placing(Maps):
         self.assertLess(base.box_of(button)["y"], 300)                             # in sight without scrolling
         button.click()
         with page.expect_file_chooser() as chooser:
-            page.get_by_role("dialog").get_by_role("button", name="A picture of my own").click()
+            page.get_by_role("dialog").get_by_role("button", name="My own picture").click()
         chooser.value.set_files({"name": "p.jpg", "mimeType": "image/jpeg", "buffer": property_picture.photo(self.browser)})
         expect(page.get_by_text("18 left")).to_be_visible()
         expect(page.get_by_text("Not on the picture yet: 4 bridges, 14 lamps")).to_be_visible()
@@ -305,7 +305,7 @@ class Placing(Maps):
         page.get_by_role("dialog").get_by_role("button", name="Satellite or street map").click()
         expect(page.get_by_role("button", name="Place lamps and bridges")).to_have_count(0)       # first a service
         page.get_by_label("Address", exact=True).fill(OWN["url"])
-        page.get_by_label("Whose pictures these are").fill(OWN["credit"])
+        page.get_by_label("Copyright line").fill(OWN["credit"])
         page.locator("[data-k=source-own]").click()
         expect(page.get_by_text("Place your bridges first")).to_be_visible()
 
@@ -314,7 +314,7 @@ class Placing(Maps):
         self.home(raw)
         page = self.open(updates=False, lamps=False)
         expect(self.node(page, "Test bridge")).to_be_visible()
-        expect(page.get_by_text("No lamps yet, only bridges.")).to_be_visible()
+        expect(page.get_by_text("No lamps yet")).to_be_visible()
         expect(page.get_by_text("All numbers")).to_have_count(0)
         page.goto(self.url + "#/bridges")
         expect(page.get_by_role("link", name="Network map")).to_be_visible()

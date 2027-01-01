@@ -321,7 +321,7 @@ class NotAdded(Case):
                 await hub.rekey.give(self.id, [NORTH, SOUTH])
             hub.networks.set_change(self.id, bridges={})
             await hub.rekey.give(self.id, [NORTH])
-            with self.assertRaisesRegex(pairing.Problem, "linked to one that is not added"):       # says what helps
+            with self.assertRaisesRegex(pairing.Problem, "Add the bridge it is linked to"):       # says what helps
                 await self.move(1)
             hub.networks.set_change(self.id, lamps={l.number: "said" for l in lamps})
             self.assertEqual(self.page["apart"], [{"name": "BLE Bridge South", "sure": sure}])
@@ -334,7 +334,7 @@ class NotAdded(Case):
         hub = self.home()
         hub.start_over.remove(SOUTH)
         self.assertEqual(hub.pairing.bridge_problem(NORTH), "apart")
-        hub._set(hub.world.sensors[NORTH]["FastCon pairing"], "on|heard=9/3/1/0/0/0/0/0/0/0;")
+        hub._set(hub.world.sensors[NORTH]["FastCon pairing"], "on|heard=0/0/0/0/0/0/0/0/0/0;")
         self.assertEqual(hub.pairing.bridge_problem(NORTH), "busy")
         with self.assertRaisesRegex(pairing.Problem, "busy|searching"):
             hub.rekey._check_bridge(NORTH)
@@ -490,7 +490,7 @@ class Whole(Case):
     async def test_a_network_without_a_key(self):
         hub = self.home()
         shed = hub.networks.add("Shed")
-        with self.assertRaisesRegex(NotSaved, "does not know the key"):
+        with self.assertRaisesRegex(NotSaved, "is not saved"):
             hub.networks.new_key(shed)
 
 
@@ -569,7 +569,7 @@ class Halfway(Case):
             await hub.rekey.said(self.id, 3, True)
         self.assertEqual(self.page["lamps"][3], "unclear")
         await hub.rekey.check(self.id, 3)
-        with mock.patch.object(rekey, "SAID_S", 0), self.assertRaisesRegex(pairing.Problem, "too long ago"):
+        with mock.patch.object(rekey, "SAID_S", 0), self.assertRaisesRegex(pairing.Problem, "Too long ago"):
             await hub.rekey.said(self.id, 3, True)
         await hub.rekey.check(self.id, 3)
         await hub.rekey.said(self.id, 3, True)
@@ -662,7 +662,7 @@ class Halfway(Case):
             del raw["esphome_services"][f"ble_bridge_{side}_fastcon_lamp_identify"]
         hub = await self.begin(raw=raw)
         hub.quiet.add(1)
-        with self.assertRaisesRegex(pairing.Problem, "none can make it blink"):
+        with self.assertRaisesRegex(pairing.Problem, "or can make it blink"):
             await hub.rekey.check(self.id, 1)
         with self.assertRaises(pairing.Problem):
             await hub.rekey.said(self.id, 1, True)
@@ -823,7 +823,7 @@ class Bridges(Case):
         for keys in ({1: OTHER}, {1: OTHER, 2: "11112222"}):
             hub.rings[SOUTH].keys = dict(keys)
             hub.tell_ring(SOUTH)
-            with self.assertRaisesRegex(pairing.Problem, "did not confirm that it has the key of this network"):
+            with self.assertRaisesRegex(pairing.Problem, "did not confirm this network's key"):
                 await hub.rekey.give(self.id, [SOUTH])
             self.assertEqual((hub.rings[SOUTH].keys, hub.rings[SOUTH].active, self.change.bridges), (keys, 1, {}))
 
@@ -1150,7 +1150,7 @@ class Bridges(Case):
                 await real(held[0])
             await real(call)
         hub._send = send
-        with self.assertRaisesRegex(pairing.Problem, "did not confirm that it has"):
+        with self.assertRaisesRegex(pairing.Problem, "did not confirm this network's key"):
             await hub.rekey.update(self.id, SOUTH)
         self.assertEqual((len(held), ring.keys, ring.active, list(self.change.bridges)), (2, {1: OTHER}, 1, [NORTH]))
 
@@ -1190,7 +1190,7 @@ class Bridges(Case):
             await self.move(n)
         ring.keys[5], ring.lights[77] = OTHER, 1
         hub.tell_ring(NORTH)
-        self.assertIn("still uses the key", (await hub.rekey.finish(self.id, []))[NORTH])
+        self.assertIn("uses the key for an unknown lamp", (await hub.rekey.finish(self.id, []))[NORTH])
         self.assertFalse(hub.rekey._sure(NORTH))
 
     async def test_one_bridge_in_doubt_does_not_hold_the_others(self):
@@ -1303,7 +1303,7 @@ class Bridges(Case):
             await self.move(n)
         ring.keys = {1: OTHER, 2: KEY, 3: self.new}
         left = await hub.rekey.finish(self.id, [])
-        self.assertIn("did not confirm which key is which", left[NORTH])
+        self.assertIn("did not confirm its keys", left[NORTH])
         self.assertEqual(sorted(ring.keys), [1, 2, 3])
         self.assertEqual(await hub.rekey.finish(self.id, []), {})            # now it has found out
         self.assertEqual(ring.keys, {1: OTHER, 3: self.network.key.hex()})
@@ -1343,7 +1343,7 @@ class Bridges(Case):
         hub.tell_ring(NORTH)
         hub.networks.new_key(self.id)
         self.copy()
-        with self.assertRaisesRegex(pairing.Problem, "Porch and Tool shed in Shed both have number 3.*one key for each number"):
+        with self.assertRaisesRegex(pairing.Problem, "Porch and Tool shed \\(Shed\\) both have number 3.*reaches both"):
             await hub.rekey.give(self.id, [NORTH])
         self.assertEqual((ring.keys, ring.active, ring.lights, self.change.bridges), ({1: OTHER, 2: KEY}, 1, {}, {}))
         hub.networks.remove(shed, [3])
@@ -1503,7 +1503,7 @@ class End(Case):
         await hub.rekey.give(self.id, [NORTH])
         await self.move(1)
         left = await hub.rekey.finish(self.id, [])
-        self.assertIn("still uses the key", left[NORTH])
+        self.assertIn("uses the key for an unknown lamp", left[NORTH])
         self.assertEqual(self.network.key.hex(), KEY)                        # it is not over, and nothing is lost
         hub.rekey.leave_out(self.id, NORTH)
         self.assertEqual(await hub.rekey.finish(self.id, []), {})
@@ -1805,7 +1805,7 @@ class Files(Case):
         await hub.rekey.finish(self.id, [])
         mesh = importers.read(text)[0]
         self.assertEqual([t["id"] for t in importers.targets(hub.networks, mesh)], [None])
-        with self.assertRaisesRegex(NotSaved, "over here"):
+        with self.assertRaisesRegex(NotSaved, "before the key change of Garden ended"):
             server.bring(hub.networks, mesh, None, "Garden", (), ())
 
     async def test_a_file_from_the_middle_into_an_older_add_on(self):
@@ -1869,7 +1869,7 @@ class Rescue(Case):
     async def go_on(self):
         """What the page asks for, until the end."""
         hub = self.hub
-        with self.assertRaisesRegex(pairing.Problem, "Give it to your bridges first"):       # a lamp may have it
+        with self.assertRaisesRegex(pairing.Problem, "Give it to your bridges and check them first"):       # a lamp may have it
             await hub.rekey.turn(self.id, True)
         await hub.rekey.give(self.id, [NORTH, SOUTH])
         for n, word in self.page["lamps"].items():
@@ -2171,7 +2171,7 @@ class Requests(Case):
         hub = await self.begin([NORTH])
         client, go = await self.client(hub), asyncio.Event()
         for error, end in ((None, {"answer": {"done": 1}}), (pairing.Problem("Not now."), {"error": "Not now."}), (NotReady(), {"error": "Home Assistant did not take it. Try again."}),
-                           (ZeroDivisionError("a secret"), {"error": "Something went wrong in the add-on."})):
+                           (ZeroDivisionError("a secret"), {"error": "Something went wrong in the app."})):
             async def update(*_):
                 await go.wait()
                 if error:
@@ -2192,7 +2192,7 @@ class Requests(Case):
             self.assertEqual([s["id"] for s in hub.steps[:-1]], ["x"] + [str(n) for n in range(10, 30)])     # one that works is never dropped
             await hub.stop()                                                 # and the add-on can end
             await asyncio.sleep(0.01)
-        self.assertEqual(hub.steps[-1]["error"], "The add-on was stopped.")
+        self.assertEqual(hub.steps[-1]["error"], "The app was stopped.")
 
     async def test_the_whole_way(self):
         hub = self.home(lamps=[OAK, PORCH])

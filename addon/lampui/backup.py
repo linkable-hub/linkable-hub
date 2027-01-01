@@ -50,11 +50,11 @@ def write(saved, networks, jpeg, password=None):
 
 
 def _damaged():
-    return brmesh.ExportError("this file is damaged or was changed: it cannot be read")
+    return brmesh.ExportError("this file is damaged")
 
 
 def _newer():
-    return brmesh.ExportError("this file is from a newer version of the add-on. Update the add-on first")
+    return brmesh.ExportError("this file is from a newer app version. Update the app first")
 
 
 def _short(table):
@@ -76,7 +76,7 @@ def read(text, password=None):
     text = text.removeprefix("\ufeff")
     data = read_object(text, BACKUP)
     if data is None:
-        raise brmesh.ExportError("this file only has networks. Open it under Networks, Import" if read_object(text, FORMAT) else "this is not a backup of this add-on")
+        raise brmesh.ExportError("this file only has networks. Open it under Networks, Import" if read_object(text, FORMAT) else "this is not a backup of this app")
     number = data.get("version")
     if type(number) is not int or number < 1:
         raise _damaged()
@@ -90,7 +90,7 @@ def read(text, password=None):
     if type(saved) is not dict or jpeg is not None and type(jpeg) is not str:
         raise _damaged()
     if any(type(saved.get(k)) in (dict, list) and len(saved[k]) > MAX_ENTRIES for k in MINE):
-        raise brmesh.ExportError("this file has more entries than a home can have, so it is not used")
+        raise brmesh.ExportError("this file has too many entries")
     tables, bad = clean({k: v for k, v in saved.items() if k in MINE})
     tables, all_of_them = {k: _short(tables[k]) for k in MINE}, tables
     bad += sum(len(all_of_them[k]) - len(tables[k]) for k in MINE)

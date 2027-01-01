@@ -24,14 +24,14 @@ class Networks(test_browser.Browser):
         page.get_by_role("textbox", name="Name of the network").fill("Garden")
         page.get_by_role("button", name="Save", exact=True).click()
         page.get_by_role("link", name="Show networks").click()
-        expect(page.get_by_text("Key saved: yes")).to_be_visible()
+        expect(page.get_by_text("Key saved")).to_be_visible()
         self.shot(page, "networks")
         page.get_by_role("link", name="Garden").click()
         expect(page.get_by_role("heading", name="Garden")).to_be_visible()
         return page
 
     def read(self, page, text):
-        page.get_by_label("Choose the file").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": text.encode()})
+        page.get_by_label("Choose file").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": text.encode()})
 
     def look(self, page, name=None):
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
@@ -65,12 +65,12 @@ class Networks(test_browser.Browser):
                 self.look(page, "picked")
                 page.get_by_role("button", name="Remove 2 lamps").click()
                 dialog = page.get_by_role("dialog")
-                for text in ("Oak 1, Porch", "not reset", "still react to the BRMesh app", "stay reserved"):
+                for text in ("Oak 1, Porch", "They are not reset", "the BRMesh app and other bridges still reach them", "stay reserved"):
                     expect(dialog).to_contain_text(text)
                 self.look(page, "remove")
                 self.assertEqual(self.sent("networks/remove"), [])
                 self.confirm(page, "Remove lamps")
-                expect(dialog).to_contain_text("Home Assistant still shows them")
+                expect(dialog).to_contain_text("Delete these light_ids in ESPHome, then flash the bridge.")
                 block = dialog.get_by_role("textbox").input_value()
                 self.assertEqual(["light_id: 1" in block, "light_id: 3" in block, "light_id: 4" in block], [True, True, False])
                 self.look(page, "delete-yaml")
@@ -81,19 +81,19 @@ class Networks(test_browser.Browser):
                 self.look(page, "removed")
                 page.get_by_role("button", name="Put back: Oak 1").click()
                 expect(page.locator(".saved b")).to_have_text(["1", "4"])
-                page.get_by_role("button", name="This lamp was reset or thrown away: Porch").click()
+                page.get_by_role("button", name="Free number 3: Porch").click()
                 expect(dialog).to_contain_text("Only if Porch was reset or thrown away.")
                 self.look(page, "free")
                 self.confirm(page, "Free the number")
-                expect(page.get_by_text("Number 3 is not reserved any more. A light in Home Assistant still uses it.")).to_be_visible()
+                expect(page.get_by_text("Number 3 is freed. A light in Home Assistant still uses it.")).to_be_visible()
                 self.look(page, "freed")
                 expect(page.get_by_role("heading", name="Off the list")).to_have_count(0)
                 self.assertEqual([len(self.sent(f"networks/{p}")) for p in ("remove", "put-back", "free")], [1, 1, 1])
                 page.goto(self.url + "#/pair")
                 page.get_by_role("textbox", name="Lamp number").fill("4")
-                expect(page.get_by_text("This number is in use. Choose a free one.")).to_be_visible()
+                expect(page.get_by_text("In use. Try another.")).to_be_visible()
                 page.get_by_role("textbox", name="Lamp number").fill("3")                # Porch in Home Assistant has it still
-                expect(page.get_by_text("This number is in use. Choose a free one.")).to_be_visible()
+                expect(page.get_by_text("In use. Try another.")).to_be_visible()
                 page.context.close()
                 self.doCleanups()
                 self.setUp()
@@ -105,14 +105,14 @@ class Networks(test_browser.Browser):
         self.confirm(page, "Remove lamp")
         page.get_by_role("dialog").get_by_role("button", name="Close").click()
         for why, text in (({}, "Number 4 is free."),
-                          ({"why": "list", "names": []}, "Number 4 is free after the next search. The bridge still names it from its last pairing."),
-                          ({"why": "network", "names": ["<i>Terrace</i>", "Shed"]}, "It stays in use in <i>Terrace</i>, Shed."),
-                          ({"why": "doubt", "names": []}, "Number 4 is still in doubt: a pairing with it had no clear end."),
-                          ({"why": "nobody", "names": []}, "Number 4 is not reserved any more.")):
+                          ({"why": "list", "names": []}, "Number 4 is free after the next search."),
+                          ({"why": "network", "names": ["<i>Terrace</i>", "Shed"]}, "Number 4 is free here, but used in <i>Terrace</i>, Shed."),
+                          ({"why": "doubt", "names": []}, "Number 4 is still in doubt."),
+                          ({"why": "nobody", "names": []}, "Number 4 is freed.")):
             with self.subTest(text):
                 used.clear()
                 used.update({"4": why} if why else {})
-                page.get_by_role("button", name="This lamp was reset or thrown away: <b>Gate</b>").click()
+                page.get_by_role("button", name="Free number 4: <b>Gate</b>").click()
                 self.confirm(page, "Free the number")
                 expect(page.get_by_text(text)).to_be_visible()
                 self.look(page)
@@ -124,7 +124,7 @@ class Networks(test_browser.Browser):
         page.get_by_role("dialog").get_by_role("button", name="Close").click()
         page.goto(self.url + "#/pair")
         page.get_by_role("textbox", name="Lamp number").fill("4")
-        expect(page.get_by_text("This number is in use. Choose a free one.")).to_be_visible()
+        expect(page.get_by_text("In use. Try another.")).to_be_visible()
         expect(page.get_by_role("button", name="Search")).to_be_disabled()
 
     def test_the_card_on_the_page_of_the_lamp(self):
@@ -154,7 +154,7 @@ class Networks(test_browser.Browser):
         page.get_by_role("button", name="Remove Front door from Garden").click()
         self.confirm(page, "Remove lamp")
         page.get_by_role("dialog").get_by_role("button", name="Close").click()
-        expect(page.get_by_text("This lamp is not on the list with this number any more.", exact=False)).to_be_visible()
+        expect(page.get_by_text("Off the list. Delete it in ESPHome, too.", exact=False)).to_be_visible()
         self.look(page)
         page.get_by_role("button", name="Put back: Front door").click()
         expect(page.get_by_role("button", name="Remove Front door from Garden")).to_be_visible()
@@ -184,7 +184,7 @@ class Networks(test_browser.Browser):
         page.get_by_role("button", name="Remove Porch from Garden").click()
         self.confirm(page, "Remove lamp")
         page.get_by_role("dialog").get_by_role("button", name="Close").click()
-        expect(page.get_by_text("Its light leaves Home Assistant within a minute.", exact=False)).to_be_visible()
+        expect(page.get_by_text("Off the list", exact=True)).to_be_visible()
         page.unroute_all(behavior="wait")
 
     def test_rename_and_remove_the_network(self):
@@ -198,12 +198,12 @@ class Networks(test_browser.Browser):
         page.keyboard.press("Enter")
         expect(page.get_by_role("heading", name="<i>Yard</i>")).to_be_visible()
         page.get_by_role("button", name="Remove network").click()
-        for text in ("Its key is deleted here", "3 lamps go with it", "use Export first"):
+        for text in ("Its key is deleted", "Remove it with 3 lamps", "Export it first", "Its lamps are not reset"):
             expect(dialog).to_contain_text(text)
         self.look(page, "remove-network")
         self.assertEqual(self.sent("networks/delete"), [])
         self.confirm(page, "Remove it with 3 lamps")
-        expect(page.get_by_text("No network is saved yet, so there is nothing to export.")).to_be_visible()
+        expect(page.get_by_text("No networks yet")).to_be_visible()
         expect(page.get_by_role("link", name="Export")).to_have_count(0)
 
     def export(self, page, password=None, keys=True):
@@ -211,7 +211,7 @@ class Networks(test_browser.Browser):
         if not keys:
             page.get_by_role("radio", name="Without the keys").check()
         if password:
-            page.get_by_role("checkbox", name="Protect the file with a password").check()
+            page.get_by_role("checkbox", name="Protect with a password").check()
             page.get_by_label("Password, at least 10 characters").fill(password)
             self.look(page, "export-password")
             page.get_by_role("button", name="Export", exact=True).click()
@@ -222,7 +222,7 @@ class Networks(test_browser.Browser):
         with page.expect_download() as download:
             page.get_by_role("button", name="Export", exact=True).click()
             if keys:
-                expect(page.get_by_role("dialog")).to_contain_text("Whoever has this file can control your lamps. Treat it like a password.")
+                expect(page.get_by_role("dialog")).to_contain_text("Whoever has this file can control your lamps.")
                 self.look(page, "export-confirm")
                 self.confirm(page, "Export")
         self.assertRegex(download.value.suggested_filename, r"^linkable-hub-networks-\d{4}-\d\d-\d\d(-no-keys)?\.json$")
@@ -242,7 +242,7 @@ class Networks(test_browser.Browser):
             self.assertEqual(page.evaluate("JSON.stringify({...localStorage, ...sessionStorage})").find("1234abcd"), -1)
             page.goto(self.url + "#/networks")
             page.goto(self.url + "#/export")                                 # the password is forgotten
-            page.get_by_role("checkbox", name="Protect the file with a password").check()
+            page.get_by_role("checkbox", name="Protect with a password").check()
             self.assertEqual(page.get_by_label("Password, at least 10 characters").input_value(), "")
             page.context.close()
             self.doCleanups()
@@ -264,15 +264,15 @@ class Networks(test_browser.Browser):
             box = page.get_by_label("Password", exact=True)
             box.fill("not the password")
             page.get_by_role("button", name="Open", exact=True).click()
-            expect(page.get_by_text("The password is wrong, or the file was changed.")).to_be_visible()
+            expect(page.get_by_text("Wrong password, or the file was changed")).to_be_visible()
             self.assertIn("400", self.problems.pop())                        # the browser notes the answer
             self.look(page, "import-password")
             box.fill(PASSWORD)
             page.keyboard.press("Enter")
             door = page.get_by_role("group", name="Number 3")
             expect(door).to_contain_text("Same lamp. Different: the name.")
-            self.assertTrue(door.get_by_role("radio", name="Keep what is saved: Door").is_checked())     # nothing is replaced by itself
-            expect(page.get_by_text("1 lamp is saved already, with nothing new.")).to_be_visible()
+            self.assertTrue(door.get_by_role("radio", name="Keep Door").is_checked())     # nothing is replaced by itself
+            expect(page.get_by_text("1 saved already")).to_be_visible()
             door.get_by_role("radio", name="Use the export: Porch").check()
             self.look(page, "conflict")
             page.get_by_role("button", name="Save", exact=True).click()
@@ -295,8 +295,8 @@ class Networks(test_browser.Browser):
     def bring(self, page, text):
         page.goto(self.url + "#/networks")
         page.goto(self.url + "#/import")
-        again = page.get_by_role("button", name="Read another export")
-        expect(again.or_(page.get_by_role("heading", name="Upload an export"))).to_be_visible()      # the page draws one of the two
+        again = page.get_by_role("button", name="Choose another file")
+        expect(again.or_(page.get_by_label("Choose file"))).to_be_visible()      # the page draws one of the two
         if again.count():
             again.click()
         self.read(page, text)
@@ -357,7 +357,7 @@ class Networks(test_browser.Browser):
         expect(page.get_by_text("Same name in Home Assistant")).to_have_count(0)
         page.get_by_role("radio", name="Replace Shed lamp with").check()
         expect(page.get_by_text("Same name in Home Assistant")).to_be_visible()
-        expect(page.get_by_text("Shed lamp is replaced and leaves the list.")).to_be_visible()
+        expect(page.get_by_text("Shed lamp leaves the list.")).to_be_visible()
 
     def test_the_old_number_of_a_moved_lamp(self):
         """The user removed nothing here, so no text may say that."""
@@ -382,36 +382,42 @@ class Networks(test_browser.Browser):
             self.look(page, "moved")
             page.goto(self.url + "#/lamp/light.porch")                       # Home Assistant has a light with the old number
             here = page.locator(".card", has=page.get_by_role("heading", name="Saved in a network"))
-            expect(here).to_contain_text("This lamp is not on the list with this number any more.")
+            expect(here).to_contain_text("Off the list. Delete it in ESPHome, too.")
             self.assertNotRegex(here.inner_text(), "(?i)you remove")
             self.look(page)
             self.bring(page, self.file("Garden", [(3, "Gate")], key="0badf00d"))
-            expect(page.get_by_role("group", name="Number 3")).to_contain_text("Porch had this number and may still have it.")
+            expect(page.get_by_role("group", name="Number 3")).to_contain_text("Porch may still have this number.")
             self.look(page, "moved-import")
             page.context.close()
             self.doCleanups()
             self.setUp()
 
     def test_a_number_in_doubt(self):
+        """Freed, it may still be in use: the page says so, as the server told."""
+        def used(route):
+            answer = route.fetch()
+            route.fulfill(response=answer, json={**answer.json(), "used": {"9": {"why": "light", "names": []}}})
         for width, scheme in ((412, "dark"), (1400, "light"), (412, "light"), (1400, "dark"), (360, "light")):
             page = self.open("#/import", width=width, scheme=scheme)
             self.read(page, self.file("Garden", [(1, "Gate")], key_saved=True, reserved=[{"reason": "pairing_unclear", "number": 9}]))
-            expect(page.get_by_text("No, this file was exported without the keys")).to_be_visible()
+            expect(page.get_by_text("Not in this file")).to_be_visible()
             page.get_by_role("button", name="Save", exact=True).click()
             expect(page.get_by_text("1 new lamp.")).to_be_visible()
             self.bring(page, self.file("Garden", [(1, "Gate"), (9, "Fence")]))
             page.get_by_role("button", name="Save as a new network").click()
             page.get_by_role("dialog").get_by_text("Garden", exact=True).click()
             nine = page.get_by_role("group", name="Number 9")
-            expect(nine).to_contain_text("A pairing with this number had no clear end")
+            expect(nine).to_contain_text("Maybe another lamp's number.")
             expect(nine).to_contain_text("Number 9 stays in doubt.")
             self.look(page, "doubt-import")
             page.goto(self.url + "#/networks")
             page.get_by_role("link", name="Garden").click()
             self.look(page, "doubt")
-            page.get_by_role("button", name="This lamp was reset or thrown away: number 9").click()
+            page.get_by_role("button", name="Free number 9").click()
             self.look(page, "doubt-free")
+            page.route("**/api/networks/free", used)
             self.confirm(page, "Free the number")
+            expect(page.get_by_text("Number 9 is freed. A light in Home Assistant still uses it.")).to_be_visible()
             expect(page.get_by_role("heading", name="Numbers in doubt")).to_have_count(0)
             page.context.close()
             self.doCleanups()

@@ -784,8 +784,8 @@ class Pages(unittest.IsolatedAsyncioTestCase):
         answer = await answer.json()
         self.assertEqual(list(answer), ["refused"])                      # no text, and nothing to download
         text = answer["refused"] + with_names
-        self.assertIn("did not make it", text)
-        self.assertEqual(["without the names" in t for t in (answer["refused"], with_names)], [False, True])
+        self.assertIn("Not made", text)
+        self.assertEqual(["without names" in t for t in (answer["refused"], with_names)], [False, True])
         self.assertNotIn(KEY.hex(), text + "".join(logs.output))
 
     async def test_a_large_bundle_does_not_hold_up_the_lamps(self):

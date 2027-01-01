@@ -135,7 +135,8 @@ For lamps that are in the BRMesh app on Android. The import was tried with expor
    It puts the mesh key into `secrets.yaml` and prints a `light:` block with your lamps. The key is never shown.
 4. Open `fastcon-basic.yaml`. Replace its `light:` block with the printed one.
 5. Check it: `esphome config fastcon-basic.yaml` must end with "Configuration is valid!".
-6. Connect the ESP32 with a USB cable and flash it: `esphome run fastcon-basic.yaml`. Later updates go over Wi-Fi.
+6. Connect the ESP32 with a USB cable and flash it: `esphome run fastcon-basic.yaml`. Later updates go over Wi-Fi,
+   the same way or [from the add-on](addon/DOCS.md#update-a-bridge).
 7. Home Assistant finds the new device by itself (Settings, Devices & services). It asks for the encryption key: that is
    `api_key` from `secrets.yaml`.
 8. **Did it work?** Switch one light in Home Assistant. The lamp should react right away. If not:

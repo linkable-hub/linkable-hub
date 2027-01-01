@@ -398,7 +398,7 @@ def event_lines(events, labels):
 
 def known_secrets(hub):
     """What the add-on knows and nobody else should."""
-    world, keys, words, networks = hub.world or hub.history.world, [], [getattr(hub, "_token", None) or ""], []
+    world, keys, words, networks = hub.world or hub.history.world, [], [getattr(hub, "_token", None) or "", *hub.install.hidden()], []
     for network in hub.networks.all():
         keys += [*network.keys, *(l.device_id for l in network.lamps), *(r.lamp.device_id for r in network.removed.values()), *(u.device_id for u in network.unsure.values())]
     if hub.networks.pending:
@@ -435,8 +435,8 @@ def collect(hub, start, end, names):
         def safe(lines):
             text = "\n".join(lines)
             if known.inside(text):
-                raise Private("The add-on found something private in the file, so it did not make it. This is a mistake in the add-on: please report it. Until it is fixed, " +
-                              ("try it without the names of lamps and bridges." if names else "try a shorter time, or write in your post what happened."))
+                raise Private("Not made: something private was in the file. Please report this. Until then, " +
+                              ("try without names." if names else "try a shorter time."))
             return text
         start_text = safe([
             HEAD, "", f"Time      {when(start)} to {when(end)} UTC ({span(end - start)})", f"Made      {when(now)} UTC",
@@ -541,7 +541,7 @@ def add_routes(app, hub, body, bad):
     async def file(request):
         raw, name = waiting.get(request.match_info["ticket"])
         if raw is None:
-            raise web.HTTPNotFound(reason="This bundle is not there any more. Make it again.")
+            raise web.HTTPNotFound(reason="This file is gone. Make it again.")
         return web.Response(body=raw, headers={"Content-Type": "text/plain; charset=utf-8", "Content-Disposition": f'attachment; filename="{name}"'})
     app.router.add_post("/api/support/info", info)
     app.router.add_post("/api/support/bundle", bundle)

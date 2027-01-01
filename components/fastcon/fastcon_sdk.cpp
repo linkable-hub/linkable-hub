@@ -131,7 +131,7 @@ bool FastconController::send_sdk_(const cmd::Inner &inner) {
   return true;
 }
 
-void FastconController::listen_for_replies_(int32_t seconds, bool until_answered) {
+void FastconController::listen_for_replies_(int32_t seconds, bool until_answered, bool own) {
   if (seconds <= 0)
     return;
 #ifdef USE_LIGHT_SHOWS
@@ -147,6 +147,8 @@ void FastconController::listen_for_replies_(int32_t seconds, bool until_answered
   if (this->pairing_) {
     // Already listening (listen action or an earlier query): extend, never shorten or restart it.
     this->listen_until_answered_ &= until_answered;
+    this->pairing_dirty_ |= this->listen_own_ && !own;
+    this->listen_own_ &= own;
     if (static_cast<int32_t>(until - this->pairing_until_) > 0)
       this->pairing_until_ = until;
     return;
@@ -159,8 +161,11 @@ void FastconController::listen_for_replies_(int32_t seconds, bool until_answered
   this->pairing_ = true;
   this->listen_only_ = true;
   this->listen_until_answered_ = until_answered;
+  this->listen_own_ = own;
+  this->pairing_dirty_ |= !own;  // the counts before it, to compare with those at its end
   this->pairing_until_ = until;
   this->pairing_scan_check_time_ = millis();
+  this->pairing_stats_time_ = millis();  // the next counts in 5 s, not at once
   this->pairing_scan_check_count_ = this->pairing_heard_.adverts;
   this->pairing_set_scanning_(false);
   this->pairing_set_scanning_(true);

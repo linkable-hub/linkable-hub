@@ -22,10 +22,14 @@ Experimental features that live on unreleased branches are listed once they reac
 - **Add-on: pause, time and length of a show.** A running show has Pause and Stop in its row, and how far it is; the Stop bar at the bottom is
   gone. Shows started with a button or an automation appear too, and so do the bridge's own light shows. This needs new firmware on
   the bridge; with an older one there is Stop, and how long the show ran the last time.
-- **A bridge tells its firmware version. Not tried on a real bridge yet.** The FastCon and ELK-BLEDOM packages add a diagnostic sensor, "LinkaBLE firmware".
+- **A bridge tells its firmware version.** The FastCon and ELK-BLEDOM packages add a diagnostic sensor, "LinkaBLE firmware".
   The add-on says when there is newer firmware (not for versions that only changed the add-on), and when a new key or a paired lamp still
   waits for a new flash. The support bundle has the version, too. A bridge tells it after its next flash; without the packages, only if you
   add `linkable_firmware:`, as in the short config in the README. To leave it out: `linkable_firmware: !remove`.
+- **Add-on: update a bridge. Installing from a file was tried on one bridge so far.** Tap the hint about newer firmware. The page shows the steps for ESPHome
+  Device Builder, or installs a firmware file (`firmware.ota.bin`) over Wi-Fi, with encryption or a password. It takes only a file
+  that is for this bridge, and says whether the bridge came back with it. Needs no new firmware. See
+  [Update a bridge](addon/DOCS.md#update-a-bridge).
 - **New lamps without reflashing (`lamp_slots:`, off by default). Not tried on a real lamp or ESP32 yet.** The firmware
   keeps room for up to 32 lamps, 20 in the package `packages/fastcon_lamp_slots.yaml`. Pair a lamp, and its light shows up in
   Home Assistant after one automatic restart of the bridge. Actions add, rename, list and remove lamps. Needs ESPHome 2026.10 or
@@ -91,6 +95,9 @@ Experimental features that live on unreleased branches are listed once they reac
   effects on the first press. See [Flashing lights](README.md#flashing-lights).
 
 ### Fixed
+- **Listening is no longer shown as pairing.** With linked bridges, "FastCon pairing" went `on` every minute, and the add-on said that the
+  bridge was pairing already. The sensor now says `on` for pairing only. With older firmware the add-on tells them apart by the counts; after a
+  restart or a lost connection it can still say "pairing" until that listen ends.
 - **Add-on: Home Assistant shows what is new when it offers an update.** It said "No changelog found".
 - **Add-on: pages no longer jump while you scroll.** With each update the satellite map pushed the page up by its own height, and a finger that was scrolling could lose its
   hold. Now every page stays where it is, also when something above gets longer, and is updated when the scrolling has ended.

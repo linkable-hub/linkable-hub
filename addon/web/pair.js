@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 // Pairs one lamp through a bridge: search, pick one, confirm, see how it went.
-import {h, choose, confirmFirst, icon, lampNumber} from "./util.js";
+import {h, choose, confirmFirst, dialog, icon, lampNumber} from "./util.js";
 import {count} from "./text.js";
 import {card, rows, topBar} from "./parts.js";
 import {showBlock, troubleCard} from "./networks.js";
@@ -9,25 +9,25 @@ import {showBlock, troubleCard} from "./networks.js";
 const NEW = "new";
 const form = {bridge: null, network: null, chosen: false, newName: "", number: "", pick: null, name: "", session: null, busy: false};
 
-const PROBLEM = {actions: "The add-on does not know this bridge's actions yet", cannot: "This bridge has no pairing for this page", offline: "Offline",
-  apart: "It is linked to a bridge that is not added here. Add your other bridges first",
-  busy: "Searching or pairing already"};
+const PROBLEM = {actions: "not ready yet", cannot: "can't pair lamps here", offline: "offline", apart: "add the bridge it is linked to first", busy: "already searching or pairing"};
+
+export const YOURS = "Is it yours? Turn your lamp off and search again. If it's still listed, it isn't.";
 
 export function ending(s) {
   const n = s.number;
-  if (s.state === "stopped") return s.why === "search" ? ["Search stopped", "No lamp was changed."] : ["Pairing stopped", "The lamp had not joined yet. Nothing has changed."];
-  if (s.state === "done") return ["Paired", `The bridge heard the lamp under number ${n}.`];
-  if (s.state === "unknown") return ["No clear end", {
-    wait: `The lamp was offered number ${n}, but the bridge did not hear from it afterwards. It may be paired or not.`,
-    stopped: `The lamp was offered number ${n} before you stopped. It may be paired or not.`,
-    resumed: "The add-on was restarted in the middle. Nobody can say if the lamp is paired.",
-    connection: "The connection was lost in the middle. Nobody can say if the lamp is paired.",
-    lost: "The bridge lost its list in the middle, for example by a restart. Nobody can say if the lamp is paired."}[s.why] || "Nobody can say if the lamp is paired."];
-  return [s.lamps.length ? "Not paired" : "The search did not start", {
-    silent: "The bridge did not react. Check that it is online, then try again.",
-    refused: `The bridge refused. It does that if it already has a lamp with number ${n}, or if it is busy with another scan.`,
-    connection: "Home Assistant could not be reached. Nothing has changed.",
-    quiet: "The lamp did not answer this time. Nothing has changed."}[s.why] || "Nothing has changed."];
+  if (s.state === "stopped") return s.why === "search" ? ["Search stopped", "No lamp was changed."] : ["Pairing stopped", "Nothing changed."];
+  if (s.state === "done") return ["Paired", `Number ${n}`];
+  if (s.state === "unknown") return ["Maybe paired", {
+    wait: `The lamp did not confirm number ${n}.`,
+    stopped: `Stopped while getting number ${n}.`,
+    resumed: "The app restarted.",
+    connection: "The connection was lost.",
+    lost: "The bridge can't say how it ended."}[s.why] || "No clear answer."];
+  return [s.lamps.length ? "Not paired" : "Search did not start", {
+    silent: "No answer. Is the bridge online?",
+    refused: `The bridge refused: number ${n} is taken, or it is busy.`,
+    connection: "No connection to Home Assistant. Nothing changed.",
+    quiet: "No answer. Nothing changed."}[s.why] || "Nothing changed."];
 }
 
 export function pairPage(ctx) {
@@ -48,14 +48,14 @@ export function pairPage(ctx) {
     icon("stop"), s.stopping ? "Stopping…" : text));
 
   if (s?.move) return {top, body: h("div", {class: "page"}, card(null, h("div", {class: "head"}, icon("key"),
-    h("div", null, h("h2", null, `${s.name} is getting another key`), h("p", null, `Network ${s.networkName}`))),
-    h("p", null, "Only one lamp can be paired at a time. Finish this one first."),
-    h("a", {class: "primary", href: `#/rekey/${s.network}`, k: "rekey"}, "Go on with it")))};
+    h("div", null, h("h2", null, `${s.name} is changing keys`), h("p", null, `Network ${s.networkName}`))),
+    h("p", null, "Finish this lamp first."),
+    h("a", {class: "primary", href: `#/rekey/${s.network}`, k: "rekey"}, "Continue")))};
   if (view.networksProblem && !s) return {top, body: h("div", {class: "page"}, troubleCard(ctx))};
   if (!s) return {top, body: h("div", {class: "page"}, setup(ctx, bridges, send))};
   const where = `${s.bridgeName}, network ${s.networkName}`;
   if (s.state === "joining") return {top, foot: stop("Stop"), body: h("div", {class: "page"}, card(null, h("div", {class: "head"}, icon("refresh"),
-    h("div", null, h("h2", null, `Pairing ${s.name}`), h("p", null, where))), h("p", null, `The lamp gets number ${s.number}. This takes up to one minute. Switch the lamp on now and leave it on.`)))};
+    h("div", null, h("h2", null, `Pairing ${s.name}`), h("p", null, where))), h("p", null, "Turn it on. Leave it on.")))};
   if (s.state === "searching" || s.state === "found") return {top, foot: s.state === "searching" && stop("Stop the search"), body: h("div", {class: "page"}, results(ctx, s, where, send))};
 
   const [title, text] = ending(s);
@@ -63,13 +63,12 @@ export function pairPage(ctx) {
     s.state === "done" ? "Pair another lamp" : "Try again");
   const good = s.state === "done";
   return {top, body: h("div", {class: "page"},
-    card(null, h("div", {class: "head"}, icon(good ? "check" : s.state === "stopped" ? "stop" : "warn"), h("div", null, h("h2", null, title), h("p", null, where))), h("p", null, text),
+    card(null, h("div", {class: "head"}, icon(good ? "check" : s.state === "stopped" ? "stop" : "warn"), h("div", null, h("h2", null, title), h("p", null, where))), !good && h("p", null, text),
       good && rows([["Name", s.name], ["Lamp number", String(s.number)]]),
-      s.why === "unsaved" && h("p", {class: "caution between"}, icon("warn"), `This could not be saved in the add-on. Write down the number: ${s.number}.`),
-      s.state === "unknown" && h("p", {class: "between"}, `${s.why === "unsaved" ? "" : `The add-on keeps number ${s.number} for this lamp. `}To be sure, reset the lamp and pair it again with the same number.`),
+      s.why === "unsaved" && h("p", {class: "caution between"}, icon("warn"), `The app could not save it. Write down the number: ${s.number}.`),
+      s.state === "unknown" && h("p", {class: "between"}, `To be sure, reset the lamp and pair it again with number ${s.number}.`),
       !good && again),
-    good && card(null, h("h2", null, "One step is left"), h("p", null, "The ESP32 bridge can pair a lamp, but it only shows lamps that are in its configuration. Add this lamp there and flash the bridge. "
-      + "After that it appears in Home Assistant."), s.why !== "unsaved" && h("button", {type: "button", class: "primary", k: "block", onclick: () => showBlock(act, s.network, s.number)}, "Block for ESPHome")),
+    good && card(null, h("h2", null, "One step is left"), h("p", null, "Add it in ESPHome, then flash the bridge."), s.why !== "unsaved" && h("button", {type: "button", class: "primary", k: "block", onclick: () => showBlock(act, s.network, s.number)}, "Lines for ESPHome")),
     good && h("button", {type: "button", class: "outlined", k: "again", disabled: form.busy, onclick: () => { form.number = ""; send("pair/stop", end); }}, "Pair another lamp"))};
 }
 
@@ -77,8 +76,14 @@ export function pairPage(ctx) {
 function elsewhere(view, bridge, own, number) {
   const names = (bridge?.elsewhere[number] || []).filter(id => !own.includes(id)).map(id => view.networks.find(n => n.id === id)?.name).filter(Boolean);
   return names.length > 0 && h("p", {class: "caution between"}, icon("warn"),
-    `Number ${number} is also in use in the network ${names.join(", ")}. If this bridge reaches that lamp too, choose another number.`);
+    `Number ${number} is also used in ${names.join(", ")}. If this bridge reaches that lamp, choose another number.`);
 }
+
+// How to reset a lamp, for those who need it.
+const missing = () => h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "missing", onclick: () => {
+  const node = dialog("Lamp doesn't show up?", h("ul", {class: "points"}, ["Delete it in the BRMesh app. Close the app.", "Bring it close to the bridge.", "Turn it on only after the search starts."].map(t => h("li", null, t))),
+    h("div", {class: "dialog-end"}, h("button", {type: "button", class: "plain", autofocus: true, onclick: () => node.close()}, "Close")));
+}}, "Lamp doesn't show up?"));
 
 function setup({view, render}, bridges, send) {
   const able = bridges.filter(b => !b.problem), busy = bridges.filter(b => b.problem === "busy");
@@ -96,29 +101,25 @@ function setup({view, render}, bridges, send) {
   const pick = (title, options, current, name) => choose(title, options, current, value => { form[name] = value; form.chosen = true; form.number = ""; render(); });
   const line = (label, text, go) => h("button", {type: "button", class: "option", k: `set-${label}`, onclick: go}, h("span", {class: "grow"}, h("small", null, label), text), icon("down"));
   return [
-    card(null, h("h2", null, "Before you start"), h("ol", {class: "points between"},
-      h("li", null, "Pick a lamp that is close to the bridge."),
-      h("li", null, "Reset it: delete the lamp in the BRMesh app, then turn its power off and leave it off. A new lamp needs no reset."),
-      h("li", null, "Close the BRMesh app, so that it does not answer the lamp first."))),
-    busy.map(b => card({class: "card note"}, icon("warn"), h("div", null, h("p", null, `${b.name} is searching or pairing already. That was not started from this page.`),
+    busy.map(b => card({class: "card note"}, icon("warn"), h("div", null, h("p", null, `${b.name} is busy pairing.`),
       h("button", {type: "button", class: "outlined between", k: `end-${b.id}`, onclick: () => send("pair/end", {bridge: b.id}, true)}, "Stop it")))),
-    card(null, h("h2", null, "Search"),
-      line("Bridge", bridge ? bridge.name : able.length ? "Choose a bridge" : "No bridge can pair right now", () => choose("Bridge",
+    card({k: "setup"},
+      line("Bridge", bridge ? bridge.name : able.length ? "Choose a bridge" : "No bridge can pair", () => choose("Bridge",
         able.map(b => [b.id, b.name]), form.bridge, id => { form.bridge = id; form.number = ""; render(); })),
       bridges.filter(b => b.problem && b.problem !== "busy").map(b => h("p", {class: "quiet"}, `${b.name}: ${PROBLEM[b.problem]}.`)),
-      line("Network", network ? network.name : form.network === NEW ? "A new network" : "Choose a network", () => pick("Network",
-        [...networks.map(n => [n.id, n.name]), [NEW, "A new network", "The add-on does not learn its key."]], form.network, "network")),
-      h("p", {class: "quiet"}, "Choose the network whose key this bridge uses. The add-on cannot check that."),
+      line("The bridge's network", network ? network.name : form.network === NEW ? "A new network" : "Choose a network", () => pick("The bridge's network",
+        [...networks.map(n => [n.id, n.name]), [NEW, "A new network", "Its key is not saved here"]], form.network, "network")),
       form.network === NEW && h("label", {class: "field"}, "Name of the network", h("input", {type: "text", maxlength: 64, k: "new-name", value: form.newName, oninput: e => { form.newName = e.target.value; render(); }})),
-      h("label", {class: "field"}, "Lamp number, from 1 to 255", h("input", {type: "text", inputmode: "numeric", maxlength: 3, k: "number", value: form.number,
+      h("label", {class: "field"}, "Lamp number (1-255)", h("input", {type: "text", inputmode: "numeric", maxlength: 3, k: "number", value: form.number,
         oninput: e => { form.number = e.target.value.trim(); render(); }})),
-      taken && h("p", {class: "bad"}, "This number is in use. Choose a free one."),
+      taken && h("p", {class: "bad"}, "In use. Try another."),
       !taken && elsewhere(view, bridge, [form.network], number),
-      bridge?.unnumbered > 0 && h("p", {class: "caution between"}, icon("warn"), `${count(bridge.unnumbered, "light")} of this bridge ${bridge.unnumbered === 1 ? "has" : "have"} no lamp number here. Make sure that this number is free.`),
+      bridge?.unnumbered > 0 && h("p", {class: "caution between"}, icon("warn"), `${count(bridge.unnumbered, "light")} ${bridge.unnumbered === 1 ? "has" : "have"} no number here. Make sure this one is free.`),
+      h("p", {class: "between"}, "Turn the lamp off."),
       h("button", {type: "button", class: "primary", k: "search", disabled: form.busy || !bridge || !form.network || !valid || taken || (form.network === NEW && !form.newName.trim()),
         onclick: () => send("pair/search", {bridge: form.bridge, network: form.network === NEW ? null : form.network, newNetwork: form.network === NEW ? form.newName : "", number})
           .then(answer => { if (answer) form.chosen = true; })}, icon("search"), "Search"),
-      h("p", {class: "quiet between"}, "A search pairs nothing. It only lists the lamps that answer."))];
+      missing())];
 }
 
 function results({view, act, render}, s, where, send) {
@@ -129,35 +130,29 @@ function results({view, act, render}, s, where, send) {
   const taken = !own && [...(bridge?.used || []), ...(network ? [...network.lamps.map(l => l.number), ...network.unsure, ...network.removed.map(l => l.number)] : [])].includes(number);
   const kind = l => l.typeText || `Kind not known (${l.type})`;
   const go = again => send("pair/join", {session: s.id, lamp: picked.handle, number, name: form.name, again});
-  const second = () => confirmFirst("This lamp is in use", [
-    ...picked.known.map(k => `It is saved as ${k.name}, number ${k.number}, in the network ${k.network}.`),
-    `If you go on, it leaves that place and gets number ${number}.`], "Pair it anyway", () => go(true), true);
-  const pair = () => confirmFirst(`Pair “${form.name.trim()}”?`, [
-    `It gets number ${number} from ${s.bridgeName}, in the network ${s.networkName}.`,
-    `Is it yours? It is this one: ${kind(picked)}, ID ending in ${picked.end}. It could be a neighbor's lamp, or one already in use.`,
-    "Not sure? Cancel, turn your lamp off and search again. If the lamp is still in the list, it is not yours.",
-    "Turn the lamp off now. Switch it on after you confirm: it may answer only for a short time.",
-    "The BRMesh app loses this lamp.",
-    "There is no tested way back yet."], "Pair this lamp", () => picked.known.length ? second() : go(false));
+  const second = () => confirmFirst("Lamp in use", [
+    ...picked.known.map(k => `Saved as ${k.name}, number ${k.number}, in ${k.network}.`),
+    `It leaves that place and gets number ${number}.`], "Pair it anyway", () => go(true), true);
+  const pair = () => confirmFirst(`Pair “${form.name.trim()}” as number ${number}?`, [
+    `${kind(picked)}, ID ending in ${picked.end}.`, YOURS,
+    "The BRMesh app loses it. No tested way back.",
+    "Turn the lamp off, confirm, then turn it on."], "Pair this lamp", () => picked.known.length ? second() : go(false));
   return [
     card(null, h("div", {class: "head"}, icon("search"), h("div", null, h("h2", null, over ? count(s.lamps.length, "lamp") + " found" : "Searching"), h("p", null, where))),
-      h("p", null, !over ? "Switch the lamp on now. The search takes up to one minute, and you can pick a lamp as soon as it is in the list."
-        : s.lamps.length ? "Pick the lamp you want to pair." : s.heard
-          ? "The bridge heard an answer, but it does not say from which lamp. Its firmware may be too old for this page. Or it is a lamp that the bridge cannot pair."
-          : "No lamp answered. Reset the lamp, bring it closer to the bridge and search again."),
-      over && h("button", {type: "button", class: "outlined between", k: "new-search", disabled: form.busy, onclick: () => send("pair/stop", {session: s.id, state: s.state})}, "Search again")),
-    s.lamps.length > 0 && card({class: "card note"}, icon("warn"), h("p", null, "A lamp in this list can be a neighbor's, or one already in use. "
-      + "To check, turn your lamp off and search again: a lamp that is still in the list is not yours.")),
+      h("p", null, !over ? "Turn the lamp on now." : s.lamps.length ? "Pick your lamp." : s.heard ? "Found a lamp this bridge can't pair. Try updating the bridge." : "No lamp answered."),
+      over && h("button", {type: "button", class: "outlined between", k: "new-search", disabled: form.busy, onclick: () => send("pair/stop", {session: s.id, state: s.state})}, "Search again"),
+      !s.lamps.length && missing()),
+    s.lamps.length > 0 && card({class: "card note"}, icon("warn"), h("p", null, YOURS)),
     s.lamps.map(l => h("button", {type: "button", class: "card found", k: `l-${l.handle}`, "aria-pressed": String(l.handle === form.pick), onclick: () => { form.pick = l.handle; render(); }},
       h("span", {class: "badge dark"}, icon("bulb")), h("div", null, h("b", null, kind(l)), h("small", null, `ID ending in ${l.end}`),
         l.known.map(k => h("span", {class: "caution"}, icon("warn"), `In use: ${k.name}, number ${k.number}, ${k.network}`)),
         l.removed.map(t => h("small", null, `Had number ${t.number} in ${t.network}: ${t.name}`)),
         l.tried.map(t => h("small", null, `Tried before with number ${t.number} in ${t.network}`))), icon("right"))),
-    picked && card(null, h("h2", null, "The lamp you picked"), h("p", {class: "quiet"}, `${kind(picked)}, ID ending in ${picked.end}`),
+    picked && card(null, h("h2", null, "Your lamp"), h("p", {class: "quiet"}, `${kind(picked)}, ID ending in ${picked.end}`),
       h("label", {class: "field"}, "Name", h("input", {type: "text", maxlength: 64, k: "lamp-name", value: form.name, oninput: e => { form.name = e.target.value; render(); }})),
-      h("label", {class: "field"}, "Lamp number, from 1 to 255", h("input", {type: "text", inputmode: "numeric", maxlength: 3, k: "lamp-number", value: form.number,
+      h("label", {class: "field"}, "Lamp number (1-255)", h("input", {type: "text", inputmode: "numeric", maxlength: 3, k: "lamp-number", value: form.number,
         oninput: e => { form.number = e.target.value.trim(); render(); }})),
-      taken && h("p", {class: "bad"}, "This number is in use. Choose a free one."),
+      taken && h("p", {class: "bad"}, "In use. Try another."),
       !taken && elsewhere(view, bridge, [s.network, ...[...picked.known, ...picked.tried, ...picked.removed].filter(t => t.number === number).map(t => t.id)], number),
       h("button", {type: "button", class: "primary", k: "pair", disabled: form.busy || !valid || taken || !form.name.trim(), onclick: pair}, "Pair this lamp"))];
 }

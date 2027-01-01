@@ -7,11 +7,11 @@ import {badge, card, fold, rows, signalChip, signalFact, topBar} from "./parts.j
 import {changeNotes, chosenName, facts, pickSender, senderId, senderName} from "./lamp.js";
 
 const WHY = {
-  link: "The same lamp, because the two bridges are linked and both have it with this number.",
-  network: "The same lamp, because both reach it with this number in the same saved network.",
-  user: "The same lamp, because you said so.",
+  link: "Same number, linked bridges.",
+  network: "Same number and network.",
+  user: "You said so.",
 };
-const JUDGED = {confirmed: "Confirmed", different: "The lamp shows something else", no_answer: "No answer", asking: "Asking"};
+const JUDGED = {confirmed: "Confirmed", different: "Lamp shows something else", no_answer: "No answer", asking: "Asking"};
 const numberOf = light => light.number ? `number ${light.number}` : "number not known";
 
 // One bridge that hears a lamp: a line with the signal, and the rest behind an arrow. mark: beside the name; more: further details.
@@ -38,7 +38,7 @@ export function waysCard(ctx, lamp) {
       h("button", {type: "button", class: "plain", k: `apart-${w.id}`, "aria-label": `Not the same lamp: ${w.name}, ${w.bridge}`, onclick: () => apart(w)}, "Not the same lamp"))]]; };
   return card({"aria-labelledby": "ways"}, titled(act, lamp, {id: "ways"}, `${lamp.ways.length} bridges reach this lamp`),
     rows([["Send commands from", [pinned ? [chosenName(lamp), h("small", null, "your choice")] : ["Automatic", h("small", null, `now ${now}`)], changeNotes(lamp)], iconButton("edit", "Choose the bridge", () => pickSender(ctx, lamp))]]),
-    pinned && pinned !== used && h("p", {class: "caution"}, icon("warn"), `${pinned.bridge} can't reach the lamp now. Until it can, commands go through ${used.bridge}.`),
+    pinned && pinned !== used && h("p", {class: "caution"}, icon("warn"), `${pinned.bridge} can't reach it now. Meanwhile ${used.bridge} sends.`),
     lamp.sender?.note && h("p", {class: "caution"}, icon("warn"), lamp.sender.note),
     lamp.ways.map(w => heardLine(w, ctx, w.id, {mark: mark(w), more: details(w)})),
     lamp.signals.map(s => heardLine(s, ctx, `${lamp.id}|${s.device}`, {mark: mark(s), more: h("p", {class: "quiet"}, "Hears the lamp, but has no light for it.")})));
@@ -60,11 +60,11 @@ export function sameLinks({view, act}, lamp) {
     h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: `undo-${n.lamps[0].id}`, "aria-label": `Undo: not the same lamp as ${n.lamps.map(l => l.name).join(", or ")}`,
       onclick: () => act.same(n.pairs, null)}, "Undo")))),
   could.length > 0 && h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "same", onclick: () => choose("The same lamp as",
-    could.map(l => [l.id, l.name, `${l.bridge}, ${numberOf(l)}`]), undefined, id => act.same([[lamp.id, id]], true))}, "Another bridge has this lamp too"))];
+    could.map(l => [l.id, l.name, `${l.bridge}, ${numberOf(l)}`]), undefined, id => act.same([[lamp.id, id]], true))}, "Same lamp at another bridge"))];
 }
 
 export const sameNote = view => view.questions.length > 0 && h("div", {class: "tell"},
-  h("p", null, view.questions.length === 1 ? "One lamp may be listed twice." : `${view.questions.length} lamps may be listed twice.`),
+  h("p", null, view.questions.length === 1 ? "One lamp, listed twice?" : `${view.questions.length} lamps listed twice?`),
   h("a", {class: "plain", href: "#/same", k: "same"}, "Check"));
 
 export function samePage({view, act}) {
@@ -85,15 +85,13 @@ export function samePage({view, act}) {
     return h("div", {class: "part", role: "group", "aria-label": about}, h("ul", {class: "twins"}, q.lights.map(l => h("li", null, badge({...l, shown: null}, "normal"),
       h("span", {class: "about"}, h("a", {href: `#/lamp/${encodeURIComponent(l.lamp)}`, k: `q-${id}-${l.id}`}, l.name), h("span", {class: "quiet"}, [l.bridge, l.area].filter(Boolean).join(" · "))),
       blinks(l) && iconButton("eye", `Identify ${l.name}, ${l.bridge} (blinks)`, () => act.identify([l.lamp]))))),
-    h("p", {class: "quiet"}, q.why === "number" ? "Both have the same number, but that can also be two lamps in two networks." : "Both have the same name, but a number is missing."),
+    h("p", {class: "quiet"}, q.why === "number" ? "Same number, maybe in two networks" : "Same name, a number is missing"),
     h("div", {class: "links-row"}, h("button", {type: "button", class: "tonal", k: `yes-${id}`, "aria-label": `These are the same lamp: ${about}`, onclick: () => answer([q], true)}, "These are the same lamp"),
       h("button", {type: "button", class: "tonal", k: `no-${id}`, "aria-label": `Not the same lamp: ${about}`, onclick: () => answer([q], false)}, "Not the same lamp")));
   };
-  const all = (some, names) => confirmFirst(`All ${some.length} are the same?`, [`Say yes only if ${names} control the same lamps.`,
-    "Each two lights become one lamp on this page. Nothing changes in Home Assistant.", "You can undo it for each lamp, on its page."], "All are the same", () => answer(some, true));
-  const body = !view.questions.length ? h("p", {class: "empty"}, "Nothing to check. No lamp seems to be listed twice.") : h("div", {class: "page"},
-    card(null, h("p", null, "Two bridges may control the same lamp. The add-on can't be sure here, so please tell it."),
-      h("p", {class: "quiet"}, "To find out, let one blink or switch it, and see which lamp reacts. You can change your answer later on the lamp's page.")),
+  const all = (some, names) => confirmFirst(`All ${some.length} are the same?`, [`Only if ${names} control the same lamps.`, "You can undo it per lamp."], "All are the same", () => answer(some, true));
+  const body = !view.questions.length ? h("p", {class: "empty"}, "Nothing to check") : h("div", {class: "page"},
+    h("p", {class: "quiet"}, "Tap the eye to see which lamp blinks."),
     [...pairs].map(([key, some]) => {
       const names = JSON.parse(key).join(" and "), numbered = some.filter(q => q.why === "number");
       return card(null, h("h2", null, names), some.map(one), numbered.length > 1 && h("div", {class: "part links"},

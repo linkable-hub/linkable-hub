@@ -5,6 +5,7 @@
 // the area, but not the address under which Home Assistant is opened. Only a service that asks for that ("named": OpenStreetMap) gets it, without the page.
 import {h, choose, confirmFirst, iconButton, say, toast} from "./util.js";
 import {card} from "./parts.js";
+import {count} from "./text.js";
 import {carry} from "./property.js";
 
 const TILE = 256, WORLD = 40075016.685578488, LEVELS = 22;        // LEVELS as in imagery.py
@@ -111,7 +112,7 @@ let slow = 0;
 function tell() {
   const all = [...results.values()], has = kind => all.includes(kind), {name} = context.view.map.satellite.source || {};
   clearTimeout(slow);
-  const text = has("bad") ? has("good") ? "Some pictures did not come." : `No pictures come from ${name}. You may be offline, or the service is down or blocked. Your lamps still work.`
+  const text = has("bad") ? has("good") ? "Some pictures did not come." : `No pictures from ${name}. Are you online?`
     : has("wait") ? "" : all.length && !has("good") ? `${name} has no picture of this area.` : "";
   if (has("wait") && !has("bad")) slow = setTimeout(() => write("Loading pictures…"), SLOW_MS);
   write(text, has("bad"));
@@ -231,7 +232,7 @@ export function frame(width, svg, scene) {
   const about = context.view.map.satellite.source, height = Math.round(Math.max(300, Math.min(innerHeight * (width < 700 ? .62 : .72), width)));
   if (!L && !failed) load();
   if (!box) {
-    box = h("div", {class: "ground", k: "ground", role: "application", "aria-label": "Map. The arrow keys move it, plus and minus zoom."});
+    box = h("div", {class: "ground", k: "ground", role: "application", "aria-label": "Map: arrow keys move, plus and minus zoom"});
     note = h("div", {class: "ground-note", role: "status"});
   }
   box.style.height = `${height}px`;
@@ -262,10 +263,10 @@ async function save(id, ask, keep) {
   const spot = moved.get(id), bridge = things.find(t => t.id === id && t.kind === "bridges"), before = context.view.map.ground[id];
   if (ask && bridge && before && spot && !same(before, spot)) {
     let answer = null;
-    const node = choose("Did you move the bridge itself, or only correct the map?", [[true, `I moved ${bridge.name}`, "What it measured before turns gray, because it no longer fits the new place."],
-      [false, "I only corrected the map", "Its numbers stay as they are."]], undefined, value => { answer = value; });
+    const node = choose("Did the bridge itself move?", [[true, `I moved ${bridge.name}`, "Old measurements turn gray"],
+      [false, "No, only its place on the map was wrong"]], undefined, value => { answer = value; });
     await new Promise(end => node.addEventListener("close", end));
-    if (answer === null && keep) toast("Saved as a correction of the map.");
+    if (answer === null && keep) toast("Saved as a correction.");
     else if (answer === null) { saving.delete(id); moved.delete(id); context.render(); return; }
     await send(id, spot, Boolean(answer));
   } else await send(id, spot, false);
@@ -286,8 +287,8 @@ function put(id, spot, wait = 0) {
 
 function drop(spot) {
   const one = next();
-  if (!one) { toast("Tap a lamp or a bridge first, then its place."); return; }
-  if (map.getZoom() < NEAR) { toast("Zoom in first, until you see your house."); return; }
+  if (!one) { toast("Tap a lamp or bridge first."); return; }
+  if (map.getZoom() < NEAR) { toast("Zoom in to your house first."); return; }
   picked = null;
   later.delete(one.id);
   put(one.id, spot);
@@ -299,12 +300,12 @@ export function movableGround(thing) {
     drop: (by, middle) => {
       const area = box.getBoundingClientRect();
       if (middle.x < area.left || middle.x > area.right || middle.y < area.top || middle.y > area.bottom) return;       // let go beside the map: it stays where it was
-      if (map.getZoom() < NEAR && !thing.spot) { toast("Zoom in first, until you see your house."); return; }
+      if (map.getZoom() < NEAR && !thing.spot) { toast("Zoom in to your house first."); return; }
       picked = null;
       put(thing.id, map.containerPointToLatLng([middle.x - area.left, middle.y - area.top]));
     },
     step: (x, y, far) => {
-      if (map.getZoom() < NEAR && !thing.spot) { toast("Zoom in first, until you see your house."); return; }
+      if (map.getZoom() < NEAR && !thing.spot) { toast("Zoom in to your house first."); return; }
       const by = far ? FAR_STEP : STEP, at = thing.spot ? map.latLngToContainerPoint([thing.spot.lat, thing.spot.lon]) : map.getSize().divideBy(2);
       picked = thing.id;
       if (unsaid && unsaid !== thing.id) settle();
@@ -322,9 +323,8 @@ export function groundBar(render) {
   const one = next(), bridges = things.filter(t => t.kind === "bridges"), first = one?.kind === "bridges" && !one.spot, group = first ? bridges : things.filter(t => t.kind === "lamps");
   const {home: start} = context.view.map.satellite, placed = group.filter(t => t.spot).length, left = things.filter(t => !t.spot).length;
   return h("div", {class: "card placing"}, h("h2", null, first ? things.some(t => t.kind === "lamps" && !t.spot) ? "Place your bridges first" : "Place your bridges" : left ? "Place your lamps" : "Correct the places"),
-    h("p", {role: "status"}, one ? `Tap where ${one.name} is.${one.spot ? "" : ` ${placed} of ${group.length} placed.`}` : left ? `${left} left without a place. Tap one below, then its place.` : "Everything has its place. Drag to correct it."),
-    !start && left > 0 && h("p", {class: "quiet"}, "Home Assistant doesn't say where your home is. Move the map there and zoom in."),
-    start && h("p", {class: "quiet"}, "Where your home is comes from your Home Assistant settings."),
+    h("p", {role: "status"}, one ? `Tap where ${one.name} is.${one.spot ? "" : ` ${placed} of ${group.length} placed.`}` : left ? `${left} left. Tap one below, then its place.` : "All placed. Drag to correct."),
+    !start && left > 0 && h("p", {class: "quiet"}, "Move the map to your home and zoom in."),
     h("div", {class: "links-row"}, one && !one.spot && h("button", {type: "button", class: "tonal", k: "later", onclick: () => { later.add(one.id); picked = null; render(); }}, "Skip"),
       one?.spot && h("button", {type: "button", class: "tonal", k: "take-off", onclick: () => { picked = null; put(one.id, null); }}, "Take it off the map"),
       h("button", {type: "button", class: "tonal", k: "placing-done", onclick: () => { done(); render(); }}, "Done")));
@@ -344,26 +344,24 @@ export function sourceCard({view, act, render}) {
     if (await act.call("map/source", {source: to, forget: false})) tidy = false;
     render();
   };
-  const sees = (name, near, named) => near ? `The map pictures come from ${name}, a server in your own network.`
-    : `The map pictures come from ${name}. That service learns your internet address and where your home is, because the map opens there.${named ? " It also learns the address at which you open Home Assistant: its rules ask for that." : ""}`;
+  const sees = (name, near, named) => near ? `Pictures from ${name}, in your own network`
+    : `${name} learns your internet address and where your home is.${named ? " And the address of your Home Assistant." : ""}`;
   if (now && !tidy) {
     return card({class: "card photo-card"}, h("h2", null, now.drawn ? "Street map" : now.id === "own" ? "Map" : "Satellite map"), h("p", null, sees(now.name, now.near, now.named)),
-      h("p", {class: "quiet"}, "The places of your lamps and bridges stay in the add-on. They are not in exports, support bundles or logs, but in Home Assistant's backups of this add-on."),
       h("div", {class: "links-row"}, h("button", {type: "button", class: "tonal", k: "source-other", onclick: () => { tidy = true; render(); }}, "Other map service"),
         h("button", {type: "button", class: "tonal", k: "source-off", onclick: () => off(act, render, placed)}, "Turn off")));
   }
   const pick = ({id, name, about, named}) => h("div", {class: "part"}, h("h3", null, name), h("p", null, about), h("p", {class: "quiet"}, sees(name, false, named)),
     h("button", {type: "button", class: "tonal", k: `source-${id}`, onclick: () => turnOn({preset: id})}, now?.id === id ? "Keep this one" : "Turn on"));
-  const theirs = h("p", {class: "quiet"}), name = () => { let host = ""; try { host = new URL(own.url.trim()).hostname; } catch { /* not yet */ } theirs.textContent = sees(host || "that service", false, choices.some(c => c.hosts.includes(host))); };
+  const theirs = h("p", {class: "quiet"}), name = () => { let host = ""; try { host = new URL(own.url.trim()).hostname; } catch { /* not yet */ } theirs.textContent = sees(host || "The service", false, choices.some(c => c.hosts.includes(host))); };
   name();
   return card({class: "card photo-card"}, h("h2", null, "Satellite or street map"),
-    h("p", null, now ? "Choose where the pictures come from." : "Put your lamps and bridges on a satellite picture or a street map that you can move and zoom. It needs a map service on the internet, so it is off until you choose one."),
     choices.map(pick),
-    h("div", {class: "part"}, h("h3", null, "Another map service"), h("p", null, "Use one that you may use. Its own pages say so, and tell the address and the words to show."),
+    h("div", {class: "part"}, h("h3", null, "Another map service"),
       h("label", {class: "field"}, "Address", h("input", {type: "text", maxlength: 600, k: "own-url", value: own.url, spellcheck: "false", autocomplete: "off", autocapitalize: "off",
         oninput: e => { own.url = e.target.value; name(); }})),
-      h("p", {class: "quiet"}, "Either a tile address with {z}, {x} and {y}, or a WMS address with layers=. It has to begin with https. An address in your home network is only for a map server of your own."),
-      h("label", {class: "field"}, "Whose pictures these are", h("input", {type: "text", maxlength: 200, k: "own-credit", value: own.credit, autocomplete: "off", oninput: e => { own.credit = e.target.value; }})),
+      h("p", {class: "quiet"}, "https, with {z}, {x} and {y}, or WMS with layers="),
+      h("label", {class: "field"}, "Copyright line", h("input", {type: "text", maxlength: 200, k: "own-credit", value: own.credit, autocomplete: "off", oninput: e => { own.credit = e.target.value; }})),
       theirs,
       h("button", {type: "button", class: "tonal", k: "source-own", onclick: () => turnOn({url: own.url, credit: own.credit})}, "Turn on")),
     now && h("button", {type: "button", class: "tonal", k: "source-back", onclick: () => { tidy = false; render(); }}, "Cancel"));
@@ -385,5 +383,5 @@ function off(act, render, placed) {
     render();
   };
   if (!placed) { end(true); return; }
-  choose("Turn this map off?", [[false, "Keep the places", "They are there when you turn it on again."], [true, "Forget the places, too", `The add-on deletes where ${placed} lamps and bridges are.`]], undefined, end);
+  choose("Turn this map off?", [[false, "Keep the places"], [true, "Forget the places, too", `${count(placed, "place")} on the map. You cannot undo this.`]], undefined, end);
 }

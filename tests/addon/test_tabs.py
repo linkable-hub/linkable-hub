@@ -310,14 +310,14 @@ class Requests(Web):
         client = await self.client(hub)
         with mock.patch.object(hub, "_send_area", side_effect=[None, hubs.NotReady]):
             answer, _ = await self.send(hub, client, "area", {"lamps": ["light.oak_1", "light.oak_2"], "area": "shed"}, 503)
-        self.assertEqual(answer["error"], "Only 1 of 2 lights were changed. Try again.")
+        self.assertEqual(answer["error"], "Changed 1 of 2 lights. Try again.")
         self.assertEqual([by_name(hub.view(), n)["area"] for n in ("Oak 1", "Oak 2")], ["Shed", "Garden"])
 
         async def gone(_):
             del hub.world.areas["shed"]
         with mock.patch.object(hub, "_send_area", gone):                                     # somebody deletes it meanwhile
             answer, _ = await self.send(hub, client, "area", {"lamps": ["light.oak_1", "light.oak_2"], "area": "shed"}, 503)
-        self.assertEqual(answer["error"], "Only 1 of 2 lights were changed. The area or a light is not in Home Assistant any more.")
+        self.assertEqual(answer["error"], "Changed 1 of 2 lights. The area or a light is gone from Home Assistant.")
 
     async def test_effect_of_lamps_and_groups(self):
         hub = new_home()
@@ -407,10 +407,10 @@ class Requests(Web):
         hub.world.states["light.oak_2"].update(state="unknown", attributes={})
         answer, sent = await self.send(hub, client, "effects/stop", {"lamps": ["light.oak_2"]}, 503)
         self.assertEqual(sent, [])
-        self.assertIn("whether these are on: Oak 2", answer["error"])
+        self.assertIn("Not known for Oak 2", answer["error"])
         answer, sent = await self.send(hub, client, "effects/stop", {"lamps": ["light.oak_1", "light.oak_2"]})
         self.assertEqual((answer["done"], [d["entity_id"] for _, d in sent]), (1, [["light.oak_1"]]))
-        self.assertIn("whether these are on: Oak 2", answer["note"])
+        self.assertIn("Not known for Oak 2", answer["note"])
         await hub.start_effect(["light.oak_2"], "r_jump", 90, None)                          # here an effect must end, but not in white
         _, sent = await self.send(hub, client, "effects/stop", {"lamps": ["light.oak_2"]})
         self.assertEqual(sent, [("turn_off", {"entity_id": ["light.oak_2"]})])
@@ -432,7 +432,7 @@ class Requests(Web):
             self.answers(hub, "light.oak_2", "off")
             answer, sent = await self.send(hub, client, "effects/stop", {"lamps": lamps})
             self.assertEqual([c for c in sent if "light.oak_2" in c[1]["entity_id"]], [off])
-            self.assertEqual((len(sent), answer["note"]), (len(lamps), "Oak 2 stays off, as Home Assistant shows it."))
+            self.assertEqual((len(sent), answer["note"]), (len(lamps), "Oak 2 stays off."))
             self.assertEqual(hub.running, {})
 
     async def test_a_second_effect_on_a_lamp_that_was_switched_off(self):
@@ -473,7 +473,7 @@ class Requests(Web):
                 self.answers(hub, "light.oak_2", "off", after)
                 await asyncio.sleep(0.02)
                 go.set()
-                with self.assertRaisesRegex(hubs.PartlyDone, "Stop was pressed.*Oak 2 stays off"):
+                with self.assertRaisesRegex(hubs.PartlyDone, "Stopped\\..*Oak 2 stays off"):
                     await asyncio.wait_for(start, 5)
             self.assertEqual([c.service for c in hub.sent if c.domain == "light"], ["turn_on", "turn_off"])
 
@@ -487,7 +487,7 @@ class Requests(Web):
         self.assertEqual([s for s, _ in sent], ["turn_off"] * len(sent))
         self.assertEqual(sent[0][1]["entity_id"], ["light.all_oaks"])
         self.assertEqual({i for _, d in sent for i in d["entity_id"]}, {"light.all_oaks", "light.oak_1", "light.oak_10"})
-        self.assertIn("All oaks, Oak 1 stay off, as Home Assistant shows it.", answer["note"])
+        self.assertIn("All oaks, Oak 1 stay off.", answer["note"])
         self.assertEqual(hub.running, {})
 
     # A group with a lamp that has no light of its own: 33. Oak 10 is off.
@@ -504,7 +504,7 @@ class Requests(Web):
         answer, sent = await self.send(hub, client, "effects/stop", {"lamps": ["light.all_oaks"]})
         self.assertEqual([d["entity_id"] for _, d in sent], [["light.all_oaks"], ["light.oak_1"], ["light.oak_10"]])      # the group first
         self.assertEqual(sent[2][0], "turn_off")                                             # it was dark before, and is again
-        self.assertEqual(answer["note"], "Check lamp 33 in All oaks: Home Assistant has no light for that, so nobody knows the look from before.")
+        self.assertEqual(answer["note"], "Check lamp 33 in All oaks: the look from before is not known.")
         self.assertEqual(hub.running, {})
 
     async def test_the_effect_of_a_group_ends_only_with_a_command_to_the_group(self):
@@ -548,7 +548,7 @@ class Requests(Web):
                 raise hubs.NotTaken
             await send(call)
         with mock.patch.object(hub, "_send", refuse), self.assertRaisesRegex(
-                hubs.PartlyDone, "No success with: Oak 10. Try again. Off before, now perhaps on: Oak 10. Check lamp 33"):
+                hubs.PartlyDone, "Not stopped: Oak 10. Try again. Maybe on now, but off before: Oak 10. Check lamp 33"):
             await hub.stop_effect(["light.all_oaks"])
         self.assertEqual(set(hub.running), {"light.oak_10"})
         hub.running["light.all_oaks"] = {**hub.running["light.oak_10"], "look": {"on": True, "brightness": 5, "color": None}}
@@ -580,7 +580,7 @@ class Requests(Web):
             else:
                 await send(call)
         with mock.patch.object(hub, "_send", slow), mock.patch.object(hubs, "STOP_WAIT_S", 0.05):
-            with self.assertRaisesRegex(hubs.PartlyDone, "No answer yet from: All oaks"):
+            with self.assertRaisesRegex(hubs.PartlyDone, "No answer yet: All oaks"):
                 await hub.stop_effect(["light.all_oaks"])
             self.assertEqual(set(hub.running), {"light.all_oaks"})
             yield
@@ -654,7 +654,7 @@ class Requests(Web):
                 self.answers(hub, "light.oak_2", "on", brightness=20)
                 broken += [1] * stop_fails
                 go.set()
-                with self.assertRaisesRegex(*(hubs.NotTaken, "") if end is hubs.NotTaken else (hubs.PartlyDone, "Stop was pressed")) as told:
+                with self.assertRaisesRegex(*(hubs.NotTaken, "") if end is hubs.NotTaken else (hubs.PartlyDone, "Stopped\\.")) as told:
                     await asyncio.wait_for(start, 5)
             stops = [c.data for c in hub.sent if c.domain == "light"]
             look = {"entity_id": ["light.oak_2"], "brightness": 191, "rgb_color": [0, 0, 255]}
@@ -703,7 +703,7 @@ class Requests(Web):
         self.assertEqual((answer.status, [c.service for c in hub.sent]), (200, ["turn_on"]))
         hub.sent.clear()
         let_go()
-        self.assertEqual(((await oak).status, (await (await oak).json())["error"]), (409, "Stop was pressed. The effect was not started."))
+        self.assertEqual(((await oak).status, (await (await oak).json())["error"]), (409, "Stopped. The effect was not started."))
         self.assertEqual((await porch).status, 200)                                          # nobody stopped that one
         self.assertEqual([c.data["light_ids"] for c in hub.sent], [[12]])
 
@@ -747,10 +747,10 @@ class Requests(Web):
         with mock.patch.object(hub, "_send", send), mock.patch.object(hubs, "STOP_WAIT_S", 0.1):
             answer = await self.post(client, "effects/stop", {"lamps": lamps})
             self.assertEqual((answer.status, (await answer.json())["error"]), (
-                503, "Not everything stopped. No success with: Oak 2. Try again. No answer yet from: Oak 10. If the lamps go on, try again."))
+                503, "Not stopped: Oak 2. Try again. No answer yet: Oak 10. Still running? Try again."))
             self.assertEqual(set(hub.running), {"light.oak_2", "light.oak_10"})
             await until(lambda: set(hub.running) == {"light.oak_2"})                          # its answer came after all
-            for lamp, text in (("light.oak_2", "No success with: Oak 2"), ("light.oak_10", "No answer yet from: Oak 10")):
+            for lamp, text in (("light.oak_2", "Not stopped: Oak 2"), ("light.oak_10", "No answer yet: Oak 10")):
                 with self.assertRaisesRegex(hubs.PartlyDone, text):
                     await hub.stop_effect(["light.oak_1", lamp])
 

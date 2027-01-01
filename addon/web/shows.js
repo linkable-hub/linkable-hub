@@ -46,7 +46,7 @@ export function showsPage({view, now, act, starting}) {
       onclick: () => early(name) || does(), disabled: props?.disabled}, icon(name === "resume" ? "play" : name), text);
     return h("li", null, card({class: `card show ${runs ? "playing" : ""}`}, h("div", null, h("h2", null, s.name),
       s.text && h("p", null, s.text),
-      !s.usable && !runs && h("p", {class: "quiet"}, "Home Assistant says this script is not available."),
+      !s.usable && !runs && h("p", {class: "quiet"}, "Not available in Home Assistant"),
       line.textContent && line, bar),
     runs ? h("span", {class: "run"},
       s.canPause && (s.pausedAt ? button("tonal", "resume", "Resume", () => act.resume(s.id)) : button("tonal", "pause", "Pause", () => act.pause(s.id))),
@@ -59,10 +59,8 @@ export function showsPage({view, now, act, starting}) {
   const rows = view.shows.length > 0 && h("ul", {class: "shows"}, shows.map(one)), last = calls.map(one);
   list = rows;
   const body = h("div", {class: "page wide"},
-    view.showsBy === "scripts" && h("p", {class: "quiet"}, "These are Home Assistant scripts. What happens to the lamps afterwards is up to the script."),
-    view.showsBy === "bridge" && h("p", {class: "quiet"}, "The bridge plays these itself. Afterwards the lamps keep the last picture, unless a show says otherwise."),
-    rows ||  h("p", {class: "empty"}, "No shows found. The bridge has none, or the add-on's option show_script_prefix does not match your scripts."),
-    unseen && h("div", {class: "unseen"}, h("p", {class: "quiet"}, "A show that was started somewhere else, for example with a wall switch, may not appear here."),
+    rows ||  h("p", {class: "empty"}, "No shows yet. Have scripts? Check show_script_prefix in the app's settings."),
+    unseen && h("div", {class: "unseen"}, h("p", {class: "quiet"}, "A show started elsewhere may not appear here."),
       h("button", {type: "button", class: "outlined", k: "stop", onclick: act.stop}, icon("stop"), "Stop")),
     h("h2", {class: "between"}, "Order of the lamps"),
     h("ul", {class: "shows"}, last, h("li", null, h("a", {class: "card go", href: "#/order", k: "order"}, h("div", null, h("h2", null, "Lamp order"),
@@ -120,9 +118,7 @@ export function orderPage({view, act, hold, render}) {
   }
 
   return {top: topBar("Lamp order", {back: "#/shows"}), body: h("div", {class: "page"},
-    card({class: "card note"}, icon("warn"), h("p", null, h("b", null, "The bridge does not use this order yet."),
-      " It is saved in the add-on only. Shows and the roll call run in the order that is built into the bridge.")),
-    h("p", {class: "quiet"}, "Drag a lamp by its handle, or use the arrows."),
+    card({class: "card note"}, icon("warn"), h("p", null, h("b", null, "Shows don't use this order yet."))),
     h("ol", {class: "order"}, lamps.map((l, i) => {
       const row = h("li", {class: "card", "data-id": l.id},
         h("span", {class: "handle", onpointerdown: e => drag(e, row), title: "Drag"}, icon("drag")),

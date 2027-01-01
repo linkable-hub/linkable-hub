@@ -18,6 +18,7 @@ import {forgetMap, leaveMap, mapPage} from "./map.js";
 import {samePage} from "./same.js";
 import {forgetStartOver, nothingAdded, restorePage, startOverPage} from "./startover.js";
 import {forgetSupport, supportLink, supportPage} from "./support.js";
+import {forgetUpdate, updatePage} from "./update.js";
 
 const app = document.getElementById("app");
 const POLL_MS = 2000;
@@ -89,7 +90,7 @@ function post(path, data, done, atOnce, again, failed = toast) {
   if (again) { alike.left++; questions.set(key, alike); }
   const send = async () => {
     let good = null;                   // the answer, for those who wait for it
-    const timer = setTimeout(() => ends.abort(), path.startsWith("rekey/") ? 20000 : 60000);       // those answer at once
+    const timer = setTimeout(() => ends.abort(), path.startsWith("rekey/") ? 20000 : path === "update/read" ? 300000 : 60000);       // those answer at once
     try {                              // a show that Stop has ended is not sent any more: its signal is spent
       const response = await fetch(`api/${path}`, {method: "POST", body: JSON.stringify(data),
         headers: {"Content-Type": "application/json", "X-Lamp-Page": "1"}, signal: ends.signal});
@@ -104,7 +105,7 @@ function post(path, data, done, atOnce, again, failed = toast) {
         if (done) toast(done(answer));
       }
     } catch {
-      if (!mine || mine.has(ends)) failed("The add-on did not answer.");
+      if (!mine || mine.has(ends)) failed("The app did not answer.");
     }
     clearTimeout(timer);
     mine?.delete(ends);
@@ -129,7 +130,7 @@ function settle(news) {
     const step = view?.steps?.find(s => s.id === id);
     if (step ? step.working : !news) continue;
     steps.delete(id);
-    if (!step) toast("The add-on was restarted, or this took too long. Look at the page how far it got.");
+    if (!step) toast("Interrupted. Check on the page how far it got.");
     else if (step.error) toast(step.error);
     end(step?.answer ?? null);
   }
@@ -143,12 +144,12 @@ async function step(path, data) {
 const lamps = (text, left) => answer => text(count(answer.done, "light")) + (answer.left ? ` ${left(count(answer.left, "light"))}` : "");
 const act = {
   light: (ids, change) => post("light", {lamps: ids, change}, ids.length > 1 ? lamps(n => `Sent to ${n}.`, n => `Left out ${n} that cannot do this.`) : null),
-  ask: ids => post("ask", {lamps: ids}, lamps(n => `Asking ${n}. This takes up to 15 seconds.`, n => `Left out ${n}: no lamp number, or no bridge took the question.`)),
-  identify: ids => post("identify", {lamps: ids}, lamps(n => `${n} will blink.`, n => `Left out ${n}: no lamp number, or the bridge does not offer it.`)),
-  info: ids => post("info", {lamps: ids}, () => "Reading what the bridge knows."),
-  stats: ids => post("stats", {lamps: ids}, () => "Reading what the bridge has counted."),
+  ask: ids => post("ask", {lamps: ids}, lamps(n => `Asking ${n}…`, n => `Left out ${n}: no number, or no bridge free.`)),
+  identify: ids => post("identify", {lamps: ids}, lamps(n => `${n} will blink.`, n => `Left out ${n}: no number, or the bridge can't do it.`)),
+  info: ids => post("info", {lamps: ids}, () => "Reading…"),
+  stats: ids => post("stats", {lamps: ids}, () => "Reading…"),
   area: (ids, area) => post("area", {lamps: ids, area}, () => "Saved in Home Assistant."),
-  effect: (ids, effect) => post("effects/start", {lamps: ids, effect}, lamps(n => `Effect sent to ${n}.`, n => `Left out ${n} that cannot run it.`)),
+  effect: (ids, effect) => post("effects/start", {lamps: ids, effect}, lamps(n => `Effect sent to ${n}.`, n => `Left out ${n}.`)),
   effectEnd: ids => {
     toast("Stopping…");
     post("effects/stop", {lamps: ids}, answer => `Stop sent to ${count(answer.done, "light")}. ${answer.note}`.trim(), true);
@@ -163,7 +164,7 @@ const act = {
         if (waits.get(show) === mine && !away) await load();
         if (waits.get(show) !== mine) return;
         waits.delete(show);
-        if (!away && !show.startsWith("script.")) toast("The bridge did not say that the show started.");      // a script may be over already
+        if (!away && !show.startsWith("script.")) toast("The bridge did not confirm the show.");      // a script may be over already
         render();
       }, START_MS);
       return "Sent.";
@@ -181,8 +182,8 @@ const act = {
   order: order => post("order", {order}),
   call: (path, data, atOnce, again) => post(path, data, null, atOnce, again),     // resolves to the answer, or to null after telling what went wrong
   step,                                           // the same for what may take minutes
-  lamp: data => post("lamp", data, () => "Saved in the add-on.", false, confirm => act.lamp({...data, confirm})),
-  bridge: data => post("bridge", data, () => "Saved in the add-on."),
+  lamp: data => post("lamp", data, () => "Saved", false, confirm => act.lamp({...data, confirm})),
+  bridge: data => post("bridge", data, () => "Saved"),
   same: (pairs, same, confirm) => post("same", {pairs, same, ...confirm && {confirm}}, () => same ? "Now listed as one lamp." : same === false ? "Now listed as separate lamps." : "Undone.",
     false, confirm => act.same(pairs, same, confirm)),
   sender: (lamp, bridge, failed) => post("lamp/sender", {lamp, bridge}, null, true, null, failed),
@@ -205,6 +206,7 @@ function route() {
   if (parent) return [context => lampPage(context, lamp, `#/lamp/${from}`), lamp, "#/groups"];
   if (name === "groups") return [groupsPage, "", "#/groups"];
   if (name === "start-over" || name === "restore") return [name === "restore" ? restorePage : startOverPage, "", "#/bridges"];
+  if (name === "update") return [updatePage, lamp, "#/bridges"];
   if (name === "effects") return [effectsPage, "", "#/effects"];
   return name === "lamp" ? [lampPage, lamp, "#/lights"] : name === "several" ? [severalPage, "", "#/lights"] : name === "same" ? [samePage, "", "#/lights"] : name === "shows" ? [showsPage, "", "#/shows"]
     : name === "order" ? [orderPage, "", "#/shows"] : name === "bridges" ? [bridgesPage, "", "#/bridges"] : name === "networks" ? [networksPage, "", "#/bridges"]
@@ -306,13 +308,13 @@ function render() {
   const mine = used && performance.now() - used.at < ANSWER_MS ? control(used.k)?.getBoundingClientRect() || {} : null;
   const [page, id, tab] = route();
   const context = {view, now: clock + performance.now(), act, render, hold, starting: new Set([...[...plays].map(p => p.show), ...waits.keys()]), go: hash => { location.hash = hash; }};
-  const parts = !view ? {top: topBar(lost ? "No connection" : "Loading"), body: h("p", {class: "empty"}, lost ? "The add-on does not answer. Trying again." : "")}
+  const parts = !view ? {top: topBar(lost ? "No connection" : "Loading"), body: h("p", {class: "empty"}, lost ? "The app does not answer. Trying again…" : "")}
     : !view.ready && page !== supportPage ? {top: topBar("Waiting for Home Assistant"), body: h("div", {class: "page"},
-      h("p", {class: "empty"}, "The add-on has no connection to Home Assistant yet. It keeps trying."), supportLink())}
+      h("p", {class: "empty"}, "Trying again…"), supportLink())}
     : page(context, id);
   document.getElementById("banner").replaceChildren(...[
-    view?.preview && h("p", {class: "banner"}, "Preview with saved data. Nothing is sent."),
-    lost && view && h("p", {class: "banner bad"}, "The add-on does not answer. What you see may be old.")].filter(Boolean));
+    view?.preview && h("p", {class: "banner"}, "Preview. Nothing is sent."),
+    lost && view && h("p", {class: "banner bad"}, "No connection. This may be out of date.")].filter(Boolean));
 
   const nav = h("nav", {class: wide() ? "tabs" : "nav", "aria-label": "Pages"}, NAV.map(([href, sign, text]) =>
     h("a", {href, k: href, "aria-current": tab === href ? "page" : null}, h("span", {class: "blob"}, icon(sign)), text)));
@@ -349,6 +351,7 @@ addEventListener("hashchange", () => {
   forgetSupport();
   forgetStartOver();
   forgetMap();
+  forgetUpdate(act);
   held = pressed = false;
   used = null;
   stopped(true);

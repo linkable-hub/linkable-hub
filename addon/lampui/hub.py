@@ -19,6 +19,7 @@ import aiohttp
 from . import calls, imagery, netmap, offers, sender, shows, twins, world
 from .calls import AreaChange, Call, NotReady, NotTaken, Refused, check, check_area
 from .history import EVENTS as MORE_EVENTS, History
+from .install import Install, PreviewInstall
 from .networks import Networks
 from .offers import Offers
 from .pairing import Pairing, kind_text
@@ -36,7 +37,7 @@ STATS_EVERY_S = 300
 QUIET_WAIT_S = 3             # a command waits so long until the other bridges have stopped resending older ones
 QUIET_EVERY_S = 60           # for one lamp at one bridge
 ANSWER_WAIT_S = 5            # for a bridge's word that it took the choice of a bridge
-SURE = {"link": "the two bridges are linked and both have it with the same number", "network": "both reach the same number in the same saved network"}
+SURE = {"link": "linked bridges, same number", "network": "same network and number"}
 ASK_LINES = 10               # lamps that one question names
 STOP_WAIT_S = 3              # Stop tells after this time who has not answered yet
 IDENTIFY_TIMES = 3
@@ -85,7 +86,7 @@ class PartlyDone(Exception):
 class Stopped(Exception):
     """Somebody pressed Stop before this could start. The text is shown to the user."""
 
-    def __init__(self, text="Stop was pressed. The show was not started."):
+    def __init__(self, text="Stopped. The show was not started."):
         super().__init__(text)
 
 
@@ -122,6 +123,7 @@ class Hub:
         self.offers = Offers(self)
         self.rekey = Rekey(self)
         self.start_over = StartOver(self)
+        self.install = Install(self)
         self.shows = Shows(self)
         self.steps = []              # long steps of requests, for the page: [{"id", "working", and at the end "answer" or "error"}] (network_api.py)
         self.show_prefix = show_prefix
@@ -255,9 +257,9 @@ class Hub:
         if broken:
             (a, b), more = broken[0], len({there.leader(a) for a, _ in broken}) - 1
             AskFirst("Take this lamp apart?", [
-                f"The add-on is sure that {self._light(a)} and {self._light(b)} are one lamp: {SURE[there.twins.sure(a, b)]}.",
-                "Your answer makes them separate entries" + (f", and does the same to {more} more lamp{'s' * (more > 1)}." if more else "."),
-                "Two bridges may then control the same lamp at the same time. You can undo it on the lamp's page."], "Take apart",
+                f"{self._light(a)} and {self._light(b)} seem to be one lamp: {SURE[there.twins.sure(a, b)]}.",
+                *([f"Takes {more} more lamp{'s' * (more > 1)} apart, too."] if more else []),
+                "Two bridges may then send to one lamp at once."], "Take apart",
                 {i for two in broken for i in two}).unless(confirmed)
         self.store["same"].clear()
         self.store["same"].update(marks)
@@ -301,7 +303,7 @@ class Hub:
                     if await self._until(lambda: (now := (said() or {}).get("from")) == step.route or now and default, ANSWER_WAIT_S / (1 + default)):
                         break
                 else:
-                    raise PartlyDone(f"{name} did not take it. Its log says why." if said() else f"{name} has not confirmed it. Look again in a moment.")
+                    raise PartlyDone(f"{name} did not take it." if said() else f"{name} has not confirmed it. Look again in a moment.")
             if step.pin:
                 self.pin(lamp, step.pin)
 
@@ -360,7 +362,7 @@ class Hub:
         for new in self._joined([lamp], after).values():
             other = next((w for w in new if after.sure(lamp, w)), new[0])
             AskFirst(f"The same lamp as {there.lamp_name(other)}?", [self._same_as(lamp, new, after),
-                "They become one entry here. Nothing changes in Home Assistant.", "If it is another lamp, cancel and check the number."], "The same lamp",
+                "They become one lamp in the app.", "Another lamp? Cancel and check the number."], "The same lamp",
                 {lamp, *new}).unless(confirmed)
 
     def _after_import(self, numbers, networks, replaced):
@@ -388,8 +390,8 @@ class Hub:
             AskFirst("The same lamp?" if one else f"The same {len(found)} lamps?", [
                 *(self._same_as(light, new, after) for light, new in list(found.items())[:ASK_LINES]),
                 *([f"And {len(found) - ASK_LINES} more."] if len(found) > ASK_LINES else []),
-                f"{'They become' if one else 'Each becomes'} one entry here. Nothing changes in Home Assistant.",
-                f"If {'it' if one else 'one'} is another lamp, cancel and take away its tick."], "The same lamp" if one else "The same lamps",
+                f"{'They become' if one else 'Each becomes'} one lamp in the app.",
+                "Another lamp? Cancel and untick it."], "The same lamp" if one else "The same lamps",
                 {i for light, new in found.items() for i in (light, *new)}).unless(confirmed)
 
     # -- commands ------------------------------------------------------------------------------------------------------
@@ -412,11 +414,11 @@ class Hub:
 
         def partly(end):
             whole = sum(all(i in done for i in some) for some in ways.values())
-            only = [f"Only {whole} of {len(lamps)} {'lamps' if names else 'lights'} were changed."] if len(lamps) > 1 or not names else []
+            only = [f"Changed {whole} of {len(lamps)} {'lamps' if names else 'lights'}."] if len(lamps) > 1 or not names else []
             for some in ways.values():
                 at, not_at = ([names[i][1] for i in some if (i in done) == yes] for yes in (True, False)) if len(some) > 1 else ((), ())
                 if at and not_at:
-                    only.append(f"{names[some[0]][0]} has the new area at {named(at)}, but not at {named(not_at)}.")
+                    only.append(f"{names[some[0]][0]} has the new area at {named(at)}, not at {named(not_at)}.")
             return PartlyDone(" ".join([*only, end]))
         for lamp in (i for some in ways.values() for i in some):
             try:
@@ -426,7 +428,7 @@ class Hub:
             except Refused:             # it was there when the user chose it
                 if not done:
                     raise
-                raise partly("The area or a light is not in Home Assistant any more.") from None
+                raise partly("The area or a light is gone from Home Assistant.") from None
             except (NotReady, aiohttp.ClientError, OSError, asyncio.TimeoutError):
                 if not done:
                     raise
@@ -496,8 +498,8 @@ class Hub:
                         continue
                 if any(self.stopped.get(i, 0) > stops for i in mine):
                     if not done:
-                        raise Stopped("Stop was pressed. The effect was not started.")
-                    raise PartlyDone(f"Stop was pressed. {len(done)} of {len(lamps)} lights had been told to start.")
+                        raise Stopped("Stopped. The effect was not started.")
+                    raise PartlyDone(f"Stopped. {len(done)} of {len(lamps)} lights had been told to start.")
                 before = {i: self.running.get(i) for i in there.all_ways(touched)}
                 marks = self._effect_begins(there, touched, None if name else {"preset": preset, "speed": speed, "at": now_ms()})
                 try:
@@ -525,9 +527,9 @@ class Hub:
                 stopped = [i for i in touched if self.stopped.get(i, 0) > stops]
                 if stopped:
                     more = await self._stop_again(stopped, marks)
-                    raise PartlyDone(f"Stop was pressed. {len(done)} of {len(lamps)} lights had been told to start.{more}") from late
+                    raise PartlyDone(f"Stopped. {len(done)} of {len(lamps)} lights had been told to start.{more}") from late
                 if late:
-                    raise PartlyDone("No answer from Home Assistant. The effect may have started all the same. Stop ends it.") from late
+                    raise PartlyDone("No answer. The effect may run anyway. Stop ends it.") from late
         return done
 
     def _moved(self, there, some, name, whole):
@@ -703,16 +705,16 @@ class Hub:
                 elif lamp in gone:
                     away.append(name)
         note = " ".join(filter(None, [
-            stay and f"{named(stay)} {'stay' if len(stay) > 1 else 'stays'} off, as Home Assistant shows it.",
-            unlit and f"Check {named(list(unlit.values()))}: Home Assistant has no light for that, so nobody knows the look from before.",
-            unsent and f"Not sent to {named(list(unsent.values()))}, where the add-on started nothing. If an effect runs there, switch the group off or on.",
-            unknown and f"Home Assistant does not know whether these are on: {named(list(unknown.values()))}. Nothing was sent to them. Switch them off or on to end an effect."]))
+            stay and f"{named(stay)} {'stay' if len(stay) > 1 else 'stays'} off.",
+            unlit and f"Check {named(list(unlit.values()))}: the look from before is not known.",
+            unsent and f"Not sent to {named(list(unsent.values()))}: nothing started there. Effect running? Switch the group off or on.",
+            unknown and f"On or off? Not known for {named(list(unknown.values()))}. Switch them off or on to end an effect."]))
         if refused or waiting or away or not tasks and note:
             raise PartlyDone(" ".join(filter(None, [
-                refused and f"Not everything stopped. No success with: {named(refused)}. Try again.",
-                waiting and f"No answer yet from: {named(waiting)}. If the lamps go on, try again.",
-                on and f"Off before, now perhaps on: {named([there.lamp_name(i) for i in every if i in on])}.",
-                away and f"Not reachable: {named(away)}. An effect there may go on.", note])))
+                refused and f"Not stopped: {named(refused)}. Try again.",
+                waiting and f"No answer yet: {named(waiting)}. Still running? Try again.",
+                on and f"Maybe on now, but off before: {named([there.lamp_name(i) for i in every if i in on])}.",
+                away and f"Not reachable: {named(away)}. An effect may go on there.", note])))
         return [i for i in lamps if i in every and i not in unknown and (i not in unsent or there.members(i, self.store))], note
 
     def _stop_calls(self, there, looks):
@@ -775,7 +777,7 @@ class Hub:
         except PartlyDone as err:
             return f" {err}"
         except (NotReady, Refused, aiohttp.ClientError, OSError, asyncio.TimeoutError):
-            return " An effect may run all the same. Press Stop again."
+            return " An effect may still run. Press Stop again."
         return f" {note}".rstrip()
 
     async def _pace(self, lamps):
@@ -895,8 +897,7 @@ class Hub:
                 done += some
                 self.blinking[bridge] = [end for end in self.blinking.get(bridge, []) if end > now]
                 if len(self.blinking[bridge]) + len(jobs[bridge][1]) > IDENTIFY_JOBS:
-                    raise Busy(f"A bridge can blink {IDENTIFY_JOBS * calls.MAX_LAMPS_PER_ACTION} lamps at a time. "
-                               "Choose fewer, or wait until the others are done.")
+                    raise Busy(f"A bridge can blink {IDENTIFY_JOBS * calls.MAX_LAMPS_PER_ACTION} lamps at a time. Choose fewer, or wait.")
             for bridge, (action, parts) in jobs.items():
                 for ids in parts:
                     await self._pace(len(ids))
@@ -930,6 +931,7 @@ class Hub:
         show = next((s for s in self.shows.view(now_ms()) if s["id"] == show_id), None)
         if show is None or not show["usable"]:
             return False
+        self.install.check_show(show)
         if show["script"]:
             self.shows.replaced(show, now_ms())
             await self.call(Call("script", "turn_on", {"entity_id": show["script"]}))
@@ -971,13 +973,13 @@ class Hub:
                 continue
             (unreached if away else refused if task in done else waiting).append(name)
         refused, waiting, unreached = (list(dict.fromkeys(names)) for names in (refused, waiting, unreached))       # a bridge can have two of these actions
-        unreached = " ".join(f"{name} could not be reached; if it was running a show of its own, that may go on." for name in unreached)
+        unreached = " ".join(f"{name} could not be reached. Its own show may go on." for name in unreached)
         if not refused and not waiting:
             self.shows.stopped()
             return f"Stopped. {unreached}".strip()
         raise PartlyDone(" ".join(filter(None, [
-            refused and f"Not everything stopped. No success with: {', '.join(refused)}. Try again.",
-            waiting and f"No answer yet from: {', '.join(waiting)}. If the lamps go on, try again.", unreached])))
+            refused and f"Not stopped: {', '.join(refused)}. Try again.",
+            waiting and f"No answer yet: {', '.join(waiting)}. Still running? Try again.", unreached])))
 
     async def _try(self, call):
         """The error of a call, or None."""
@@ -1224,10 +1226,10 @@ class Hub:
         self.looking = True
         try:
             changes = self.history.way_changes()
-            return {"ready": self.world is not None, "preview": self.preview, "now": now, "networks": self._networks_view(), "steps": self.steps,
+            return {"ready": self.world is not None, "preview": self.preview, "now": now, "networks": self._networks_view(), "steps": self.steps, "install": self.install.view(),
                     "map": {**netmap.view(self.world, self.store, now, changes), "picture": self.picture.about, "satellite": self._satellite()} if self.world else None,
                     "networksProblem": self.networks.locked and {"text": self.networks.locked, "startOver": self.networks.damaged},
-                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), **self._shows_view(now), "startOver": self.start_over.view(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges()} if self.world else {})}
+                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), **self._shows_view(now), "startOver": self.start_over.view(), "installs": self.install.bridges(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges()} if self.world else {})}
         finally:
             self.looking = False
 
@@ -1245,7 +1247,7 @@ class Hub:
     def _flash_reasons(self, bridge, lit):
         """What was changed here and works only after this bridge gets a new firmware: [{"kind", "text", "href": the page to finish it, or None}].
         Only what is sure. "key": the user says when that is done (Networks.flashed), a bridge can't. lit: _lamps_with_a_light()."""
-        out = [{"kind": "key", "text": f"The new key of the network {n.name} still has to go into the configuration of this bridge. This goes away when you say that you have flashed it.", "href": f"#/rekey/{n.id}"}
+        out = [{"kind": "key", "text": f"Put the new key of {n.name} into this bridge's configuration.", "href": f"#/rekey/{n.id}"}
                for n in self.networks.all() if bridge in n.flash and not n.change]     # while the key changes again, that page has other steps
         if lit is None or not self._needs_a_flash_for_lamps(bridge):
             return out
@@ -1254,12 +1256,12 @@ class Hub:
             names = [l.name for l in n.lamps if l.bridge == bridge and l.number not in lit and not self._own_lights(l.number, n.id)]
             told |= {l.number for l in n.lamps}
             if names:
-                out.append({"kind": "lamp", "text": f"{names[0]} is paired, but this bridge has no light for it yet." if len(names) == 1 else
-                            f"{len(names)} lamps are paired, but this bridge has no lights for them yet.", "href": f"#/network/{n.id}"})
+                out.append({"kind": "lamp", "text": f"{names[0]} is paired, but has no light here yet." if len(names) == 1 else
+                            f"{len(names)} lamps are paired, but have no lights here yet.", "href": f"#/network/{n.id}"})
         found = offers.report(self.world, bridge)               # paired by the bridge itself: no network here has such a lamp
         for number, *_, state, reason in found["lamps"] if found else ():
             if state == "paired" and reason == "needs_light" and number not in told | lit:
-                out.append({"kind": "lamp", "text": f"Lamp {number} is paired, but this bridge has no light for it yet.", "href": None})
+                out.append({"kind": "lamp", "text": f"Lamp {number} is paired, but has no light here yet.", "href": None})
         return out
 
     def _lamps_with_a_light(self):
@@ -1347,6 +1349,7 @@ class Hub:
         self.world.listed = self.listed
         for bridge in self.world.bridges:
             self.world.look_at_list(bridge)
+        self.pairing.notice()
 
     def _later(self, job):
         async def run():
@@ -1366,6 +1369,7 @@ class Hub:
             self.store.save()
         if self.bluetooth:
             await self.bluetooth.stop()
+        self.install.forget()
         for task in list(self.tasks):
             task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)
@@ -1383,6 +1387,7 @@ class FixtureHub(Hub):
     def __init__(self, store, raw, show_prefix="", networks=None):
         super().__init__(store, show_prefix, networks)
         self.sent, self.areas_sent = [], []
+        self.install = PreviewInstall(self, raw.get("install", {}))
         self.rekey.born = float("-inf")              # nothing was sent before
         self.pause = 0
         raw = copy.deepcopy(raw)
@@ -1555,7 +1560,7 @@ class FixtureHub(Hub):
             self._set(sensor, "off|")
         else:
             wanted, number = call.data["device_id"], call.data["light_id"]
-            self._set(sensor, "on|" + heard.format(0))
+            self._set(sensor, "on|heard=0/0/0/0/0/0/0/0/0/0;")
 
             async def answers():
                 for state in ("wait", "ok"):
@@ -1674,6 +1679,7 @@ class LiveHub(Hub):
                 self.ws = self.world = None
                 self.loading, self.backlog = False, []
                 self.changes.clear()
+                self.pairing.missed()
                 self.told.clear()       # what the bridges told meanwhile was missed
                 waiting, self.waiting = self.waiting, {}
                 for future in waiting.values():

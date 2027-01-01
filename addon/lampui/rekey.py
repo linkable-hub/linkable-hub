@@ -34,14 +34,14 @@ QUIET_S = 5                  # answers to older questions should be over by then
 LISTEN_S = 8
 SAID_S = 900                 # how long "it blinked" is about the last check
 NEEDED = (PAIR, "fastcon_stop_pairing", "fastcon_clear_pairing", *(a for a in KEY_ACTIONS if a != "fastcon_verify_key"))
-WORDS = {"gone": "This bridge is not in Home Assistant any more.", "found": "This bridge is not added. Add it on the Bridges page first.", "actions": "The add-on does not know this bridge's actions yet.",
-         "cannot": "The firmware of this bridge cannot change keys. Update it first.", "offline": "This bridge is offline.",
-         "silent": "This bridge does not say which keys it has. Try again later.", "busy": "This bridge is searching or pairing. Stop that first.",
-         "behind": "This bridge is not up to date. Update it first.", "lost": "This bridge does not have the keys it needs. Update it first.",
-         "full": "This bridge has four keys already, and more do not fit. Forget one there first, with the action fastcon_forget_key.",
+WORDS = {"gone": "This bridge is gone from Home Assistant.", "found": "This bridge is not added. Add it under Bridges.", "actions": "This bridge's actions are not known yet.",
+         "cannot": "This bridge can't change keys. Update its firmware first.", "offline": "This bridge is offline.",
+         "silent": "This bridge does not say which keys it has. Try later.", "busy": "This bridge is searching or pairing. Stop that first.",
+         "behind": "This bridge is not up to date. Update it first.", "lost": "This bridge lacks a key. Update it first.",
+         "full": "This bridge is full: four keys. Forget one with the action fastcon_forget_key.",
          "out": "This bridge is left out.",
-         "doubt": "This bridge gave no clear answer before. Press “Update it”.",
-         "number": "This bridge has used up its key numbers. Flash it again with its key as number 1 first."}
+         "doubt": "This bridge gave no clear answer. Press “Update it”.",
+         "number": "This bridge has used up its key numbers. Flash it with its key as number 1."}
 
 
 class Undone(Problem):
@@ -89,6 +89,8 @@ class Rekey:
         return None if there.key_ring(bridge) else "silent"
 
     def _check_bridge(self, bridge):
+        if self.hub.install.busy(bridge):
+            raise Problem(self.hub.install.busy(bridge))
         problem = self.bridge_problem(bridge) or (self.hub.pairing.bridge_problem(bridge) == "busy" or self._pairs(bridge)) and "busy"
         if problem:
             raise Problem(WORDS[problem])
@@ -142,7 +144,7 @@ class Rekey:
         other = next((n for n in ring["keys"] if n != ring["active"]), None)
         if other is None:
             self._doubt(bridge)
-            raise Problem(f"{self.hub.bridge_name(bridge)} did not answer in time. Try again.")
+            raise Problem(f"{self.hub.bridge_name(bridge)} did not answer. Try again.")
         await self._active(bridge, other)
         await self._active(bridge, ring["active"])
 
@@ -247,15 +249,15 @@ class Rekey:
         networks.settle()
         network = networks.get(network_id)
         if network is None or network.change is None:
-            raise Problem("The key of this network is not being changed any more. Look again.")
+            raise Problem("The key is not being changed now. Look again.")
         if network.change.ending and not ending:
-            raise Problem("The bridges are forgetting a key already. Finish that first.")
+            raise Problem("The bridges are forgetting a key. Finish that first.")
         return network
 
     def _quiet(self, network):
         session = self.hub.pairing.session
         if self.hub.networks.pending or session and session.state in ACTIVE and session.network == network.id:
-            raise Problem("A lamp is being searched or paired. Wait until that is over.")
+            raise Problem("A lamp is being searched or paired. Wait for that.")
 
     async def give(self, network_id, chosen):
         """These bridges get the new key. One that has it already keeps it, under the number it has there."""
@@ -269,9 +271,9 @@ class Rekey:
             for bridge in chosen:
                 self._check_bridge(bridge)
                 if bridge in network.change.bridges:
-                    raise Problem("This bridge has been given the key already. Look again.")
+                    raise Problem("This bridge has the key already. Look again.")
                 if any(bridge in n.change.bridges for n in self.hub.networks.all() if n.change and n.id != network_id):
-                    raise Problem("This bridge is changing the key of another network. Finish that first.")
+                    raise Problem("This bridge is changing another network's key. Finish that first.")
             for bridge in chosen:
                 self.hub.networks.set_change(network_id, bridges={**self._changing(network_id).change.bridges, bridge: KeyNumbers()})
                 await self._tell(network_id, bridge, wait=True)
@@ -320,7 +322,7 @@ class Rekey:
         network = self._changing(network_id, ending=True)
         x, ring, added, found = network.change.bridges[bridge], self.hub.there().key_ring(bridge), [], {}
         old, new = network.key.hex(), network.change.key.hex()
-        unproven = Problem(f"{self.hub.bridge_name(bridge)} did not confirm that it has the key of this network. If it is there for other lamps, do not choose it. Else try again.")
+        unproven = Problem(f"{self.hub.bridge_name(bridge)} did not confirm this network's key. Only for other lamps? Leave it out. Else try again.")
         try:
             if len(ring["keys"]) == 1:                           # it cannot show anything about its only key until it has another one
                 only = ring["keys"][0]
@@ -354,7 +356,7 @@ class Rekey:
                 self._note(network_id, bridge, trial=(), was=None)
             else:
                 self.hub.networks.set_change(network_id, bridges={b: k for b, k in self._changing(network_id, ending=True).change.bridges.items() if b != bridge})
-            raise Undone(str(err) if isinstance(err, Problem) else f"{self.hub.bridge_name(bridge)} did not answer in time, so it was put back as it was. Try again.") from None
+            raise Undone(str(err) if isinstance(err, Problem) else f"{self.hub.bridge_name(bridge)} did not answer and was set back. Try again.") from None
         before = x.before or (x.was if x.was not in found.values() else None)
         self._note(network_id, bridge, old=found[old], new=found[new], before=before, trial=(), was=None)
 
@@ -373,7 +375,7 @@ class Rekey:
             if not await self._ours(network, bridge, number, rest[0]):
                 strange.append(number)
             elif not await self._undo(bridge, active, [number]):
-                raise Problem(f"{self.hub.bridge_name(bridge)} still has a key from the last try, and did not take it back. Try again.")
+                raise Problem(f"{self.hub.bridge_name(bridge)} still has a key from the last try. Try again.")
         self._note(network_id, bridge, trial=(), was=active)
         return strange
 
@@ -421,22 +423,21 @@ class Rekey:
         lamp = next((l for l in network.lamps if l.number in others), None)
         if lamp:
             other, there = others[lamp.number]
-            raise Problem(f"{lamp.name} and {other.name} in {there.name} both have number {lamp.number}, and {self.hub.bridge_name(bridge)} reaches both networks. "
-                          "It keeps one key for each number, so it cannot reach both lamps. Remove one of them from its list, or pair it again with another number.")
+            raise Problem(f"{lamp.name} and {other.name} ({there.name}) both have number {lamp.number}, and {self.hub.bridge_name(bridge)} reaches both. Remove one or give it another number.")
 
     async def _active(self, bridge, number):
         if self.hub.there().key_ring(bridge)["active"] != number:
             await self._call(bridge, "fastcon_use_key", kvno=number)
             if not await self._until(bridge, lambda r: r["active"] == number, READ_S):
                 self._doubt(bridge)
-                raise Problem(f"{self.hub.bridge_name(bridge)} did not change to the key for new lamps. Try again.")
+                raise Problem(f"{self.hub.bridge_name(bridge)} did not take the key for new lamps. Try again.")
 
     async def update(self, network_id, bridge):
         """Tells a bridge again all it has to know. It was offline, or it has lost its keys."""
         async with self.lock:
             network = self._changing(network_id)
             if bridge not in network.change.bridges:
-                raise Problem("This bridge does not take part any more. Look again.")
+                raise Problem("This bridge is left out now. Look again.")
             self._check_bridge(bridge)
             self._note(network_id, bridge, out=False)
             await self._tell(network_id, bridge, wait=True)
@@ -501,7 +502,7 @@ class Rekey:
         network = self._changing(network_id, ending=True)
         self._quiet(network)
         if bridge not in network.change.bridges:
-            raise Problem("This bridge does not take part any more. Look again.")
+            raise Problem("This bridge is left out now. Look again.")
         self._note(network_id, bridge, out=True)
 
     # -- one lamp ------------------------------------------------------------------------------------------------------
@@ -511,7 +512,7 @@ class Rekey:
         network = self._changing(network_id)
         lamp = network.lamp(number)
         if lamp is None:
-            raise Problem("This lamp is not in the list any more.")
+            raise Problem("This lamp is off the list.")
         if network.change.arrived(number):
             raise Problem(f"{lamp.name} has moved already.")
         if bridge not in network.change.bridges:
@@ -533,9 +534,9 @@ class Rekey:
         everywhere = [(n, l) for n in self.hub.networks.all() for l in [*n.lamps, *(r.lamp for r in n.removed.values())] if l.device_id == device_id]
         other = next((l for n, l in everywhere if (n.id, l.number) != (network.id, lamp.number)), None)
         if other:
-            return f"This is {other.name}, not {lamp.name}. Search with only the lamp you want to move turned on."
+            return f"This is {other.name}, not {lamp.name}. Turn on only the lamp you want to move."
         if lamp.device_id and lamp.device_id != device_id:
-            return f"This is not {lamp.name}: its ID is another one."
+            return f"This is not {lamp.name}: another ID."
         return None
 
     async def check(self, network_id, number):
@@ -546,13 +547,13 @@ class Rekey:
             self._quiet(network)
             lamp, change = network.lamp(number), network.change
             if lamp is None:
-                raise Problem("This lamp is not in the list any more.")
+                raise Problem("This lamp is off the list.")
             if change.arrived(number) and change.lamps.get(number) != "said":
                 raise Problem(f"{lamp.name} has moved already.")
             self.checks.pop((network_id, number), None)
             bridges = [b for b in change.bridges if self.status(network, b) in ("ready", "behind")]
             if not bridges:
-                raise Problem("No bridge with the new key is ready. Update a bridge first.")
+                raise Problem("No bridge with the new key is ready. Update one first.")
             for b in list(bridges):
                 self._check_bridge(b)
                 try:
@@ -575,7 +576,7 @@ class Rekey:
             able = sorted((b for b in bridges if f"{there.prefix[b]}_fastcon_lamp_identify" in there.services), key=lambda b: b != lamp.bridge)
             if not able:
                 await self._tell_all(network_id)
-                raise Problem(f"No bridge heard {lamp.name}, and none can make it blink. Bring the lamp closer to a bridge, or update the bridge's firmware.")
+                raise Problem(f"No bridge heard {lamp.name} or can make it blink. Bring it closer, or update the bridge.")
             return await self._blink(network_id, number, able)
 
     async def _heard(self, change, bridges, number):
@@ -616,7 +617,7 @@ class Rekey:
             network = self._changing(network_id)
             at, more = self.checks.pop((network_id, number), (float("-inf"), ()))
             if time.monotonic() - at > SAID_S or network.lamp(number) is None:
-                raise Problem("That was too long ago. Check the lamp again.")
+                raise Problem("Too long ago. Check the lamp again.")
             more = [b for b in more if self.bridge_problem(b) is None]
             if blinked:
                 self._mark(network_id, number, None if network.change.back else "said")
@@ -658,7 +659,7 @@ class Rekey:
             self._quiet(network)
             if back and not network.change.bridges:
                 if not network.change.own:
-                    raise Problem("This change comes from a file, so lamps may have the new key already. Give it to your bridges first, and check the lamps.")
+                    raise Problem("Lamps may have the new key already. Give it to your bridges and check them first.")
                 self.hub.networks.drop_change(network_id)                               # nobody has got the new key
                 return
             bridges = {b: replace(x, told=None, done=False) for b, x in network.change.bridges.items()}
@@ -682,7 +683,7 @@ class Rekey:
                     raise Problem("No bridge has the new key.")
                 left = self.left(network)
                 if sorted(l["number"] for l in left) != sorted(give_up):
-                    raise Problem("The lamps have changed in the meantime. Look again.")
+                    raise Problem("The lamps have changed. Look again.")
                 self.hub.networks.give_up(network_id, {l["number"] for l in left if l["why"] == "list"})
             return await self._end(network_id)
 
@@ -737,7 +738,7 @@ class Rekey:
             good, bad = (network.key.hex(), change.key.hex()) if change.back else (change.key.hex(), network.key.hex())
             if await self._where(bridge, bad, [loses]) != loses or await self._where(bridge, good, [wins]) != wins:
                 self._note(network_id, bridge, old=None, new=None, told=None)            # to be found out again
-                raise Problem(f"{name} did not confirm which key is which, so it was not told to forget one. Try again.")
+                raise Problem(f"{name} did not confirm its keys, so it forgot none. Try again.")
             # The bridge keeps a key as long as it knows a lamp with it. The add-on speaks for the lamps it knows, and for those it has told the
             # bridge about in the meantime. If the bridge knows more, and has no other keys that these could be on, for them too. Not for the numbers
             # that a search takes: the bridge refuses one that is tied to another key, and nothing unties it, so the next key change could not begin.
@@ -750,8 +751,7 @@ class Rekey:
                     break
             else:
                 self._doubt(bridge)
-                raise Problem(f"{name} still uses the key for a lamp that the add-on does not know. "
-                              "Leave the bridge out and flash it with the new key: then it has only that one.")
+                raise Problem(f"{name} uses the key for an unknown lamp. Leave it out and flash it with the new key.")
         if x.before in keys:                                     # new lamps got the key of another network there
             await self._active(bridge, x.before)
         self._note(network_id, bridge, done=True, lights=self.hub.there().key_ring(bridge)["lights"])

@@ -42,10 +42,10 @@ TYPE_TEXT = {number: text for text, numbers in TYPE_CLASSES.items() for number i
 
 # key: (number for lamp_show_pick, name, description or None)
 SHOWS = {
-    "main": (0, "Main show", "The long one: gradients, running lights and more."),
-    "breathing": (1, "Breathing", "The lamps fade down and up."),
+    "main": (0, "Main show", "Long: gradients, running lights and more."),
+    "breathing": (1, "Breathing", "Lamps fade down and up."),
     "chases": (2, "Chases", "Running lights go from lamp to lamp."),
-    "laps": (3, "Laps", "Light goes round from the first lamp to the last."),
+    "laps": (3, "Laps", "Light goes around all lamps."),
     "gradients": (4, "Gradients", "Colors flow from lamp to lamp."),
     "dice": (5, "Dice roll", None),
     "colors": (6, "Colors", None),
@@ -585,6 +585,11 @@ class World:
         state = "unknown" if theirs is None else "update" if theirs < order(FIRMWARE_SINCE) else "current"
         return {"version": said if theirs else None, "newest": version(), "state": state, "waiting": []}
 
+    def says_on_for_pairing_only(self, device_id):
+        """Firmware up to 0.2.0-beta.4, and one that doesn't tell its version, says "on" while it only listens as well."""
+        theirs = order(self._sensor(device_id, FIRMWARE)[0])
+        return theirs is not None and theirs > order("0.2.0-beta.4")
+
     @staticmethod
     def _built(text):
         try:
@@ -673,9 +678,10 @@ class World:
 
     def pairing_report(self, device_id):
         """What the bridge's pairing sensor says: {"on", "entries": [(number, device ID, type, state)], "heard", "adverts",
-        "answers"}, or None. heard: there are counts at all, so a search has run. adverts: all it has received, answers: from lamps.
+        "answers", "at"}, or None. heard: there are counts at all, so a search has run. adverts: all it has received, answers: from lamps.
         The device IDs in it are for pairing.py only."""
-        mode, bar, rest = (self._sensor(device_id, "FastCon pairing")[0] or "").partition("|")
+        value, state = self._sensor(device_id, "FastCon pairing")
+        mode, bar, rest = (value or "").partition("|")
         if not bar or mode not in ("on", "off"):
             return None
         entries = []
@@ -686,7 +692,7 @@ class World:
                 entries.append((int(found[1]), found[2], kind if kind <= 0xFFFF else 0, found[4]))     # 0: not known
         heard = re.search(r"heard=(\d+)/\d+/(\d+)/", rest, re.A)
         return {"on": mode == "on", "entries": entries, "heard": heard is not None,
-                "adverts": int(heard[1]) if heard else 0, "answers": int(heard[2]) if heard else 0}
+                "adverts": int(heard[1]) if heard else 0, "answers": int(heard[2]) if heard else 0, "at": millis(state.get("last_updated"))}
 
     def silent_names(self, device_id):
         """(names, since) from "Lamps not answering"."""

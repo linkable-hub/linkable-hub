@@ -565,7 +565,7 @@ void FastconLampSlots::loop() {
     for (const auto &p : paired)
       this->fill_from_pairing_(p);
   }
-  if (this->wanted_id_ != 0 && !this->controller_->is_pairing()) {
+  if (this->wanted_id_ != 0 && !this->controller_->is_pairing_lamps()) {
     this->say_("light " + std::to_string(this->wanted_id_) + " \"" + this->wanted_name_ + "\" was not paired");
     this->wanted_id_ = 0;
   }
@@ -693,10 +693,10 @@ bool FastconLampSlots::pair_lamp(int32_t light_id, const std::string &name_in, c
     return this->refuse_(WHAT, why);
   if (self == nullptr && this->lamps_.size() >= this->slots_.size())
     return this->refuse_(WHAT, "all " + std::to_string(this->slots_.size()) + " lamp slots are in use");
-  if (this->controller_->is_pairing())
-    return this->refuse_(WHAT, "the bridge is already pairing or listening");
+  if (this->controller_->is_pairing_lamps())
+    return this->refuse_(WHAT, "the bridge is already pairing");
   this->controller_->pair_device(light_id, seconds, device_id, force);
-  if (!this->controller_->is_pairing())
+  if (!this->controller_->is_pairing_lamps())
     return this->refuse_(WHAT, "see the bridge's log");
   this->wanted_id_ = static_cast<uint8_t>(light_id);
   this->wanted_did_ = did;

@@ -85,7 +85,7 @@ async def post_restore(request):
     ticket = (await body(request, "ticket"))["ticket"]
     found = request.app[BACKUPS].get(ticket)
     if found is None:
-        raise BadRequest("The backup is not open any more. Choose the file again.")
+        raise BadRequest("The backup was closed. Choose the file again.")
     left_out = ready(request).start_over.restore(found)
     request.app[BACKUPS].done(ticket)
     return web.json_response({"done": 1, "leftOut": left_out})

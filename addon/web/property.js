@@ -51,7 +51,7 @@ export function photo(about) {
 async function read(file) {
   const start = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   if (!KINDS.some(([at, bytes]) => bytes.every((b, i) => start[at + i] === b))) throw new Error("Choose a PNG, JPEG or WebP picture.");
-  if (file.size > MAX_FILE) throw new Error("This picture is too large. Choose one with less than 60 MB.");
+  if (file.size > MAX_FILE) throw new Error("Too large. Choose a picture under 60 MB.");
   let bitmap;
   try { bitmap = await createImageBitmap(file); } catch { throw new Error("Your browser can't read this picture."); }
   try {
@@ -73,7 +73,7 @@ async function read(file) {
       }
     }
   } finally { bitmap.close(); }
-  throw new Error("This picture is too large.");
+  throw new Error("Too large, even when made smaller.");
 }
 
 async function upload({act, render, view}, file) {
@@ -108,7 +108,7 @@ function put({act, render}, id, spot, wait = 0) {
 // Places the lamp that was tapped before, and goes on with the next one that has no place yet.
 function drop(context, things, spot) {
   const at = things.findIndex(t => t.id === picked), one = things[at];
-  if (!one) { toast("Tap a lamp or a bridge first, then its place."); return; }
+  if (!one) { toast("Tap a lamp or bridge first."); return; }
   picked = one.spot ? one.id : [...things.slice(at + 1), ...things.slice(0, at)].find(t => !t.spot)?.id || null;
   put(context, one.id, spot);
 }
@@ -191,7 +191,7 @@ export function mapPicker({view, render}) {
 
 export function placingBar(context, things) {
   const one = things.find(t => t.id === picked), left = things.filter(t => !t.spot).length;
-  return h("div", {class: "card placing"}, h("p", {role: "status"}, one ? `Tap where ${one.name} is.` : left ? `Drag each lamp and bridge to its place, or tap it and then its place. ${left} left.` : "Everything has its place. Drag to correct it."),
+  return h("div", {class: "card placing"}, h("p", {role: "status"}, one ? `Tap where ${one.name} is.` : left ? `Drag each to its place. ${left} left.` : "All placed. Drag to correct."),
     h("div", {class: "links-row"}, one?.spot && h("button", {type: "button", class: "tonal", k: "take-off", onclick: () => { picked = null; put(context, one.id, null); }}, "Take it off the picture"),
       h("button", {type: "button", class: "tonal", k: "placing-done", onclick: () => { forgetPlacing(); context.render(); }}, "Done")));
 }
@@ -200,7 +200,7 @@ export function photoCard(context) {
   const {view, act, render} = context, there = view.map.picture;
   const file = text => h("label", {class: "tonal file"}, busy ? "Reading…" : text, h("input", {type: "file", k: "photo-file", accept: "image/png,image/jpeg,image/webp", disabled: busy, "aria-label": text,
     onchange: e => { const [one] = e.target.files; e.target.value = ""; if (one) upload(context, one); }}));
-  const remove = () => confirmFirst("Remove the picture?", ["The add-on deletes it, and forgets where the lamps and bridges are on it.", "The lamps notice nothing."], "Remove", async () => {
+  const remove = () => confirmFirst("Remove the picture?", ["The places on it are forgotten, too."], "Remove", async () => {
     forgetPlacing();
     for (const timer of saving.values()) clearTimeout(timer);
     saving.clear();
@@ -210,7 +210,6 @@ export function photoCard(context) {
     render();
   });
   return card({class: "card photo-card"}, h("h2", null, "Picture of your property"),
-    !there && h("p", null, "Use your own picture from above, such as a drone photo or a screenshot of a satellite map, and put your lamps and bridges on it."),
-    h("p", {class: "quiet"}, "The picture stays in the add-on. Nothing is sent to the internet, and the place where a photo was taken is removed from it. It is not in exports or support bundles, but in Home Assistant's backups of this add-on."),
+    !there && h("p", {class: "quiet"}, "A photo from above, or a screenshot"),
     h("div", {class: "links-row"}, file(there ? "Replace picture" : "Choose a picture"), there && h("button", {type: "button", class: "tonal", k: "photo-remove", disabled: busy, onclick: remove}, "Remove picture")));
 }

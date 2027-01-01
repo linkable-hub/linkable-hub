@@ -46,25 +46,25 @@ def _problem(world, light, store):
     name, other = world.bridge_name(device), world.partner(device)
     route, why, said = told(world, light, store)
     if world.kind(light, store) == "group" or why == "group":
-        return "Each lamp of a group has its own choice."
+        return "Choose for each lamp of the group."
     if light in world.bluetooth:
-        return "This computer's Bluetooth sends for this light itself."
+        return "This computer's Bluetooth sends for this light."
     if not world.has_link(device):
         return f"{name} is not linked to another bridge."
     if world._role(device) == "secondary":
-        return f"This light is at {name}. Only a light at {_other_name(world, device)} can use either bridge."
+        return f"This light is at {name}. Only lights at {_other_name(world, device)} can use either bridge."
     if not other:
         apart = world.apart(device)
-        return f"Add {apart['names'][0]} first." if apart and apart["sure"] else f"The add-on can't tell which bridge {name} is linked to."
+        return f"Add {apart['names'][0]} first." if apart and apart["sure"] else f"Unknown which bridge {name} is linked to."
     if not action(world, device):
-        return f"{name} needs newer firmware for this."
+        return f"{name} needs newer firmware."
     if world.online(device) is False:
         return f"{name} is offline."
     if why == "lamp_type":
-        return f"Lamps of this type can only be controlled from {name}."
+        return f"This lamp type works only from {name}."
     if why == "no_link":
-        return f"{name} is not set up to use a second bridge."
-    return None if route else f"{name} has told a choice that this add-on doesn't know. Update the add-on." if said else f"{name} doesn't offer this for this light."
+        return f"{name} can't use a second bridge."
+    return None if route else f"Update the app: it does not know the choice of {name}." if said else f"{name} can't do this for this light."
 
 
 def _place(world, light, store):
@@ -109,7 +109,7 @@ def view(world, lead, store):
     can, note = problem is None or len(ways) > 1, None
     here = world.lamps[used]["device_id"]
     if (by or now and now != here) and world.bridge_view(here)["link"]["up"] is False:
-        note = f"The link is down, so {world.bridge_name(here)} sends until it is back."
+        note = f"Link down: {world.bridge_name(here)} sends until it is back."
     return {"now": now, "by": by, "choices": [{"id": d, "name": world.bridge_name(d), "signal": world._signal(d, number, store)["signal"] if number else None}
                                     for d in _devices(world, ways) if len(ways) < 2 or step(world, lead, d, store)],
             "can": can, "why": None if can else problem, "note": note}
@@ -137,9 +137,9 @@ def _left(world, ways, store):
     for light in ways:
         device = world.lamps[light]["device_id"]
         if _unnamed(world, light, store):
-            return f"{world.bridge_name(device)} still lets {_other_name(world, device)} send. The add-on can't change that now."
+            return f"{world.bridge_name(device)} still lets {_other_name(world, device)} send. No change possible now."
         if told(world, light, store)[0] and world.online(device) is False:
-            return f"{world.bridge_name(device)} is offline and keeps its own choice. Choose again when it is back."
+            return f"{world.bridge_name(device)} is offline and keeps its choice. Choose again later."
     return None
 
 

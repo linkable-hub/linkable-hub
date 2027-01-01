@@ -124,8 +124,8 @@ class Waiting(unittest.TestCase):
         for bridge in (NORTH, SOUTH):
             reason, = of(self.hub, bridge)["waiting"]
             self.assertEqual((reason["kind"], reason["href"]), ("key", f"#/rekey/{self.id}"))
-            self.assertIn("network Garden", reason["text"])
-            self.assertIn("goes away when you say that you have flashed it", reason["text"])
+            self.assertIn("new key of Garden", reason["text"])
+            self.assertIn("this bridge's configuration", reason["text"])
         self.hub.networks._networks[self.id] = dataclasses.replace(network, flash={NORTH: 2}, change=object())     # the page of that change says what is next
         self.assertEqual(self.hub._flash_reasons(NORTH, set()), [])
         self.hub.networks._networks[self.id] = dataclasses.replace(network, flash={NORTH: 2, SOUTH: None})
@@ -134,10 +134,10 @@ class Waiting(unittest.TestCase):
         self.assertEqual(len(of(self.hub, SOUTH)["waiting"]), 1)
 
     def test_a_lamp_without_a_light(self):
-        self.assertEqual(self.waits(), [{"kind": "lamp", "text": "Gate is paired, but this bridge has no light for it yet.", "href": f"#/network/{self.id}"}])
+        self.assertEqual(self.waits(), [{"kind": "lamp", "text": "Gate is paired, but has no light here yet.", "href": f"#/network/{self.id}"}])
         self.assertEqual(of(self.hub, SOUTH)["waiting"], [])
         two, = self.waits(lamps=(NEW, dataclasses.replace(NEW, number=91, name="Shed", device_id="2aad00000002")))
-        self.assertEqual(two["text"], "2 lamps are paired, but this bridge has no lights for them yet.")
+        self.assertEqual(two["text"], "2 lamps are paired, but have no lights here yet.")
 
     def test_only_what_is_sure(self):
         def slots(side):
@@ -233,7 +233,7 @@ class Waiting(unittest.TestCase):
                 raw["states"].append({**copy.deepcopy(state), "entity_id": "sensor.north_offers", "state": text})
             return change
         self.assertEqual(self.waits(offers("ask|90,2aad00000009,43169,-61,paired,needs_light;"), ()),
-                         [{"kind": "lamp", "text": "Lamp 90 is paired, but this bridge has no light for it yet.", "href": None}])
+                         [{"kind": "lamp", "text": "Lamp 90 is paired, but has no light here yet.", "href": None}])
         for text in ("ask|90,2aad00000009,43169,-61,paired,;", "ask|90,2aad00000009,43169,-61,ask,needs_light;", "ask|1,2aad00000009,43169,-61,paired,needs_light;"):
             self.assertEqual(self.waits(offers(text), ()), [], text)
         self.assertEqual(len(self.waits(offers("ask|90,2aad00000001,43169,-61,paired,needs_light;"))), 1)      # the saved lamp, once

@@ -26,7 +26,7 @@ class BadPicture(ValueError):
 
 def _need(good):
     if not good:
-        raise BadPicture("This is not a picture that the add-on can use.")
+        raise BadPicture("The app can't use this picture.")
 
 
 def clean(data):

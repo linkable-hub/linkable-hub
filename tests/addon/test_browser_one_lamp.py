@@ -107,7 +107,7 @@ class OneLamp(unittest.TestCase):
                 expect(ways.locator("dl")).to_contain_text(now if pin else f"Automaticnow {now}")
                 page.goto(self.url + "#/map")
                 page.locator("svg.map").get_by_role("button", name="Oak 1").first.click()
-                why = ", because you chose it" if pin else ". That is set on North bridge" if route == "other" else ". The add-on chose it"
+                why = ", because you chose it" if pin else ", set on North bridge" if route == "other" else ", chosen automatically"
                 expect(page.get_by_text(f"Sent by {now}{why}.")).to_be_visible()
                 page.context.close()
 
@@ -131,10 +131,10 @@ class OneLamp(unittest.TestCase):
                 pick("BLE Bridge South")
                 expect(page.get_by_text("Changing to")).to_have_count(0)
                 expect(page.get_by_text("now North bridge")).to_have_count(0)
-                expect(page.get_by_text("The add-on chose it")).to_have_count(0)
+                expect(page.get_by_text("chosen automatically")).to_have_count(0)
                 self.assertEqual(server(), (B, B, "dev-south"))
                 pick("Automatic")
-                expect(page.get_by_text("now BLE Bridge South" if button else "Sent by BLE Bridge South. The add-on chose it.")).to_be_visible()
+                expect(page.get_by_text("now BLE Bridge South" if button else "Sent by BLE Bridge South, chosen automatically.")).to_be_visible()
                 self.assertEqual(server(), (None, B, "dev-south"))
                 self.assertEqual((self.sent("lamp/sender"), self.sent("way")), ([{"lamp": A, "bridge": "dev-south"}], [{"lamp": A, "way": None}]))
                 page.context.close()
@@ -150,7 +150,7 @@ class OneLamp(unittest.TestCase):
                 expect(page.locator(".card.now")).to_contain_text("On")
                 page.get_by_role("button", name="Choose the bridge").click()
                 page.get_by_role("dialog").get_by_role("button", name=bridge).click()
-                expect(page.get_by_text(f"Changing to {bridge}. This takes a few seconds.")).to_be_visible()
+                expect(page.get_by_text(f"Changing to {bridge}…")).to_be_visible()
                 page.get_by_role("button", name="Off", exact=True).click()
                 expect(page.locator(".card.now .sum b")).to_have_text("Off")
                 self.assertEqual(len(held), 1)
@@ -174,7 +174,7 @@ class OneLamp(unittest.TestCase):
                 before, at = page.evaluate(where), button.bounding_box()
                 button.click()
                 page.get_by_role("dialog", name="Send commands from").get_by_role("button", name="BLE Bridge South").click()
-                expect(page.locator("#toast.shown")).to_have_text("Changing to BLE Bridge South. This takes a few seconds.")
+                expect(page.locator("#toast.shown")).to_have_text("Changing to BLE Bridge South…")
                 expect(page.get_by_text("Changing to")).to_have_count(1)
                 self.assertEqual((page.evaluate(where), button.bounding_box()), (before, at))
                 held[0].fulfill(json={"done": 1})
@@ -200,7 +200,7 @@ class OneLamp(unittest.TestCase):
         self.home(change)
         page = self.open(f"#/lamp/{A}", width=360)
         what = page.locator(".card", has=page.get_by_role("heading", name="What this lamp is"))
-        expect(what).to_contain_text("Sent byBLE Bridge SouthWho sends can't be chosen. Add BLE Bridge South first.")
+        expect(what).to_contain_text("Sent byBLE Bridge SouthAdd BLE Bridge South first.")
         page.goto(self.url + "#/map")
         page.locator("svg.map").get_by_role("button", name="Oak 1").first.click()
         for text in ("Sent by BLE Bridge South.", "Add BLE Bridge South first."):
@@ -214,11 +214,11 @@ class OneLamp(unittest.TestCase):
         page.get_by_role("dialog").get_by_role("button", name="BLE Bridge South").click()
         page.evaluate("location.hash = '#/lights'")
         expect(page.get_by_role("link", name="Oak 1", exact=True)).to_be_visible()
-        held[0].fulfill(status=503, json={"error": "North bridge has not confirmed it."})
-        expect(page.locator("#toast.shown")).to_have_text("North bridge has not confirmed it.")
+        held[0].fulfill(status=503, json={"error": "North bridge did not confirm it."})
+        expect(page.locator("#toast.shown")).to_have_text("North bridge did not confirm it.")
         page.evaluate(f"location.hash = '#/lamp/{A}'")
         ways = page.get_by_role("region", name="2 bridges reach this lamp")
-        expect(ways.locator(".bad")).to_have_text("North bridge has not confirmed it.")
+        expect(ways.locator(".bad")).to_have_text("North bridge did not confirm it.")
         expect(ways.get_by_text("now North bridge")).to_be_visible()
         page.evaluate("location.hash = '#/lights'")
         expect(ways).to_have_count(0)
@@ -242,7 +242,7 @@ class OneLamp(unittest.TestCase):
                     state["state"] = "unavailable"
         self.home(change)
         page = self.open(f"#/lamp/{A}")
-        expect(page.get_by_text("BLE Bridge South can't reach the lamp now. Until it can, commands go through North bridge.")).to_be_visible()
+        expect(page.get_by_text("BLE Bridge South can't reach it now. Meanwhile North bridge sends.")).to_be_visible()
         expect(page.get_by_role("button", name="On", exact=True)).to_be_enabled()
 
     def test_not_the_same_and_undo(self):
@@ -250,7 +250,7 @@ class OneLamp(unittest.TestCase):
         page.get_by_role("button", name="Details of BLE Bridge South").click()
         page.get_by_role("button", name="Not the same lamp: ").click()
         asks = page.get_by_role("dialog", name="Take this lamp apart?")
-        expect(asks.get_by_text("The add-on is sure that Oak 1 (North bridge) and Oak 1 south (BLE Bridge South) are one lamp")).to_be_visible()
+        expect(asks.get_by_text("Oak 1 (North bridge) and Oak 1 south (BLE Bridge South) seem to be one lamp")).to_be_visible()
         page.wait_for_timeout(900)
         asks.get_by_role("button", name="Cancel").click()
         expect(page.get_by_role("heading", name="2 bridges reach this lamp")).to_be_visible()
@@ -291,8 +291,8 @@ class OneLamp(unittest.TestCase):
         self.home(self.shelf)
         for width, scheme in ((320, "light"), (412, "dark")):
             page = self.open("#/import", width=width, scheme=scheme)
-            page.get_by_label("Choose the file").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": text.encode()})
-            tick = page.get_by_role("checkbox", name="Shelf: number 2 Becomes one lamp with Oak 2 (North bridge).")
+            page.get_by_label("Choose file").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": text.encode()})
+            tick = page.get_by_role("checkbox", name="Shelf: number 2 Only if it is the same lamp as Oak 2 (North bridge).")
             expect(tick).not_to_be_checked()
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
             ratio, shown = page.evaluate(base.CONTRAST)
@@ -307,7 +307,7 @@ class OneLamp(unittest.TestCase):
         page.get_by_role("button", name="Save", exact=True).click()
         page.wait_for_timeout(900)
         asks.get_by_role("button", name="The same lamp", exact=True).click()
-        expect(page.get_by_text("1 new lamp. 1 light got a lamp number.")).to_be_visible()
+        expect(page.get_by_text("1 new lamp. 1 light numbered.")).to_be_visible()
         self.assertEqual([d.get("confirm") for d in self.sent("import/save")], [None, None, [N, "light.south_shelf"]])
         page.goto(self.url + f"#/lamp/{N}")
         expect(page.get_by_role("heading", name="2 bridges reach this lamp")).to_be_visible()
@@ -349,12 +349,12 @@ class OneLamp(unittest.TestCase):
         page.get_by_role("button", name="Set area").click()
         expect(page.locator("dialog [aria-pressed=true]")).to_have_count(0)
         page.get_by_role("dialog").get_by_role("button", name=self.areas[1], exact=True).click()
-        expect(page.get_by_text("Set one area to use it for all.")).to_have_count(0)
+        expect(page.get_by_text("Set one area for all.")).to_have_count(0)
         self.assertEqual(self.sent("area")[0]["lamps"], [A])
 
     def test_the_question_by_keyboard(self):
         page = self.open()
-        expect(page.get_by_text("2 lamps may be listed twice.")).to_be_visible()
+        expect(page.get_by_text("2 lamps listed twice?")).to_be_visible()
         page.get_by_role("link", name="Check").focus()
         page.keyboard.press("Enter")
         expect(page.get_by_role("heading", level=1)).to_have_text("Listed twice?")
@@ -365,7 +365,7 @@ class OneLamp(unittest.TestCase):
         expect(page.get_by_role("button", name="These are the same lamp")).to_be_focused()              # the next question
         page.get_by_role("button", name="Not the same lamp").focus()
         page.keyboard.press("Enter")
-        expect(page.get_by_text("Nothing to check.")).to_be_visible()
+        expect(page.get_by_text("Nothing to check")).to_be_visible()
         expect(page.get_by_role("heading", level=1)).to_be_focused()
         page.get_by_role("link", name="Back").click()
         expect(page.get_by_text("listed twice")).to_have_count(0)
@@ -385,11 +385,11 @@ class OneLamp(unittest.TestCase):
     def test_the_user_knows_better(self):
         """No question about it, but the user can still say it."""
         page = self.open("#/lamp/light.strip")
-        page.get_by_role("button", name="Another bridge has this lamp too").click()
+        page.get_by_role("button", name="Same lamp at another bridge").click()
         page.get_by_role("dialog").get_by_role("button", name="Old oak").click()
         expect(page.get_by_role("heading", name="2 bridges reach this lamp")).to_be_visible()
         page.get_by_role("button", name="Details of ").last.click()
-        expect(page.get_by_text("because you said so")).to_be_visible()
+        expect(page.get_by_text("You said so.")).to_be_visible()
 
     def test_a_home_with_one_bridge(self):
         def change(raw):
@@ -401,7 +401,7 @@ class OneLamp(unittest.TestCase):
         expect(page.get_by_text("twice")).to_have_count(0)
         page.goto(self.url + f"#/lamp/{A}")
         expect(page.get_by_role("heading", name="Signal at each bridge")).to_be_visible()
-        for text in ("Another bridge has", "Send commands from", "Not the same lamp", "Newest in"):
+        for text in ("Same lamp at another", "Send commands from", "Not the same lamp", "Newest in"):
             expect(page.get_by_text(text)).to_have_count(0)
 
 
@@ -455,7 +455,7 @@ class NetworkMap(unittest.TestCase):
         node.focus()
         page.keyboard.press("Enter")
         panel = page.get_by_role("region", name="Pond")
-        expect(panel.get_by_text("It answers only when other lamps may pass the question on.")).to_be_visible()
+        expect(panel.get_by_text("Only through other lamps")).to_be_visible()
         expect(panel.get_by_text("0 of 8 answered")).to_be_visible()
         expect(panel.get_by_text("230 ms on average, 88 to 760 ms")).to_have_count(1)
         expect(node).to_be_focused()
@@ -516,7 +516,7 @@ class NetworkMap(unittest.TestCase):
         # 8 lamps that it heard, and 3 that only the linked bridge has. The garage has no link, so its lamps are left out.
         self.assertEqual(page.locator("svg.map .wire").count(), 8)
         expect(page.get_by_text("Never heard by this bridge: 3 lamps")).to_be_visible()
-        expect(page.get_by_text("3 lamps of other bridges are not shown.")).to_be_visible()
+        expect(page.get_by_text("3 lamps of other bridges not shown.")).to_be_visible()
         self.assertEqual({"Pond", "Greenhouse", "Fence, gate side"} - set(page.evaluate(names)), set())
         self.assertNotIn("Workbench", page.evaluate(names))
         # Terrace and Pond have other numbers at the garden's bridge. None of them is here.
@@ -535,7 +535,7 @@ class NetworkMap(unittest.TestCase):
         expect(page.get_by_role("region", name="Terrace")).to_have_count(0)
         expect(self.node(page, "Greenhouse")).to_contain_text("Asked 24 times")
         self.node(page, "Greenhouse").click()
-        expect(page.get_by_text("It asked 24 times and got no answer.")).to_be_visible()
+        expect(page.get_by_text("Asked 24 times, no answer")).to_be_visible()
         page.get_by_role("button", name="Garage", exact=True).click()
         expect(self.node(page, "Carport")).to_contain_text("Not asked")
         self.node(page, "Garage, bridge").click()
@@ -586,7 +586,7 @@ class NetworkMap(unittest.TestCase):
         self.assertEqual(self.sent("lamp/sender"), [{"lamp": "light.house_bridge_5", "bridge": GARDEN}])
         page.keyboard.press("Escape")
         self.node(page, "Pond").click()                    # its light is at the other end
-        expect(page.get_by_text("This light is at Garden shed bridge. Only a light at House bridge can use either bridge.")).to_be_visible()
+        expect(page.get_by_text("This light is at Garden shed bridge. Only lights at House bridge can use either bridge.")).to_be_visible()
         expect(page.get_by_role("button", name="Choose bridge")).to_have_count(0)
 
     def test_a_bridge_that_is_offline(self):
@@ -594,8 +594,8 @@ class NetworkMap(unittest.TestCase):
         page = self.open()
         self.assertEqual(page.locator("svg.map .wire.old").count(), 7)
         self.node(page, "Terrace").click()
-        expect(page.get_by_text("Garden shed bridge can't reach the lamp now. Until it can, commands go through House bridge.")).to_be_visible()
-        expect(page.get_by_text("The bridge is offline. This is what it said before.")).to_be_visible()
+        expect(page.get_by_text("Garden shed bridge can't reach it now. Meanwhile House bridge sends.")).to_be_visible()
+        expect(page.get_by_text("Bridge offline, old numbers")).to_be_visible()
 
     def test_measuring_can_be_stopped(self):
         self.home()
@@ -635,7 +635,7 @@ class NetworkMap(unittest.TestCase):
         page.get_by_role("button", name="Measure now").click()
         page.get_by_role("dialog").get_by_role("button", name="Ask each lamp once").click()
         expect(page.get_by_text("Question 3 of 3")).to_be_visible(timeout=20000)
-        expect(page.get_by_text("1 of 3 questions did not go out.").first).to_be_visible(timeout=12000)
+        expect(page.get_by_text("1 of 3 questions were not sent.").first).to_be_visible(timeout=12000)
         expect(page.get_by_role("button", name="Measure now")).to_be_visible()
         self.assertEqual(len({lamps[0] for _, lamps in asked}), 3)
         for (one, _), (two, _) in zip(asked, asked[1:]):
@@ -649,7 +649,7 @@ class NetworkMap(unittest.TestCase):
         page.route("**/api/ask", lambda route: route.fulfill(status=503, json={"error": "Home Assistant did not take it. Try again."}))
         page.get_by_role("button", name="Measure now").click()
         page.get_by_role("dialog").get_by_role("button", name="Ask each lamp once").click()
-        expect(page.get_by_text("Stopped, because 3 questions in a row did not go out.").first).to_be_visible(timeout=20000)
+        expect(page.get_by_text("Stopped: 3 questions in a row were not sent. Check your bridges.").first).to_be_visible(timeout=20000)
         expect(page.get_by_role("button", name="Measure now")).to_be_visible()
         self.assertEqual(len(self.sent("ask")), 3)
         self.problems = []
@@ -673,7 +673,7 @@ class NetworkMap(unittest.TestCase):
             page.wait_for_timeout(200)                           # its answer
             if number < 6:
                 page.clock.run_for(6500)
-        expect(page.get_by_text("Stopped, because 3 questions in a row did not go out.").first).to_be_visible()
+        expect(page.get_by_text("Stopped: 3 questions in a row were not sent. Check your bridges.").first).to_be_visible()
         self.assertEqual(len(asked), 6)
         self.problems = []
 
@@ -685,8 +685,8 @@ class NetworkMap(unittest.TestCase):
         page = self.open()
         page.get_by_role("button", name="Garden shed bridge", exact=True).click()
         self.node(page, "Bedroom").click()
-        expect(page.get_by_role("region", name="Bedroom")).to_contain_text("Last heard 1 min ago. That is not in the bridge's current counts.")
-        expect(page.get_by_role("row", name="Bedroom")).to_contain_text("Not in its current counts")
+        expect(page.get_by_role("region", name="Bedroom")).to_contain_text("Not counted nowLast heard 1 min ago.")
+        expect(page.get_by_role("row", name="Bedroom")).to_contain_text("Not counted now")
         expect(page.get_by_text("started")).to_have_count(0)
 
     def crowded(self, count, even, seed, places=False):
@@ -779,19 +779,20 @@ class NetworkMap(unittest.TestCase):
         self.home(change=lambda events: events.append(self.counts(GARAGE, 12)))
         page = self.open()
         row = page.get_by_role("row", name="Workbench")
-        expect(row).to_contain_text("Not heard since the bridge started")
+        expect(row).to_contain_text("Not heard since restart")
         expect(row).to_contain_text("6 min ago")
         self.node(page, "Workbench").click()
-        expect(page.get_by_text("6 min ago, before the bridge started again")).to_be_visible()
+        expect(page.get_by_text("6 min ago, before the restart")).to_be_visible()
         page.get_by_role("button", name="Garage", exact=True).click()
-        expect(page.get_by_text("No answer in its counts: 2 lamps")).to_be_visible()
+        expect(page.get_by_text("No answer counted: 2 lamps")).to_be_visible()
         expect(self.node(page, "Workbench")).to_contain_text("Heard 6 min ago")
         expect(self.node(page, "Carport")).to_contain_text("Not asked")
         expect(page.get_by_role("row", name="Carport")).to_contain_text("Never heard")
         expect(page.get_by_role("row", name="Workbench")).not_to_contain_text("Never heard")
         self.node(page, "Workbench").click()
-        expect(page.get_by_text("Last heard 6 min ago. Since then the bridge has started again")).to_be_visible()
-        expect(page.get_by_text("has never heard this lamp")).to_have_count(0)
+        expect(page.get_by_text("Last heard 6 min ago. Not asked")).to_be_visible()
+        expect(page.locator(".sheet")).to_contain_text("Not heard since restart")
+        expect(page.locator(".sheet").get_by_text("Never heard")).to_have_count(0)
         self.node(page, "Garage, bridge").click()
         expect(page.get_by_role("region", name="Garage").get_by_text("2 lamps")).to_be_visible()                # heard so far
 
