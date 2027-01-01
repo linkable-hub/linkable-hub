@@ -9,6 +9,7 @@ The short version, for the app. Everything, with the bridge firmware: [the full 
 
 **Better**
 - **Much less text:** every page now shows titles, buttons and what matters right now. The explanations are in the documentation.
+- A bridge that only listens for lamps is no longer shown as pairing.
 
 ## 0.2.0-beta.4
 

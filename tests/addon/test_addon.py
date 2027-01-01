@@ -1036,6 +1036,33 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(hub.stop)
         return hub
 
+    async def test_listening_and_pairing_are_told_apart(self):
+        hub = await self.hub()
+        await until(lambda: hub.world)
+        sensor = hub.world.sensors[NORTH]["FastCon pairing"]
+        state = next(s for s in self.fake.raw["states"] if s["entity_id"] == sensor)
+        second = iter(range(10, 60))
+
+        async def say(*texts, heard=True):
+            for text in texts:
+                state.update(state=text and f"{text}/9/0/0/0/0/0/0/0/0;", last_updated=f"2027-01-01T10:00:{next(second)}+00:00")
+                if heard:
+                    await self.fake.fire("state_changed", {"entity_id": sensor, "old_state": None, "new_state": dict(state)})
+            if heard:
+                await until(lambda: hub.world.states[sensor]["state"] == state["state"])
+            return hub.pairing.bridge_problem(NORTH)
+        self.assertIsNone(await say("off|heard=900", "on|heard=950"))
+        self.assertEqual(await say("off|heard=960", "on|heard=0", "on|heard=40"), "busy")
+        self.assertIsNone(await say("off|heard=70", "on|heard=80"))
+        for before, after, problem in (("off|heard=900", "on|heard=950", "busy"), ("off|heard=0", "on|heard=50", "busy")):
+            await say(before)
+            await say(after, heard=False)
+            sockets = self.fake.sockets
+            await self.fake.ws.close()
+            await until(lambda: self.fake.sockets > sockets and hub.world)
+            self.assertEqual(hub.pairing.bridge_problem(NORTH), problem)
+            await say("off|heard=960")
+
     async def test_reads_follows_and_sends(self):
         with self.assertLogs("lampui", "INFO") as logs:
             hub = await self.hub()

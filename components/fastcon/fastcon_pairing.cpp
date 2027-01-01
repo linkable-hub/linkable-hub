@@ -86,6 +86,12 @@ static std::vector<std::array<uint8_t, 6>> parse_device_ids(const std::string &t
 
 void FastconController::start_pairing(const std::vector<int32_t> &light_ids, int32_t seconds,
                                       const std::string &known_lamps, const std::string &only_devices, bool force) {
+  this->start_session_(light_ids, seconds, known_lamps, only_devices, force, false);
+}
+
+void FastconController::start_session_(const std::vector<int32_t> &light_ids, int32_t seconds,
+                                       const std::string &known_lamps, const std::string &only_devices, bool force,
+                                       bool listen_only) {
   // Every check comes first: a refused call changes nothing (a running session keeps going).
 #ifdef USE_LIGHT_SHOWS
   if (this->show_refuses_("Pairing/listen"))
@@ -134,8 +140,9 @@ void FastconController::start_pairing(const std::vector<int32_t> &light_ids, int
     return;
   }
   this->query_retry_cancel_();  // a new pairing or listen session ends the last listen's query retries
-  this->listen_only_ = false;
+  this->listen_only_ = listen_only;
   this->listen_until_answered_ = false;
+  this->listen_own_ = false;
   this->pairing_lamps_.clear();
   this->pairing_skipped_.clear();
   this->pairing_known_ = std::move(known);
@@ -180,14 +187,14 @@ bool FastconController::pairing_waits() const {
 void FastconController::stop_pairing() {
   if (!this->pairing_)
     return;
-  const bool routine = this->routine_listen_();
+  const bool own = this->own_listen_();
   this->pairing_ = false;
   this->listen_over_();
   this->pairing_set_scanning_(false);
   this->pairing_drop_packets_();
   this->query_retry_cancel_();
-  if (routine)
-    return;  // a listen of the bridge's own readback: no news for the pairing status
+  if (own)
+    return;  // nobody asked for this listen: no news for the pairing status
   size_t paired = std::count_if(this->pairing_lamps_.begin(), this->pairing_lamps_.end(),
                                 [](const PairingLamp &l) { return l.state == PairingLamp::State::OK; });
   ESP_LOGI(TAG, "Pairing stopped, %u lamp(s) paired", (unsigned) paired);
@@ -404,7 +411,7 @@ void FastconController::pairing_loop_(uint32_t now) {
   }
   if (now - this->pairing_stats_time_ >= PAIRING_STATS_INTERVAL_MS) {
     this->pairing_stats_time_ = now;
-    this->pairing_dirty_ |= !this->routine_listen_();
+    this->pairing_dirty_ |= !this->own_listen_();
     ESP_LOGI(TAG,
              "Heard %u advertisements, %u FastCon, %u pairing answers, %u heartbeats (%u of other meshes), "
              "%u whitened frames, %u relayed copies of ours, %u replies no key could read, "
@@ -425,6 +432,7 @@ void FastconController::pairing_publish_() {
   this->pairing_dirty_ = false;
   if (this->pairing_sensor_ == nullptr)
     return;
+  // "on|" is pairing or a search only. A listen says "off|" with its counts, if somebody asked for it (own_listen_).
   // "on|<light id>,<device id>,<type>,<state>;...;heard=<adverts>/<fastcon>/<answers>/<heartbeats>/
   // <other mesh heartbeats>/<scan restarts>/<bridge-layout whitened frames>/<relayed copies of ours>/
   // <replies no key could read>/<replies read but not vouched for>;" with the most recently changed lamps first.
@@ -437,7 +445,7 @@ void FastconController::pairing_publish_() {
     lamps.push_back(&lamp);
   std::stable_sort(lamps.begin(), lamps.end(),
                    [](const PairingLamp *a, const PairingLamp *b) { return a->last_change > b->last_change; });
-  std::string out = this->pairing_ ? "on|" : "off|";
+  std::string out = this->is_pairing_lamps() ? "on|" : "off|";
   char heard[128] = "";  // "heard=" + 10 counters of up to 10 digits + 9 slashes + ";" + NUL = 117
   if (this->pairing_ || !this->pairing_lamps_.empty() || this->pairing_heard_.adverts != 0)
     snprintf(heard, sizeof(heard), "heard=%u/%u/%u/%u/%u/%u/%u/%u/%u/%u;", (unsigned) this->pairing_heard_.adverts,

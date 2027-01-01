@@ -168,7 +168,7 @@ bool FastconController::query_and_listen(const std::vector<int32_t> &light_ids, 
     return false;
 #endif
   this->query_state_queue_(light_ids, 0);
-  this->listen_for_replies_(seconds);
+  this->listen_for_replies_(seconds, false, true);  // a linked bridge asks, also as its readback
   return true;
 }
 
@@ -309,8 +309,7 @@ void FastconController::listen(int32_t seconds) {
   }
   // Nothing may go out while listening: drop discovery requests or replies a pairing left queued.
   this->pairing_drop_packets_();
-  this->start_pairing({}, seconds, "");
-  this->listen_only_ = true;  // after start_pairing, which clears it
+  this->start_session_({}, seconds, "", "", false, true);
   ESP_LOGI(TAG, "LISTEN only (nothing sent) for %d s", (int) seconds);
 }
 

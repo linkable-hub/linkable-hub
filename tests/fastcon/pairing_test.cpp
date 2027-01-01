@@ -447,7 +447,90 @@ static void test_search_lists_and_pairs_nobody() {
   CHECK(sensor.state == "off|", "clear: nothing listed");
 }
 
+// The sensor says "on" for pairing and a search only. A listen somebody asked for tells its counts under "off"; one that nobody
+// asked for (readback, a linked bridge, the delivery manager) leaves it alone.
+static void test_listen_is_not_pairing() {
+  Ctl c;
+  c.set_mesh_key({0x11, 0x22, 0x33, 0x44});
+  c.set_repeats(1);
+  c.set_query_retries(0);
+  esphome::text_sensor::TextSensor sensor;
+  std::vector<std::string> said;
+  sensor.on_state = [&](const std::string &s) { said.push_back(s); };
+  c.set_pairing_sensor(&sensor);
+  auto hear = [&](int n) {
+    for (int i = 0; i < n; i++) c.gap_scan_event_handler(advert(discovery_answer({0x21, 0xad, 0xbe, 0xef, 0x00, 0x01})));
+  };
+  auto only_off = [&]() {
+    for (auto &s : said) if (s.rfind("off|", 0) != 0) return false;
+    return true;
+  };
+  // The listen action: counts from 0, every 5 s and at the end.
+  c.listen(12);
+  CHECK(said.size() == 1 && said[0].rfind("off|heard=0/", 0) == 0, "listen: starts with its counts at 0");
+  hear(3);
+  run(c, 12100);
+  CHECK(!c.is_pairing() && said.size() == 4 && only_off() && said[1].rfind("off|heard=3/3/3/", 0) == 0, ("listen: " + sensor.state).c_str());
+  // A question with query_listen, and verify_key: the counts before and after it.
+  said.clear();
+  c.set_query_listen(4);
+  c.query_state({7}, 0);
+  run(c, 10);
+  hear(2);
+  run(c, 4500);
+  CHECK(!c.is_pairing() && said.size() == 2 && only_off() && said[0].rfind("off|heard=3/", 0) == 0 && said[1].rfind("off|heard=5/", 0) == 0, ("query_listen: " + sensor.state).c_str());
+  c.verify_key({7}, 1, 3);
+  run(c, 3500);
+  CHECK(!c.is_pairing() && said.size() == 4 && only_off(), "verify_key: the same");
+  // Nobody asked: nothing, also with a list of lamps from the last pairing.
+  c.pair_device(7, 60, "21adbeef0001", false);
+  CHECK(sensor.state == "on|heard=0/0/0/0/0/0/0/0/0/0;", ("pairing starts at 0: " + sensor.state).c_str());
+  hear(1);
+  run(c, 10);
+  c.stop_pairing();
+  const std::string before = sensor.state;
+  CHECK(before.rfind("off|7,21adbeef0001,43050,wait;", 0) == 0, before.c_str());
+  said.clear();
+  CHECK(c.query_and_listen({7}, 15), "asked");
+  hear(4);
+  run(c, 15100);
+  CHECK(!c.is_pairing() && said.empty(), ("a linked bridge asks: " + sensor.state).c_str());
+  c.query_and_listen({7}, 15);
+  run(c, 6000);
+  c.stop_pairing();
+  CHECK(said.empty(), "and it is stopped");
+  // Somebody asks meanwhile: that one counts, whichever came first.
+  c.query_and_listen({7}, 15);
+  c.query_state({7}, 0);
+  run(c, 10);
+  CHECK(said.size() == 1 && only_off(), "asked during it: the counts so far");
+  run(c, 15100);
+  CHECK(!c.is_pairing() && said.size() >= 3 && only_off(), "asked during it");
+  said.clear();
+  c.listen(10);
+  c.query_and_listen({7}, 15);
+  run(c, 15100);
+  CHECK(!c.is_pairing() && said.size() == 4 && only_off(), "it asks during a listen");
+  said.clear();
+  c.query_and_listen({7}, 15);
+  c.listen(12);
+  CHECK(said.size() == 1 && said[0].rfind("off|heard=0/", 0) == 0, "a listen during it");
+  hear(2);
+  run(c, 12100);
+  CHECK(!c.is_pairing() && said.size() == 4 && only_off() && said[3].rfind("off|heard=2/", 0) == 0, "a listen during it: counts to its end");
+  // Pairing takes over a listen, and is not taken over.
+  said.clear();
+  c.query_and_listen({7}, 15);
+  hear(5);
+  c.pair_device(7, 60, "21adbeef0001", false);
+  CHECK(c.is_pairing_lamps() && said.size() == 1 && sensor.state == "on|heard=0/0/0/0/0/0/0/0/0/0;", "pairing during a listen");
+  CHECK(!c.query_and_listen({7}, 15), "refused while pairing");
+  run(c, 5100);
+  CHECK(said.size() == 2 && sensor.state.rfind("on|", 0) == 0, "pairing goes on");
+}
+
 int main() {
+  test_listen_is_not_pairing();
   test_encoding();
   test_pairing();
   test_known_lamps_and_clear();

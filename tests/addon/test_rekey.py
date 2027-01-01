@@ -334,7 +334,7 @@ class NotAdded(Case):
         hub = self.home()
         hub.start_over.remove(SOUTH)
         self.assertEqual(hub.pairing.bridge_problem(NORTH), "apart")
-        hub._set(hub.world.sensors[NORTH]["FastCon pairing"], "on|heard=9/3/1/0/0/0/0/0/0/0;")
+        hub._set(hub.world.sensors[NORTH]["FastCon pairing"], "on|heard=0/0/0/0/0/0/0/0/0/0;")
         self.assertEqual(hub.pairing.bridge_problem(NORTH), "busy")
         with self.assertRaisesRegex(pairing.Problem, "busy|searching"):
             hub.rekey._check_bridge(NORTH)
