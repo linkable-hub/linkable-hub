@@ -50,6 +50,7 @@ class Allowed:
     force: bool = False                  # that lamp keeps its number, which the bridge has with another key
     offer: tuple | None = None           # (action name prefix, device ID) of the offered lamp the user has just answered
     slot: tuple | None = None            # (action name prefix, lamp number) of the lamp that the user has just removed
+    again: Call | None = None            # the one call that may bring a removed lamp back into its lamp slot right now
     devices: frozenset = frozenset()     # (light, its own device) for every light whose area Home Assistant keeps at that device; never a bridge
     key: Call | None = field(default=None, repr=False)      # the one call about keys that may be made right now
 
@@ -73,9 +74,16 @@ def _light_ids(v):
 
 NOBODY = "0" * 12            # no lamp has this device ID: the bridge lists who answers and pairs none
 PAIR = "fastcon_pair_device"
-SLOT_REMOVE = "fastcon_slot_remove"
+SLOT_REMOVE, SLOT_ADD, SLOT_LIST = "fastcon_slot_remove", "fastcon_slot_add", "fastcon_slot_list"
+SLOT_TYPES = ("rgbcw", "rgbw", "rgb", "cct", "dimmable")
+SLOT_NAME_MAX = 40           # bytes
 MINUTES_MAX = 1440           # an automatic run of a bridge
 OFFER_NAME_MAX = 64
+
+
+def slot_name(v):
+    """Whether a lamp slot takes this name."""
+    return type(v) is str and v == v.strip(" ") and v.isprintable() and 0 < len(v.encode("utf-8", "replace")) <= SLOT_NAME_MAX
 
 
 def _device_id(v):
@@ -112,6 +120,9 @@ BRIDGE_ACTIONS = {
     "fastcon_offer_ignore": {"lamp": _device_id},
     # The bridge forgets a lamp in a lamp slot, and restarts. Sends nothing to the lamp. Needs Allowed.slot too.
     SLOT_REMOVE: {"light_id": _int(1, 255)},
+    # The bridge gets a removed lamp back in a lamp slot, and restarts. Sends nothing to the lamp. Needs Allowed.again too.
+    SLOT_ADD: {"light_id": _int(1, 255), "name": slot_name, "light_type": lambda v: type(v) is str and v in SLOT_TYPES, "key_number": _int(0, 255)},
+    SLOT_LIST: {},               # the bridge tells what its lamp slots hold. Sends nothing to a lamp
 }
 # The same for the bridge's keys. These need Allowed.key too.
 KEY_ACTIONS = {
@@ -202,6 +213,8 @@ def _check_bridge(call, allowed):
                 raise Refused("not the lamp the user has answered")
             if action == SLOT_REMOVE and (prefix, call.data["light_id"]) != allowed.slot:
                 raise Refused("not the lamp the user has removed")
+            if action == SLOT_ADD and call != allowed.again:
+                raise Refused("not the lamp the user brings back")
             if action in KEY_ACTIONS and call != allowed.key:
                 raise Refused("not a step of a key change")
             return

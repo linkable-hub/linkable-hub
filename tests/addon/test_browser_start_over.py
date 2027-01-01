@@ -10,6 +10,7 @@ import unittest
 
 import test_browser as base
 from playwright.sync_api import expect
+from twin_home import NORTH, slot
 
 
 class StartOver(unittest.TestCase):
@@ -259,9 +260,39 @@ class StartOver(unittest.TestCase):
         expect(page.locator("main")).to_contain_text(name)
         self.assertEqual(self.sent("light"), [])
 
-    def test_remove_from_a_lamp_slot(self):
-        """What the dialog says, and that the page is honest when it does not work."""
-        said = {"slot": ["North"], "config": [], "network": [], "ways": ["light.oak_10"], "problem": None}
+    def test_remove_from_a_lamp_slot_and_add_it_again(self):
+        """The whole way, and nothing is sent to the lamp: only the bridge is told."""
+        with tempfile.TemporaryDirectory() as folder:
+            raw, file = json.loads(self.newer.read_text(encoding="utf-8")), pathlib.Path(folder) / "slot.json"
+            slot(raw, NORTH, "light.pond", "Pond", 30)
+            file.write_text(json.dumps(raw), encoding="utf-8")
+            self.serve(file)
+            page = self.open("#/lamp/light.pond", width=320)
+            page.get_by_role("button", name="Remove light").click()
+            for text in ("restarts. Its lamps don't react for about a minute.", "Home Assistant loses this light, too.",
+                         "The lamp keeps its number and key. Add light brings it back, as a new light."):
+                expect(page.get_by_role("dialog").get_by_text(text)).to_be_visible()
+            self.looks_right(page, "10-remove-from-slot")
+            self.yes(page, "Remove")
+            expect(page.get_by_text("Pond leaves when")).to_be_visible()
+            page.evaluate("location.hash = '#/add-light'")
+            row = page.locator(".again li")
+            expect(row.get_by_role("button", name="Add Pond")).to_be_enabled()                 # the bridge is back
+            expect(row).to_contain_text("number 30")
+            page.evaluate("document.getElementById('toast').className = ''")
+            self.looks_right(page, "11-removed-from-slot")
+            row.get_by_role("button", name="Add Pond").click()
+            expect(page.get_by_text("Pond comes back when")).to_be_visible()
+            expect(page.get_by_role("heading", name="Removed lights")).to_have_count(0)
+            self.lights(page)
+            expect(page.locator("main")).to_contain_text("Pond")
+            self.assertEqual(self.sent("light"), [])
+
+    def test_when_a_lamp_slot_cannot_be_changed(self):
+        """What the pages say then. Older firmware can't bring the lamp back."""
+        said = {"slot": ["North"], "config": [], "network": [], "again": False, "ways": ["light.oak_10"], "problem": None}
+        rows = [{"id": "slot:x/30", "name": "Pond", "bridge": "North", "number": 30, "add": True, "problem": "North no longer has this lamp's key. Reset and pair it."},
+                {"id": "slot:x/31", "name": "Gate", "bridge": "North", "number": 31, "add": False, "problem": None}]
 
         def prepare(page):
             def answer(route):
@@ -269,16 +300,23 @@ class StartOver(unittest.TestCase):
                 for lamp in (state.get("view") or {}).get("lamps", []):
                     if lamp["id"] == "light.oak_10":
                         lamp["removal"] = said
+                if state.get("view"):
+                    state["view"]["removedLights"] = rows
                 route.fulfill(json=state)
             page.route("**/api/state*", answer)
         page = self.open("#/lamp/light.oak_10", width=320, prepare=prepare)
         page.get_by_role("button", name="Remove light").click()
-        for text in ("North restarts. Its lamps don't react for about a minute.", "Home Assistant loses this light, too.", "The lamp keeps its number and key. To add it again, reset and pair it."):
-            expect(page.get_by_role("dialog").get_by_text(text)).to_be_visible()
+        expect(page.get_by_role("dialog").get_by_text("The lamp keeps its number and key. To add it again, reset and pair it.")).to_be_visible()
         said["problem"] = "North is offline."
         page = self.open("#/lamp/light.oak_10", width=320, prepare=prepare)
         expect(page.get_by_role("button", name="Remove light")).to_be_disabled()
         expect(page.get_by_text("North is offline.")).to_be_visible()
+        page = self.open("#/add-light", width=320, prepare=prepare)
+        expect(page.get_by_role("button", name="Add Pond")).to_be_disabled()
+        expect(page.get_by_text("North no longer has this lamp's key. Reset and pair it.")).to_be_visible()
+        expect(page.get_by_role("button", name="Free number 30 of Pond")).to_be_enabled()
+        expect(page.get_by_role("button", name="Add Gate")).to_have_count(0)
+        self.looks_right(page, "12-cannot-come-back")
 
 
 if __name__ == "__main__":

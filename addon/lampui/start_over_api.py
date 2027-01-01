@@ -47,15 +47,24 @@ async def post_light_remove(request):
     return web.json_response({"done": 1, "restarts": await ready(request).removal.remove(data["id"], data["ways"])})
 
 
-def post_light(what):
+async def _row(request):
     """{"id": of a row of the removed lights}"""
-    async def post(request):
-        wanted = (await body(request, "id"))["id"]
-        if type(wanted) is not str:
-            raise BadRequest("Choose a light.")
-        getattr(ready(request).removal, what)(wanted)
-        return web.json_response({"done": 1})
-    return post
+    wanted = (await body(request, "id"))["id"]
+    if type(wanted) is not str:
+        raise BadRequest("Choose a light.")
+    return wanted
+
+
+async def post_light_add(request):
+    """Answers with the bridges that restart."""
+    wanted = await _row(request)
+    return web.json_response({"done": 1, "restarts": await ready(request).removal.add(wanted)})
+
+
+async def post_light_free(request):
+    wanted = await _row(request)
+    ready(request).removal.free(wanted)
+    return web.json_response({"done": 1})
 
 
 async def post_make(request):
@@ -110,6 +119,6 @@ async def post_restore(request):
     return web.json_response({"done": 1, "leftOut": left_out})
 
 
-ROUTES = {"bridges/add": post_add, "bridges/remove": post_remove, "lights/remove": post_light_remove, "lights/add": post_light("add"), "lights/free": post_light("free"),
+ROUTES = {"bridges/add": post_add, "bridges/remove": post_remove, "lights/remove": post_light_remove, "lights/add": post_light_add, "lights/free": post_light_free,
           "backup/make": post_make, "backup/read": post_read, "backup/restore": post_restore,
           "start-over": post_clear}

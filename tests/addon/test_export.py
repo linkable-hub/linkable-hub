@@ -722,7 +722,9 @@ class Requests(test_addon.Web):
         self.assertIn("light_id: 3", block["text"])
         self.assertNotIn("light_id: 3", (await (await self.post(client, "networks/block", {**n, "number": None})).json())["text"])
         self.assertEqual((await self.post(client, "networks/put-back", {**n, "numbers": [4]})).status, 200)
-        self.assertEqual((await self.post(client, "networks/free", {**n, "numbers": [3], "doubt": False})).status, 200)
+        with mock.patch.object(self.hub.removal, "freed") as freed:
+            self.assertEqual((await self.post(client, "networks/free", {**n, "numbers": [3], "doubt": False})).status, 200)
+        self.assertEqual([c.args[0] for c in freed.call_args_list], [3])
         self.assertEqual((await self.post(client, "networks/rename", {**n, "number": 4, "name": " Door "})).status, 200)
         self.assertEqual((await self.post(client, "networks/rename", {**n, "number": None, "name": "Yard"})).status, 200)
         now = networks.get(self.garden)

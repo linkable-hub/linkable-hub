@@ -400,7 +400,7 @@ class Hub:
 
     async def call(self, call):
         """The only way out."""
-        check(call, replace(self.there().allowed(), pair=self.pairing.permit, force=self.pairing.force, offer=self.offers.permit, slot=self.removal.permit, key=self.rekey.permit))
+        check(call, replace(self.there().allowed(), pair=self.pairing.permit, force=self.pairing.force, offer=self.offers.permit, slot=self.removal.permit, again=self.removal.again, key=self.rekey.permit))
         LOG.info("call %s.%s", call.domain, call.service)
         await self.history.sending(self.world, call, self._send(call))
 
@@ -996,6 +996,9 @@ class Hub:
 
     def on_event(self, kind, data, at):
         """An esphome.* event of a bridge. The data comes over the air: check everything, trust nothing."""
+        if kind == removal.EVENT:                                # before the next lines: its device_id is the lamp's, not the bridge's
+            self.removal.heard(data)
+            return
         device_id = data.get("device_id") if isinstance(data, dict) else None
         if self.world is None or not isinstance(device_id, str) or device_id not in self.world.bridges:
             return
@@ -1344,6 +1347,7 @@ class Hub:
         self._look_at_lists()
         self.history.loaded(self.world)
         self._know_own_lights()
+        self.removal.look()
 
     def _keep_states(self):
         pass
@@ -1404,6 +1408,7 @@ class FixtureHub(Hub):
         self.offering = raw.get("offering", [])      # made-up lamps that wait to be paired
         self.pairs = 0
         self.playing = {}            # (bridge, kind of show) -> what it would play
+        self.slots_left = {}         # (bridge, number) -> the lights that left a lamp slot
         self.keys, self.key_lights = {}, {}          # bridge -> what it would have in its key ring, and which lamp is on which key
         self.events = raw.get("events", [])
         self._tell(self.events)
@@ -1464,13 +1469,44 @@ class FixtureHub(Hub):
             self._show(call)
         elif call.service.endswith(f"_{calls.SLOT_REMOVE}"):
             asyncio.get_running_loop().call_later(0.01, self._slot_removed, call)
+        elif call.service.endswith(f"_{calls.SLOT_LIST}"):
+            asyncio.get_running_loop().call_later(0.01, self._slot_list, call)
+        elif call.service.endswith(f"_{calls.SLOT_ADD}"):
+            asyncio.get_running_loop().call_later(0.01, self._slot_added, call)
         else:
             self._key(call)
+
+    def _in_slots(self, bridge):
+        return [(i, self.world.reported_number(i, self.store)) for i, l in self.world.lamps.items() if l["device_id"] == bridge and removal.in_slot(l)]
+
+    def _slot_list(self, call):
+        """One event for each lamp. Like in Home Assistant, device_id is the lamp's own: it hides the one of the bridge."""
+        bridge = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_{calls.SLOT_LIST}")
+        held, ring = [(i, n) for i, n in self._in_slots(bridge) if n], self.world.key_ring(bridge)
+        for light, number in held or [(None, 0)]:
+            self.on_event(removal.EVENT, {"light_id": str(number), "key_number": str(ring["active"] if ring else 1), "light_type": "rgbcw" if light else "", "name": self.world.lamp_name(light) if light else "",
+                                          "device_id": "", "light": "yes" if light else "", "used": str(len(held)), "slots": "20"}, now_ms())
+
+    def _slot_added(self, call):
+        """The bridge says what it did, and after its restart Home Assistant has a new light."""
+        bridge, number = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_{calls.SLOT_ADD}"), call.data["light_id"]
+        held = [i for i, n in self._in_slots(bridge) if n == number]
+        if sensor := self.world.sensors[bridge].get(removal.SENSOR):
+            self._set(sensor, f'1/20; Adding refused: light {number} is "{self.world.lamp_name(held[0])}"' if held else f'1/20; added light {number} "{call.data["name"]}"; restarting soon')
+
+        def restarted():
+            for row, state in self.slots_left.pop((bridge, number), ()) if not held else ():
+                devices, entities, *rest = self.registry
+                self.registry = (devices, [*entities, row], *rest)
+                self.world.states[row["entity_id"]] = state
+                self.see_again()
+        asyncio.get_running_loop().call_later(self.SLOT_RESTART_S, restarted)
 
     def _slot_removed(self, call):
         """What a bridge would say, and what Home Assistant does once the bridge is back: it drops the light."""
         bridge, number = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_{calls.SLOT_REMOVE}"), call.data["light_id"]
-        gone = [i for i, l in self.world.lamps.items() if l["device_id"] == bridge and removal.in_slot(l) and self.world.reported_number(i, self.store) == number]
+        gone = [i for i, n in self._in_slots(bridge) if n == number]
+        self.slots_left[bridge, number] = [copy.deepcopy([r for r in self.registry[1] if r["entity_id"] == i] + [self.world.states[i]]) for i in gone]
         if sensor := self.world.sensors[bridge].get(removal.SENSOR):
             self._set(sensor, f'1/20; removed light {number} "Lamp"; restarting soon' if gone else f"1/20; Removing refused: no slot has light {number}")
 
@@ -1632,7 +1668,7 @@ class FixtureHub(Hub):
 class LiveHub(Hub):
     """Home Assistant's WebSocket API. Reads the registries and states, keeps them up to date, sends allowed calls."""
     EVENTS = ("state_changed", "esphome.fastcon_link_stats", "esphome.fastcon_lamp_info", "esphome.bridge_link_reply",
-              "esphome.fastcon_lamp_report", "esphome.fastcon_light_entity", *shows.EVENTS, shows.DONE,
+              "esphome.fastcon_lamp_report", "esphome.fastcon_light_entity", removal.EVENT, *shows.EVENTS, shows.DONE,
               "device_registry_updated", "entity_registry_updated", "area_registry_updated", "service_registered",
               "service_removed")
     READS = {"get_states", "get_services", "config/device_registry/list", "config/entity_registry/list",

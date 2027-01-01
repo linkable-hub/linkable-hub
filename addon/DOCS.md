@@ -70,10 +70,13 @@ The page shows and commands only the bridges you added, and their lamps.
 
 **Remove light** is at the end of a light's page. What it does depends on where the light comes from, and the page says so first:
 
-- **The bridge keeps the lamp itself** (a [lamp slot](../docs/protocols/fastcon.md#lamp-slots)): the bridge forgets it and restarts, so its lamps don't react for about a minute.
-  The light leaves Home Assistant, too. Nothing is sent to the lamp: it keeps its number and key. To add it again, reset and pair it. Its number stays
-  taken until you press "Free number" on the page behind the +. This doesn't work while the bridge is offline, runs a show, searches, pairs, is updated or a key is
-  changed, or with firmware that lacks the action `fastcon_slot_remove`. Tested with made-up bridges only.
+- **The bridge keeps the lamp itself** (a [lamp slot](../docs/protocols/fastcon.md#lamp-slots)): the bridge forgets it and restarts, so its lamps don't
+  react for about a minute. The light leaves Home Assistant, too. Nothing is sent to the lamp: it keeps its number and key. The add-on remembers its name,
+  type and the number of its key, so **Add** on the page behind the + gives it back to the bridge, without a reset. The bridge restarts again, and Home
+  Assistant gets a new light: it may have another entity ID, and its area is gone. Its number stays taken until then, or until you press "Free number". Add
+  is refused if the number is another light's by now, all lamp slots are in use or the bridge no longer has that key, for example after you changed it.
+  Then reset the lamp and pair it. Removing and adding don't work while the bridge is offline, runs a show, searches, pairs, is updated or a key is
+  changed, or with firmware that lacks the action for it (`fastcon_slot_remove`, `fastcon_slot_add`). Tested with made-up bridges only.
 - **The light is in the bridge's configuration:** it only leaves the add-on, also its groups, effects and map. Home Assistant keeps it. Add brings it back as it was. To
   remove it for good, delete it in the configuration and flash the bridge.
 - **The light is made from a saved network** (this computer's Bluetooth): it leaves the network's list and Home Assistant. Add brings it back.

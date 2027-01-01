@@ -94,6 +94,7 @@ async def post_free(request):
     hub, now, used = request.app[HUB], networks.get(network.id), {}
     for n in numbers:
         bridge = (network.unsure[n] if data["doubt"] else network.removed[n].lamp).bridge
+        hub.removal.freed(n, bridge)
         hub.forget_number(n, bridge, network.id, freed=True)
         used[n] = hub.pairing.still_used(now, n, bridge)
     return web.json_response({"done": len(numbers), "used": {n: why for n, why in used.items() if why}})

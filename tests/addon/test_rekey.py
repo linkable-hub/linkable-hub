@@ -487,6 +487,25 @@ class Whole(Case):
             self.assertEqual((hub.lamps[1], hub.lamps[3]), (key, key))
             self.assertEqual([list(r.keys.values()) for r in hub.rings.values()], [[key]] * 2)
 
+    async def test_lamps_that_left_a_lamp_slot(self):
+        """removal.py remembers which key they are on. One that did not move is on a key that nobody has any more."""
+        for back in (False, True):
+            hub = await self.begin(lamps=[OAK, PORCH])
+            old = min(hub.rings[NORTH].keys)
+            held = lambda of: {"of": of, "name": "Pond", "bridge": "North", "uid": None, "slot": {"type": "rgb", "key": old, "name": "Pond", "at": 5}}
+            hub.store["removed"].update({k: held(k) for k in (f"slot:{NORTH}/1", f"slot:{NORTH}/30")})
+            await self.move(1)
+            if back:
+                await hub.rekey.turn(self.id, True)
+                await self.move(1)
+            else:
+                await self.move(3)
+            self.assertEqual({e["slot"]["key"] for e in hub.store["removed"].values()}, {old})      # not before the end
+            self.assertEqual(await hub.rekey.finish(self.id, []), {})
+            now = [hub.store["removed"][f"slot:{NORTH}/{n}"]["slot"]["key"] for n in (1, 30)]
+            self.assertEqual(now, [old, old] if back else [hub.rings[NORTH].active, None])
+            await hub.stop()
+
     async def test_a_network_without_a_key(self):
         hub = self.home()
         shed = hub.networks.add("Shed")

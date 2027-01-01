@@ -103,7 +103,8 @@ class AllowList(unittest.TestCase):
                 "fastcon_pair_device": {"light_id": 1, "seconds": 60, "device_id": "0" * 12, "force": False}, "fastcon_stop_pairing": {},
                 "fastcon_clear_pairing": {}, "fastcon_delivery_cancel": {"light_ids": [1]}, "fastcon_send_from": {"light_id": 1, "from": "other"},
                 "fastcon_pairing_mode": {"mode": "ask", "minutes": 0}, "fastcon_offer_accept": {"lamp": "0" * 12, "light_id": 1, "name": ""},
-                "fastcon_offer_ignore": {"lamp": "0" * 12}, "fastcon_slot_remove": {"light_id": 1}}
+                "fastcon_offer_ignore": {"lamp": "0" * 12}, "fastcon_slot_remove": {"light_id": 1}, "fastcon_slot_list": {},
+                "fastcon_slot_add": {"light_id": 1, "name": "Pond", "light_type": "rgbcw", "key_number": 1}}
         for name in names - set(good):
             for data in good.values():
                 with self.assertRaises(Refused, msg=name):
@@ -115,7 +116,7 @@ class AllowList(unittest.TestCase):
                                                "fastcon_lamp_report", "fastcon_effect", "lamp_show_pick", "lamp_show_stop", "light_show_stop",
                                                "lamp_show_pause", "lamp_show_resume", "lamp_show_list", "light_show_start", "light_show_pause", "light_show_resume", "light_show_list",
                                                "fastcon_pair_device", "fastcon_stop_pairing", "fastcon_clear_pairing", "fastcon_delivery_cancel", "fastcon_send_from",
-                                               "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore", "fastcon_slot_remove"})
+                                               "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore", "fastcon_slot_remove", "fastcon_slot_add", "fastcon_slot_list"})
         self.assertEqual(set(LIGHT_FIELDS), {"brightness", "white", "color_temp_kelvin", "rgb_color"})
 
     def test_only_what_exists(self):

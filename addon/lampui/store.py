@@ -7,6 +7,7 @@ import os
 import pathlib
 
 from . import imagery, sender
+from .calls import SLOT_TYPES
 from .effects import PRESETS, SPEED_MAX
 
 LOG = logging.getLogger("lampui.store")
@@ -110,9 +111,15 @@ def _running(value):
             and (value["look"] is None or type(value["look"]) is dict and "at" not in value["look"] and _look({**value["look"], "at": 0})))
 
 
+def _slot(value):
+    """What a lamp slot held, to bring it back (removal.py). key: the number of the key, never the key. None: the bridge does not have that one any more."""
+    return (type(value) is dict and set(value) == {"type", "key", "name", "at"} and _text(value["type"]) and value["type"] in SLOT_TYPES and _maybe(_whole, value["key"], 0, 255)
+            and _text(value["name"]) and len(value["name"]) <= 300 and _time(value["at"]))
+
+
 def _removed(value):
-    """of: the light that stood for the lamp. Everything that was removed with it has the same."""
-    return (type(value) is dict and set(value) == {"of", "name", "bridge", "uid"} and all(_text(value[k]) and len(value[k]) <= 300 for k in ("of", "name", "bridge"))
+    """of: what stands for the lamp. Everything that was removed with it has the same. slot: only for a lamp that left a lamp slot."""
+    return (type(value) is dict and {"of", "name", "bridge", "uid"} <= set(value) <= {"of", "name", "bridge", "uid", "slot"} and ("slot" not in value or _slot(value["slot"])) and all(_text(value[k]) and len(value[k]) <= 300 for k in ("of", "name", "bridge"))
             and _maybe(lambda v: _text(v) and len(v) <= 600, value["uid"]))
 
 

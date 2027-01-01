@@ -712,9 +712,12 @@ class Rekey:
         if network.change.back:
             self.hub.networks.drop_change(network_id)
         else:                                # their configuration still has the old key
+            change, near = network.change, self.reach(network)
             self.hub.networks.end_change(network_id, {**network.flash, **dict.fromkeys(self.reach(network)),
                                                       **{b: None for b, sure in self.apart(network).items() if sure},
                                                       **{b: None if x.out else x.new for b, x in network.change.bridges.items()}})
+            self.hub.removal.key_changed({**dict.fromkeys(near, (None, None)), **{b: (x.old, None if x.out else x.new) for b, x in change.bridges.items()}},
+                                         {l.number for l in network.lamps if change.arrived(l.number)})
         return {}
 
     def _finished(self, network_id, bridge):
