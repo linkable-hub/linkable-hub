@@ -55,6 +55,7 @@ tofuweasel. For maintainers:
 **A beta**
 1. `git fetch --tags`, then a pull request to `beta` with the result of `python3 scripts/set_version.py 0.2.0-beta.1`.
    Say in `addon/CHANGELOG.md` what is new for people who use the app, in a few plain lines: Home Assistant shows it with the update.
+   Until that entry is there, `set_version.py` and the tests complain. The same goes for a release and an urgent fix.
 2. When the tests on `beta` have passed: Actions, **Release**, Run workflow, branch `beta`, version `0.2.0-beta.1`. It makes the tag and a
    draft. Read the draft and publish it.
 

@@ -83,4 +83,17 @@ with tempfile.TemporaryDirectory() as d:
                        ("## 1.2.0\n- Old.\n\n## 1.3.0-beta.2\n- Below.\n", False), ("## 1.3.0-beta.2\n\n## 1.2.0\n- Old.\n", False), ("## 1.3.0\n- Other.\n", False)):
         (root / "addon/CHANGELOG.md").write_text(text)
         assert (app_log_problems(root) == []) == good, text
+# ... and both scripts look at it. Only with a made-up project: this one has its entry.
+import subprocess  # noqa: E402
+
+SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
+with tempfile.TemporaryDirectory() as d:
+    root = pathlib.Path(d)
+    for path, text in (("components/fastcon/version.h", HEADER), ("CHANGELOG.md", LOG.replace("## Unreleased\n", "## Unreleased\n\n- New.\n")), ("addon/config.yaml", ADDON),
+                       ("addon/lampui/__init__.py", 'FIRMWARE_SINCE = "1.2.0"\n')):
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text)
+    for call in (["check_version.py"], ["set_version.py", "1.3.0-beta.1"]):
+        ran = subprocess.run([sys.executable, str(SCRIPTS / call[0]), *call[1:], "--root", d], capture_output=True, text=True)
+        assert ran.returncode == 1 and "addon/CHANGELOG.md: write what is new" in ran.stderr, (call, ran)
 print("check_version tests: ok")
