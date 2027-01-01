@@ -388,9 +388,10 @@ class Removal:
         if not asked["whole"] or len(asked["held"]) > 1:     # more than one: another bridge has told of its lamps meanwhile
             raise Problem(f"{hub.bridge_name(bridge)} did not answer. Try again.")
         row, ring = next(iter(asked["held"]), None), hub.there().key_ring(bridge) if bridge in hub.there().bridges else None
-        if row and (_bare(row["name"]) not in {_bare(n or row["name"]) for n in names} or ring and row["key"] and row["key"] not in ring["keys"]):
+        if row and _bare(row["name"]) not in {_bare(n or row["name"]) for n in names}:
             raise Problem(f"{hub.bridge_name(bridge)} did not answer. Try again.")           # another bridge did
-        return row
+        # After the flash with a new key the slot can still have the number of a key that is gone. The lamp can leave all the same, but not come back without a reset.
+        return {**row, "key": None} if row and ring and row["key"] and row["key"] not in ring["keys"] else row
 
     async def _forget(self, light, bridge, number, note):
         """Tells the bridge to forget the lamp in its lamp slot. It sends nothing to the lamp (remove_lamp() in components/fastcon/fastcon_lamp_slots.cpp).

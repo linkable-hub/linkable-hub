@@ -759,7 +759,7 @@ class BackInItsLampSlot(Base):
 
     async def test_another_bridge_answers(self):
         """Its slot has the same number. What it holds must not be remembered as the lamp of this bridge."""
-        for name, key, good in (("Pond", "1", True), ("pond  Light", "1", True), ("Shed", "1", False), ("Pond", "9", False)):
+        for name, key, good in (("Pond", "1", True), ("pond  Light", "1", True), ("Shed", "1", False), ("Shed", "9", False)):
             hub = home(pond())
             tell = lambda call, hub=hub, name=name, key=key: hub.on_event(removal.EVENT, {"light_id": "30", "key_number": key, "light_type": "rgb", "name": name, "used": "1"}, 5)
             with mock.patch.object(hub, "_slot_list", tell):
@@ -770,6 +770,21 @@ class BackInItsLampSlot(Base):
                     with self.assertRaisesRegex(Problem, "did not answer"):
                         await self.remove(hub, POND)
                     self.assertEqual((hub.store["removed"], [c.service for c in hub.sent]), ({}, [LIST]))
+
+    async def test_its_key_is_not_in_the_bridge_any_more(self):
+        """After the flash with a new key the slot still has the old number. The lamp can leave, and only comes back with a reset."""
+        hub = home(pond())
+        ring = {"active": 1, "keys": [1], "lights": None}
+        tell = lambda call: hub.on_event(removal.EVENT, {"light_id": "30", "key_number": "2", "light_type": "rgb", "name": "Pond", "used": "1"}, 5)
+        with mock.patch.object(type(hub.world), "key_ring", return_value=ring), mock.patch.object(hub, "_slot_list", tell):
+            self.assertEqual(await self.remove(hub, POND), ["North bridge"])
+            self.assertEqual([c.service for c in hub.sent], [LIST, REMOVE])
+            self.assertEqual({**hub.store["removed"][SLOT]["slot"], "at": 0}, {"type": "rgb", "key": None, "name": "Pond", "at": 0})
+            await until(lambda: POND not in hub.world.lamps)
+            await self.refused(hub, "no longer has this lamp's key")
+            hub.store["removed"][SLOT]["slot"]["key"] = 1                                  # added back, and the bridge only says that its slot has it
+            with mock.patch.object(removal, "ANSWER_S", .2), mock.patch.object(hub, "_slot_added"):
+                self.assertEqual(await hub.removal.add(SLOT), ["North bridge"])
 
     async def test_an_old_answer_is_none(self):
         """The bridge says nothing new, and its sensor still has what it said before."""
