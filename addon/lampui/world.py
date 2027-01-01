@@ -673,9 +673,10 @@ class World:
 
     def pairing_report(self, device_id):
         """What the bridge's pairing sensor says: {"on", "entries": [(number, device ID, type, state)], "heard", "adverts",
-        "answers"}, or None. heard: there are counts at all, so a search has run. adverts: all it has received, answers: from lamps.
+        "answers", "at"}, or None. heard: there are counts at all, so a search has run. adverts: all it has received, answers: from lamps.
         The device IDs in it are for pairing.py only."""
-        mode, bar, rest = (self._sensor(device_id, "FastCon pairing")[0] or "").partition("|")
+        value, state = self._sensor(device_id, "FastCon pairing")
+        mode, bar, rest = (value or "").partition("|")
         if not bar or mode not in ("on", "off"):
             return None
         entries = []
@@ -686,7 +687,7 @@ class World:
                 entries.append((int(found[1]), found[2], kind if kind <= 0xFFFF else 0, found[4]))     # 0: not known
         heard = re.search(r"heard=(\d+)/\d+/(\d+)/", rest, re.A)
         return {"on": mode == "on", "entries": entries, "heard": heard is not None,
-                "adverts": int(heard[1]) if heard else 0, "answers": int(heard[2]) if heard else 0}
+                "adverts": int(heard[1]) if heard else 0, "answers": int(heard[2]) if heard else 0, "at": millis(state.get("last_updated"))}
 
     def silent_names(self, device_id):
         """(names, since) from "Lamps not answering"."""

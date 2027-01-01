@@ -154,7 +154,7 @@ class StartOver:
         store.data = {k: type(v)() for k, v in EMPTY.items()}
         store["bridges"].update(dict.fromkeys([*old["bridges"], *there.bridges, *there.found], REMOVED))
         self._all_or_nothing(old, () if keep_networks else (hub.networks.forget_all,), hub.picture.remove)
-        for memory in (hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles, hub.shows.listed, hub.shows.runs, self.restored):
+        for memory in (hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.pairing.noticed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles, hub.shows.listed, hub.shows.runs, self.restored):
             memory.clear()
         hub.pairing.session = None                                       # an ended one, or check() had said no
         hub.see_again()

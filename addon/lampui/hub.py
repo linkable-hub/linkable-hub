@@ -1350,6 +1350,7 @@ class Hub:
         self.world.listed = self.listed
         for bridge in self.world.bridges:
             self.world.look_at_list(bridge)
+        self.pairing.notice()
 
     def _later(self, job):
         async def run():
@@ -1560,7 +1561,7 @@ class FixtureHub(Hub):
             self._set(sensor, "off|")
         else:
             wanted, number = call.data["device_id"], call.data["light_id"]
-            self._set(sensor, "on|" + heard.format(0))
+            self._set(sensor, "on|heard=0/0/0/0/0/0/0/0/0/0;")
 
             async def answers():
                 for state in ("wait", "ok"):
@@ -1679,6 +1680,7 @@ class LiveHub(Hub):
                 self.ws = self.world = None
                 self.loading, self.backlog = False, []
                 self.changes.clear()
+                self.pairing.missed()
                 self.told.clear()       # what the bridges told meanwhile was missed
                 waiting, self.waiting = self.waiting, {}
                 for future in waiting.values():

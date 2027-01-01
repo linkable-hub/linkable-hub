@@ -610,6 +610,63 @@ class Pair(unittest.IsolatedAsyncioTestCase):
             await hub.pairing.end_other(NORTH)
         self.assertEqual(len(hub.sent), 1)
 
+    async def test_a_listen_is_not_pairing(self):
+        """Firmware up to 0.2.0-beta.4 says "on" for both. The counts tell them apart: pairing starts at 0, a listen goes on from the last report."""
+        def heard(n):
+            return f"heard={n}/9/0/0/0/0/0/0/0/0;"
+        old = f"30,{ID1},43169,wait;0,{ID2},43169,seen;"
+        for what, before, reports, problem in (
+                ("listens every minute", "off|" + heard(900), ["on|" + heard(900), "on|" + heard(990), "off|" + heard(999), "on|" + heard(1050)], None),
+                ("the second listen after a restart", "unknown", ["on|" + heard(0), "on|" + heard(50), "off|" + heard(70), "on|" + heard(70)], None),
+                ("the first one, whose start was missed", "unknown", ["on|" + heard(50)], None),
+                ("the first one can be pairing", "unknown", ["on|" + heard(0), "on|" + heard(50)], "busy"),
+                ("the list of the last pairing is still there", f"off|{old}{heard(900)}", [f"on|{old}{heard(950)}"], None),
+                ("the bridge has restarted", "off|" + heard(900), ["unavailable", "unknown", "on|" + heard(50)], None),
+                ("restarted while it paired", "off|", ["on|" + heard(0), "on|" + heard(70), "unavailable", "on|" + heard(50)], None),
+                ("pairing", "off|" + heard(900), ["on|" + heard(0), "on|" + heard(50), "on|" + heard(950)], "busy"),
+                ("pairing starts during a listen", "off|" + heard(900), ["on|" + heard(950), "on|" + heard(0), "on|" + heard(50)], "busy"),
+                ("only the connection was away", "off|" + heard(900), ["on|" + heard(0), "on|" + heard(50), "unavailable", "on|" + heard(80)], "busy"),
+                ("the first report is missing", "off|" + heard(900), ["on|" + heard(50)], "busy"),
+                ("it has found a lamp", "off|", [f"on|0,{ID1},43169,seen;{heard(3)}"], "busy"),
+                ("a listen after pairing", "off|", ["on|" + heard(0), "off|" + heard(70), "on|" + heard(80)], None)):
+            with self.subTest(what):
+                hub = self.bridge()
+                for text in (before, *reports):
+                    hub.tell(text)
+                self.assertEqual(hub.pairing.bridge_problem(NORTH), problem)
+                self.assertEqual(hub.install.problem(NORTH) is None, problem is None)
+                if problem:
+                    await hub.pairing.end_other(NORTH)
+                else:
+                    with self.assertRaises(pairing.Problem):
+                        await hub.pairing.end_other(NORTH)
+                    hub.pairing.search(NORTH, self.garden, 31)       # pairing ends the listen
+                    await test_addon.until(lambda: hub.sent and hub.sent[-1].service.endswith(PAIR))
+                    self.assertEqual(self.session["state"], "searching")
+
+    async def test_an_on_whose_start_nobody_saw(self):
+        hub = self.bridge()
+        sensor, text = hub.world.sensors[NORTH]["FastCon pairing"], "heard={}/9/0/0/0/0/0/0/0/0;".format
+        hub.pairing.noticed.clear()                      # the add-on has just started
+        hub.tell("on|" + text(900))
+        self.assertEqual(hub.pairing.bridge_problem(NORTH), "busy")
+        hub.tell("off|" + text(950))
+        hub.tell("on|" + text(990))
+        self.assertIsNone(hub.pairing.bridge_problem(NORTH))
+        for before, after, problem in ((990, 1200, None), (990, 50, "busy"), (0, 50, "busy")):       # Home Assistant was away
+            hub.tell("off|" + (text(before) if before else ""))
+            hub.pairing.noticed[NORTH].update(adverts=before)
+            hub.pairing.missed()
+            hub.tell("on|" + text(after))
+            self.assertEqual(hub.pairing.bridge_problem(NORTH), problem, (before, after))
+        hub.tell("off|" + text(70))
+        # Home Assistant's whole list can be older than what came meanwhile.
+        hub.tell("on|" + text(90))
+        late = {**hub.world.states[sensor], "state": "on|" + text(80), "last_updated": "2026-01-01T00:00:00+00:00"}
+        hub._new_world({**hub.world.states, sensor: late})
+        hub.tell("on|" + text(95))
+        self.assertIsNone(hub.pairing.bridge_problem(NORTH))
+
     async def test_restart_in_the_middle(self):
         for report, state in ((f"on|30,{ID1},43169,ok;", "done"), (f"off|30,{ID1},43169,ok;", "done"), (f"off|30,{ID1},43169,wait;", "unknown"),
                               (f"off|8,{ID1},43169,ok;", "unknown"), (f"off|30,{ID2},43169,ok;", "unknown"), ("off|", "unknown"), ("unavailable", "unknown")):
