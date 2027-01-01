@@ -81,9 +81,24 @@ class BridgeKeys(unittest.TestCase):
         expect(dialog.get_by_role("button", name="A new network")).to_be_visible()
         self.looks_right(page, "3-ask")
         dialog.get_by_role("button", name="Garden").click()
-        expect(page.get_by_text("Key saved: Garden")).to_be_visible()
+        expect(page.get_by_text("Key saved: Garden. 5 lamps added to Garden", exact=True)).to_be_visible()
         self.assertEqual([list(s["chosen"]) for s in self.sent("networks/bridge-key")], [[], ["1"]])
         self.no_key_in(page)
+        expect(page.get_by_role("button", name="Get the key from North bridge")).to_have_count(0)
+        page.evaluate("""fetch('api/networks/bridge-key', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Lamp-Page': '1'},
+            body: JSON.stringify({bridge: 'dev-north', chosen: {}})}).then(r => r.json()).then(a => window.again = a)""")
+        page.wait_for_function("window.again")
+        self.assertEqual(page.evaluate("again"), {"networks": [{"name": "Garden", "what": "saved", "lamps": 0}], "left": 0})
+
+    def test_a_removed_lamp_stays_away(self):
+        page = self.begin({SOUTH: says((1, KEY, []))})
+        page.get_by_role("button", name="Get the key from BLE Bridge South").click()
+        expect(page.get_by_text("Added: BLE Bridge South,")).to_be_visible()
+        page.evaluate("""async () => { const post = (path, data) => fetch('api/' + path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Lamp-Page': '1'}, body: JSON.stringify(data)});
+            const n = (await (await fetch('api/state')).json()).view.networks[0]; await post('networks/remove', {network: n.id, numbers: [n.lamps[0].number]}); }""")
+        page.evaluate("bridge => fetch('api/networks/bridge-key', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Lamp-Page': '1'}, body: JSON.stringify({bridge, chosen: {}})}).then(r => r.json()).then(a => window.again = a)", SOUTH)
+        page.wait_for_function("window.again")
+        self.assertEqual(page.evaluate("[again.networks[0].what, again.networks[0].lamps, again.left]"), ["saved", 0, 1])      # the removed one stays away
 
     def test_a_new_network_instead(self):
         page = self.begin({NORTH: says((1, KEY, [1]), (2, OTHER, [2]))})

@@ -16,6 +16,7 @@ from . import brmesh
 from .calls import GET_KEYS, Call, NotReady
 from .networks import MAX_NAME, Lamp, NotSaved
 from .pairing import ACTIVE, Problem
+from .world import FIRMWARE
 
 LOG = logging.getLogger("lampui.bridge_keys")
 SLOTS = 4                        # so many keys fit into a bridge
@@ -56,12 +57,21 @@ class BridgeKeys:
         return [] if self.hub.networks.locked else sorted(({"id": b, "name": there.bridge_name(b)} for b in there.bridges if self.can(b) and not self._known(b)), key=lambda b: b["name"].lower())
 
     def _known(self, bridge):
-        """Whether a saved network has the key of this bridge: the bridge said so, or has paired a lamp of one with a key."""
-        networks = self.hub.networks
-        if said := self.hub.store["keyed"].get(bridge):
-            return all((n := networks.get(i)) and n.key for i in said.split(","))
-        mine = [n for n in networks.all() if self._of(n, {bridge})]
-        return bool(mine) and all(n.key for n in mine)
+        """Whether the saved networks have the keys and the lamps of this bridge: the bridge said so, or has paired a lamp of one with a key."""
+        networks, said = self.hub.networks, self.hub.store["keyed"].get(bridge)
+        if said and any(a and b and a != b for a, b in zip(said["firmware"], self._firmware(bridge))):
+            return False                         # flashed since then, maybe with another key
+        mine = [networks.get(i) for i in said["networks"]] if said else [n for n in networks.all() if self._of(n, {bridge})]
+        return bool(mine) and all(n and n.key for n in mine) and not self._missing(bridge, mine) - set(said["left"] if said else ())
+
+    def _firmware(self, bridge):
+        """[ESPHome's version with the build time, the version of LinkaBLE Hub], None for what nobody says right now."""
+        there = self.hub.there()
+        return [str(there.bridges[bridge].get("sw_version") or "") or None, there._sensor(bridge, FIRMWARE)[0]]
+
+    def _missing(self, bridge, networks):
+        """The numbers of this bridge's lamps that are in none of these networks, as far as the add-on knows them."""
+        return set(self._lights(bridge)) - {n for network in networks for n, _ in self.hub.pairing.entries(network)}
 
     def _of(self, network, bridges):
         """Whether one of these bridges has paired a lamp of this network."""
@@ -124,22 +134,27 @@ class BridgeKeys:
         apply(networks.trial())                  # all of them or none
         done = apply(networks)
         for b, (some, _) in told.items():
-            if some and all(networks.by_key(k.key) for k in some):
-                hub.store["keyed"][b] = ",".join(networks.by_key(k.key).id for k in some)
+            mine = [networks.by_key(k.key) for k in some]
+            if mine and all(mine):
+                hub.store["keyed"][b] = {"networks": [n.id for n in mine], "firmware": self._firmware(b), "left": sorted(self._missing(b, mine))}
                 hub.store.dirty = True
-        added = sum(d["what"] == "new" for d in done)
-        LOG.info("a bridge told its keys: %d networks were added, %d got their key", added, sum(d["what"] == "filled" for d in done))
-        return {"networks": done, "left": self._left(bridge, told[bridge]) if added else 0}
+        LOG.info("a bridge told its keys: %d networks were added, %d got their key, %d lamps were added", *(sum(d["what"] == w for d in done) for w in ("new", "filled")),
+                 sum(d["lamps"] for d in done))
+        left = len(self._missing(bridge, [networks.by_key(k.key) for k in keys]))        # the bridge did not say which key these are on
+        return {"networks": done, "left": left + sum(d.pop("left") for d in done)}
 
     def _put(self, networks, bridge, told, key, home, several):
-        if saved := networks.by_key(key.key):
-            return {"name": saved.name, "what": "saved"}
-        if home:
-            networks.merge(home, key.key, ())
-            return {"name": networks.get(home).name, "what": "filled"}
-        name, lamps = self._name(bridge, key.number if several else None), self._lamps(told, key.key)
+        saved, lamps = networks.by_key(key.key), self._lamps(told, key.key)
+        if there := saved or home and networks.get(home):
+            have = {l.number for l in there.lamps}                       # they stay as they are
+            kept = {*there.removed, *there.unsure} - have                # not free
+            new = [l for l in lamps if l.number not in have | kept]
+            if new or not saved:
+                networks.merge(there.id, key.key, new)
+            return {"name": there.name, "what": "saved" if saved else "filled", "lamps": len(new), "left": sum(l.number in kept for l in lamps)}
+        name = self._name(bridge, key.number if several else None)
         networks.add(name, key.key, lamps)
-        return {"name": name, "what": "new", "lamps": len(lamps)}
+        return {"name": name, "what": "new", "lamps": len(lamps), "left": 0}
 
     def _homes(self, bridge, told, new, chosen):
         """({key number: ID of the saved network without a key that it belongs to, or None for a new one}, what to ask the user or None).
@@ -200,8 +215,3 @@ class BridgeKeys:
                     if number not in lamps or light and not lamps[number][0]:
                         lamps[number] = light, Lamp(number, name, brmesh.LIGHT_TYPES.get(kind), kind, bridge=bridge)
         return [lamp for _, lamp in lamps.values()]
-
-    def _left(self, bridge, told):
-        """How many lamps of this bridge are in no network now, because the bridge did not say which key they are on."""
-        keys, placeholder = told
-        return 0 if len(keys) == 1 and not placeholder else len(set(self._lights(bridge)) - {n for k in keys for n in k.lamps})

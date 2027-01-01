@@ -1359,7 +1359,7 @@ class Rest(unittest.TestCase):
                 "running": {"light.a": {"preset": "r_jump", "speed": 5, "at": 5, "look": {"on": True, "brightness": 5, "color": None}}},
                 "same": {"light.a|light.b": "same", "light.a|light.c": "not"}, "pins": {"light.a": 5}, "chosen": {"light.b": 5},
                 "ground": {"light.a": {"lat": -40.5, "lon": 180}}, "moved": {"d": 5}, "imagery": {"source": {"preset": "usgs"}}, "lengths": {"d/main": 70},
-                "keyed": {"d": "0123abcd,89ef4567"}}
+                "keyed": {"d": {"networks": ["0123abcd", "89ef4567"], "firmware": ["2026.12.3 (x)", None], "left": [5]}}}
         store = Store()
         store.load(copy.deepcopy(good))
         self.assertEqual(store.data, good)                                       # nothing good is lost
@@ -1384,7 +1384,9 @@ class Rest(unittest.TestCase):
                "same": [None, True, "maybe", {}], "pins": [None, -1, "now", True], "earlier": [None, -1, "now", {}], "places": [None, 5, {}, {"x": .5}, {"x": 1.1, "y": 0}, {"x": True, "y": 0}, {"x": .5, "y": .5, "z": 0}], "chosen": [None, -1, "now", {}],
                "ground": [None, {}, {"lat": 1}, {"lat": 86, "lon": 0}, {"lat": 0, "lon": 181}, {"lat": True, "lon": 0}, {"lat": "1", "lon": 0}, {"lat": float("nan"), "lon": 0}, {"lat": 0, "lon": 0, "z": 0}],
                "moved": [None, -1, "now", {}], "imagery": [None, "usgs", {}, {"preset": "none"}, {"preset": []}, {"url": "https://a.example/", "credit": "x"}, {"url": 5, "credit": "x"}],
-               "lengths": [None, 0, "70", 7.5, True], "keyed": [None, "", 5, ["0123abcd"], "0123abcd,", "0123ABCD", "0123abcd\n", ",".join(["0123abcd"] * 5)]}
+               "lengths": [None, 0, "70", 7.5, True], "keyed": [None, "", 5, {}, *({"networks": ["0123abcd"], "firmware": [None, None], "left": [], **odd} for odd in (
+                   {"networks": []}, {"networks": "0123abcd"}, {"networks": ["0123ABCD"]}, {"networks": ["0123abcd\n"]}, {"networks": ["0123abcd"] * 5}, {"firmware": []}, {"firmware": [5, None]},
+                   {"left": [0]}, {"left": None}, {"x": []}))]}
         for key, values in odd.items():
             for value in values:
                 entry, kept = next(iter(good[key].items()))
