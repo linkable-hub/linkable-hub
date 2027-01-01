@@ -6,4 +6,4 @@
 
 // The version of this project, the only place it is written in code. scripts/check_version.py compares it with
 // CHANGELOG.md.
-#define FASTCON_VERSION "0.2.0-beta.4"
+#define FASTCON_VERSION "0.2.0-beta.5"

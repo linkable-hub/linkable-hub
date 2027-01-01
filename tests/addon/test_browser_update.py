@@ -11,7 +11,7 @@ import unittest
 
 import test_browser as base
 from fake_bridge import factory, firmware
-from newer import SOUTH, newer
+from newer import NOW, SOUTH, newer
 from playwright.sync_api import expect
 
 BUILDER = "homeassistant://app/5c53de3b_esphome"
@@ -72,7 +72,7 @@ class Update(unittest.TestCase):
                 self.assertEqual((link.get_attribute("href"), link.get_attribute("target")), ("/app/5c53de3b_esphome", "_top"))
                 expect(page.get_by_text("refresh: 0s")).to_be_visible()
                 shot("2-two-ways")
-                self.choose(page, firmware(size=300_000))
+                self.choose(page, firmware(size=300_000, version=NOW))
                 expect(page.get_by_label("Address of the bridge")).to_have_value("ble-bridge-south" + ".local")
                 page.get_by_label("Encryption key or OTA password").fill("made-up")
                 shot("3-file")
@@ -97,7 +97,7 @@ class Update(unittest.TestCase):
                 expect(page.get_by_role("heading", name="Waiting for the bridge to restart…")).to_be_visible(timeout=12000)
                 shot("6-restarting")
                 expect(page.get_by_role("heading", name="Installed", exact=True)).to_be_visible(timeout=12000)
-                expect(page.get_by_text("BLE Bridge South runs the new firmware 0.2.0-beta.4.")).to_be_visible()
+                expect(page.get_by_text(f"BLE Bridge South runs the new firmware {NOW}.")).to_be_visible()
                 shot("7-installed")
                 self.assertEqual([s["secret"] for s in self.sent("update/start")], ["made-up"])
                 self.assertEqual(page.evaluate("JSON.stringify([{...localStorage}, {...sessionStorage}])").count("made-up"), 0)
