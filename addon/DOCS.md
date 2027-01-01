@@ -66,8 +66,8 @@ The page shows and commands only the bridges you added, and their lamps.
 
 ## Update a bridge
 
-Tap the hint "Firmware … is available" on the bridge's card, or "Install firmware" in its details. **Installing from a file was not tried on a
-real bridge yet.** Home Assistant itself doesn't offer these updates: it only looks at the version of ESPHome.
+Tap the hint "Firmware … is available" on the bridge's card, or "Install firmware" in its details. Installing from a file was tried
+on one bridge so far, with an OTA password. Home Assistant itself doesn't offer these updates: it only looks at the version of ESPHome.
 
 **With ESPHome Device Builder,** if the bridge's configuration is there: the page shows what to change and has a link, if Home Assistant knows that
 Device Builder has this bridge. For a beta, put `refresh: 0s` under the source. Without it, ESPHome may build from a copy that is up to a day old.

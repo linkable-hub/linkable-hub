@@ -22,11 +22,11 @@ Experimental features that live on unreleased branches are listed once they reac
 - **Add-on: pause, time and length of a show.** A running show has Pause and Stop in its row, and how far it is; the Stop bar at the bottom is
   gone. Shows started with a button or an automation appear too, and so do the bridge's own light shows. This needs new firmware on
   the bridge; with an older one there is Stop, and how long the show ran the last time.
-- **A bridge tells its firmware version. Not tried on a real bridge yet.** The FastCon and ELK-BLEDOM packages add a diagnostic sensor, "LinkaBLE firmware".
+- **A bridge tells its firmware version.** The FastCon and ELK-BLEDOM packages add a diagnostic sensor, "LinkaBLE firmware".
   The add-on says when there is newer firmware (not for versions that only changed the add-on), and when a new key or a paired lamp still
   waits for a new flash. The support bundle has the version, too. A bridge tells it after its next flash; without the packages, only if you
   add `linkable_firmware:`, as in the short config in the README. To leave it out: `linkable_firmware: !remove`.
-- **Add-on: update a bridge. Not tried on a real bridge yet.** Tap the hint about newer firmware. The page shows the steps for ESPHome
+- **Add-on: update a bridge. Installing from a file was tried on one bridge so far.** Tap the hint about newer firmware. The page shows the steps for ESPHome
   Device Builder, or installs a firmware file (`firmware.ota.bin`) over Wi-Fi, with encryption or a password. It takes only a file
   that is for this bridge, and says whether the bridge came back with it. Needs no new firmware. See
   [Update a bridge](addon/DOCS.md#update-a-bridge).
