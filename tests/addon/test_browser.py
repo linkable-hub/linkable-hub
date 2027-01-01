@@ -863,9 +863,10 @@ class Browser(unittest.TestCase):
             page.get_by_role("button", name="Save", exact=True).click()
             expect(page.get_by_text("3 new lamps. 1 light numbered.")).to_be_visible()
             page.get_by_role("button", name="Lines for ESPHome").click()
-            block = page.get_by_role("dialog").get_by_role("textbox").input_value()
-            self.assertIn("light_id: 4", block)
-            self.assertNotIn("1234abcd", block)
+            dialog = page.get_by_role("dialog")
+            self.assertIn("light_id: 4", dialog.get_by_role("textbox", name="Lines for ESPHome").input_value())
+            self.assertEqual(dialog.get_by_role("textbox", name="secrets.yaml").input_value(), 'fastcon_mesh_key: "1234abcd"')
+            self.look(page)
             page.get_by_role("button", name="Close").click()
             page.get_by_role("link", name="Show networks").click()
             expect(page.get_by_text("Key saved")).to_be_visible()
@@ -909,7 +910,7 @@ class Browser(unittest.TestCase):
         self.assertEqual([(j["number"], j["again"]) for j in self.sent("pair/join")], [(30, True)])
         self.assertFalse(any("2aad00000002" in (d or "") for m, u, d in self.requests if "/pair/" in u))
         page.get_by_role("button", name="Lines for ESPHome").click()
-        self.assertIn("light_id: 30", page.get_by_role("dialog").get_by_role("textbox").input_value())
+        self.assertIn("light_id: 30", page.get_by_role("dialog").get_by_role("textbox", name="Lines for ESPHome").input_value())
 
     def test_stop_a_search_by_keyboard(self):
         page = self.open("#/pair", width=320, scheme="light")

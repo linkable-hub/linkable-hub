@@ -7,6 +7,7 @@ The short version, for the app. Everything, with the bridge firmware: [the full 
 **New**
 - **Add and remove lights and bridges:** + at the top of Lights and Bridges adds one, and each has "Remove" at the end of its page. The dialog says what happens. Removing a lamp from a bridge was tested with made-up bridges only.
 - **Import and export your config:** one file with everything, at the end of the Bridges page. Importing it adds your bridges too. It also reads your older backups and exports, and files from BRMesh.
+- **See your network's key:** Show and Copy on the network's page, or type it in if none is saved. "Lines for ESPHome" has it too.
 
 **Better**
 - "Backup and start over" is gone. Use Export, Import and "Reset app" at the end of the Bridges page.

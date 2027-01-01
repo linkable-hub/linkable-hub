@@ -11,7 +11,7 @@ import {leaveOrder, orderPage, showsPage, tickShows} from "./shows.js";
 import {bridgesPage} from "./bridges.js";
 import {networksPage} from "./networks.js";
 import {exportPage, forgetConfig, importPage} from "./config.js";
-import {networkPage} from "./network.js";
+import {forgetKey, networkPage} from "./network.js";
 import {pairPage} from "./pair.js";
 import {forgetRekey, rekeyPage} from "./rekey.js";
 import {forgetMap, leaveMap, mapPage} from "./map.js";
@@ -350,6 +350,7 @@ addEventListener("hashchange", () => {
   document.querySelector("dialog[open]")?.close();
   leaveOrder();
   forgetConfig();
+  forgetKey();
   forgetRekey();
   forgetSupport();
   forgetMap();

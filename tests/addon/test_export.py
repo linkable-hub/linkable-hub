@@ -642,6 +642,54 @@ class Requests(test_addon.Web):
                       {"password": "x" * 201}, {"password": 5}, {"more": 1}):
             self.assertEqual((await self.post(client, "networks/export", {**good, **wrong})).status, 400, wrong)
 
+    async def test_show_and_type_a_key(self):
+        """Only the answer to the one question has the key: not the state of the page, not the log, not an address."""
+        client, networks = await self.begin(), self.hub.networks
+        shed = networks.add("Shed", None, [Lamp(1, "Shed 1")])
+        with self.assertLogs("lampui", "DEBUG") as logs:
+            answer = await self.post(client, "networks/key", {"network": self.garden})
+            self.assertEqual((answer.status, answer.headers["Cache-Control"], await answer.json()), (200, "no-store", {"key": KEY.hex(), "newKey": None}))
+            self.assertEqual((await client.get(f"/api/networks/key?network={self.garden}", headers=self.HEAD)).status, 405)
+            self.assertEqual((await client.post("/api/networks/key", json={"network": self.garden})).status, 403)           # without the page's own header
+            for wrong in ({"network": shed}, {"network": "x"}, {"network": None}, {"network": []}, {}, {"network": self.garden, "more": 1}):
+                self.assertEqual((await self.post(client, "networks/key", wrong)).status, 400, wrong)
+            good = {"network": shed, "key": KEY2.hex().upper()}
+            for wrong in ({"key": "00000000"}, {"key": KEY.hex()}, {"key": KEY2.hex()[1:]}, {"key": KEY2.hex() + "0"}, {"key": KEY2.hex() + "\n"}, {"key": "0badf00g"}, {"key": "٠badf00d"},
+                          {"key": 5}, {"key": None}, {"network": "x"}, {"network": []}, {"network": self.garden}, {"more": 1}):
+                answer = await self.post(client, "networks/key-save", {**good, **wrong})
+                self.assertEqual(answer.status, 400, wrong)
+                self.assertNotIn(KEY2.hex(), (await answer.text()).lower())
+            self.assertEqual((networks.get(shed).key, networks.get(self.garden).key), (None, KEY))
+            self.assertEqual((await self.post(client, "networks/key-save", good)).status, 200)
+            self.assertEqual(networks.get(shed).key, KEY2)
+            self.assertEqual((await self.post(client, "networks/key-save", {**good, "key": "11223344"})).status, 400)        # never typed over
+            networks.new_key(self.garden)
+            new = networks.get(self.garden).change.key.hex()
+            self.assertEqual(await (await self.post(client, "networks/key", {"network": self.garden})).json(), {"key": KEY.hex(), "newKey": new})
+            state = await (await client.get("/api/state", headers=self.HEAD)).text()
+        for key in (KEY.hex(), KEY2.hex(), new):
+            self.assertNotIn(key, state)
+            self.assertNotIn(key, "".join(logs.output).lower())
+
+    async def test_the_line_for_secrets(self):
+        client, networks = await self.begin(), self.hub.networks
+        async def block(number=None, network=self.garden):
+            answer = await self.post(client, "networks/block", {"network": network, "number": number})
+            self.assertEqual(answer.headers["Cache-Control"], "no-store")
+            data = await answer.json()
+            self.assertNotIn(KEY.hex(), data["text"])
+            return data["key"], data["several"]
+        line = f'fastcon_mesh_key: "{KEY.hex()}"\n'
+        self.assertEqual([await block(), await block(3)], [(line, False)] * 2)
+        shed = networks.add("Shed", None, [Lamp(1, "Shed 1")])
+        self.assertEqual([await block(), await block(network=shed)], [(line, False), (None, True)])
+        networks.keep_key(KEY2, network_id=shed)
+        self.assertEqual(await block(), (line, True))
+        networks.remove(self.garden, [3])
+        self.assertEqual(await block(3), (None, True))                                 # what to delete from a configuration needs no key
+        networks.new_key(self.garden)
+        self.assertEqual(await block(), (None, True))                                  # the bridges get the new one at the end
+
     async def test_without_the_keys_no_key_of_any_network(self):
         client = await self.begin()
         self.hub.networks.add("Shed", KEY2)

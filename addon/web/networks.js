@@ -7,7 +7,8 @@ import {card, rows, topBar} from "./parts.js";
 
 export async function showBlock(act, network, number = null) {
   const answer = await act.call("networks/block", {network, number});
-  if (answer) showText("Lines for ESPHome", ["Add this in ESPHome, then flash the bridge. The key is not included."], answer.text);
+  if (answer) showText("Lines for ESPHome", ["Add this in ESPHome, then flash the bridge."], answer.text,
+    answer.key && {title: "secrets.yaml", text: answer.key, note: answer.several && "Another network's key there? Keep that line, use another name."});
 }
 
 // Instead of the networks, when their file cannot be used.

@@ -65,10 +65,9 @@ class StartOver(unittest.TestCase):
                     page.get_by_role("button", name="Export", exact=True).click()
                     expect(page.get_by_text("The two passwords are not the same.")).to_be_visible()
                     page.get_by_label("The same password again").fill("a good password")
-                page.get_by_role("button", name="Export", exact=True).click()
-                expect(dialog.get_by_text("Whoever has this file can control your lamps.")).to_be_visible()
+                expect(page.get_by_text("Contains your lamp keys.")).to_be_visible()
                 with page.expect_download() as download:
-                    self.yes(page, "Export")
+                    page.get_by_role("button", name="Export", exact=True).click()                  # no question: the line says it
                 self.assertRegex(download.value.suggested_filename, r"^linkable-hub-config-\d{4}-\d\d-\d\d\.json$")
                 file = pathlib.Path(folder) / "config.json"
                 download.value.save_as(file)

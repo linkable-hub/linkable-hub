@@ -507,6 +507,24 @@ class Networks:
         self._save({**self._networks, new.id: new}, self.pending)
         return new.id
 
+    def keep_key(self, key, name="", network_id=None):
+        """Saves a key that somebody has without the lamps: the user typed it, or a bridge told it. For this network, if it has none, or for a new one
+        with this name, whose lamps can be added later. Returns the ID of the network; if one has this key already, that one. Never replaces a key."""
+        if type(key) is not bytes or len(key) != 4 or not any(key):
+            raise NotSaved("A key has 8 hex digits, not only zeros.")
+        there = self.by_key(key)
+        if there and network_id not in (None, there.id):
+            raise NotSaved(f"Already saved as {there.name}.")
+        if there:
+            return there.id
+        if network_id is None:
+            return self.add(name, key)
+        network = self._still(network_id)
+        if network.key:
+            raise NotSaved("This network has a key already. Use Change the key.")
+        self._change(network, key=key)
+        return network_id
+
     def check_room(self):
         if len(self._networks) >= MAX_NETWORKS:
             raise NotSaved(f"At most {MAX_NETWORKS} networks.")

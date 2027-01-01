@@ -22,6 +22,8 @@ Experimental features that live on unreleased branches are listed once they reac
 - **Add-on: import and export the config,** instead of "Backup and start over" and the import and export on the Networks page. One file, one import page for
   every kind of file, and an import adds its bridges, also those that appear later. The file has a new list of bridges; the format version stays 1, and older files
   still work. "Reset app" empties the add-on. See [Config](addon/DOCS.md#config).
+- **Add-on: the mesh key is no longer hidden from you.** A network's page shows and copies it on request, and takes a typed one if none is saved. "Lines for
+  ESPHome" has the line for `secrets.yaml`, and Export no longer asks twice because of the key. Logs and support bundles still never have it.
 - **Pause a light show. Not tried on real lamps yet.** The new actions `light_show_pause` and `light_show_resume` hold a show and let it go on.
   The bridge tells Home Assistant what plays and how long it takes, with the event `esphome.light_show`. See
   [Light shows](docs/SHOWS.md#for-apps-and-automations).

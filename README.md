@@ -71,8 +71,8 @@ effects, shows and bridges.
 
 ### FastCon / BRMesh
 
-1. In the BRMesh **Android** app, export your network (or save the text of its Share QR code). Treat it like a password:
-   it contains your key.
+1. In the BRMesh **Android** app, export your network (or save the text of its Share QR code). It contains
+   your key, so don't post it.
 2. Run this next to a clone of this repo. It writes the key to `secrets.yaml` and prints your lamps as a `light:` block
    ([details](docs/protocols/fastcon.md#importing-from-the-brmesh-app)):
    ```
@@ -132,7 +132,7 @@ For lamps that are in the BRMesh app on Android. The import was tried with expor
    pip install cryptography
    python3 ../scripts/brmesh_import.py <the export file> --secrets secrets.yaml
    ```
-   It puts the mesh key into `secrets.yaml` and prints a `light:` block with your lamps. The key is never shown.
+   It puts the mesh key into `secrets.yaml` and prints a `light:` block with your lamps.
 4. Open `fastcon-basic.yaml`. Replace its `light:` block with the printed one.
 5. Check it: `esphome config fastcon-basic.yaml` must end with "Configuration is valid!".
 6. Connect the ESP32 with a USB cable and flash it: `esphome run fastcon-basic.yaml`. Later updates go over Wi-Fi,

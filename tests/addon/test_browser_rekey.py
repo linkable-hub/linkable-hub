@@ -154,9 +154,8 @@ class Rekey(test_browser.Browser):
                 self.button(page, "Make a new key").click()
                 expect(page.get_by_role("heading", name="Save a copy first")).to_be_visible()
                 self.look(page, "2-copy")
-                self.button(page, "Save the file").click()
                 with page.expect_download() as file:
-                    self.confirm(page, "Save the file")
+                    self.button(page, "Save the file").click()
                 saved = json.loads(pathlib.Path(file.value.path()).read_text())["networks"][0]
                 new = self.run_there(lambda: self.hub.networks.get(self.id).change.key.hex())
                 self.assertEqual((saved["key"], saved["key_change"]["key"]), (KEY, new))
@@ -181,11 +180,10 @@ class Rekey(test_browser.Browser):
                 expect(self.lamp(page, "Porch")).to_contain_text("Still on the old key")
                 expect(self.button(page, "Move Oak")).to_have_count(0)
                 self.look(page, "7-list")
-                self.button(page, "Save a new file").click()
                 with page.expect_download():
-                    self.confirm(page, "Save the file")
+                    self.button(page, "Save a new file").click()
                 self.button(page, "Yes, I have it").click()
-                expect(page.get_by_text("Your backup file is outdated")).to_have_count(0)
+                expect(page.get_by_text("Your file is outdated")).to_have_count(0)
                 self.no_key(page)
                 self.move(page, "Porch", 3)
                 expect(page.get_by_role("heading", name="Last step")).to_be_visible()

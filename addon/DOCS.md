@@ -113,7 +113,7 @@ At the end of the Bridges page: Import, Export and Reset app.
 
 ### Export
 
-One file with your bridges, settings, the picture of the map and all networks with their keys. **Whoever has this file can control your lamps.** You can protect
+One file with your bridges, settings, the picture of the map and all networks with their keys. So don't post it. You can protect
 it with a password. Nobody can recover a forgotten one.
 
 - "Without keys" is for a problem report: only the networks, without keys and device IDs, but with the names of lamps, groups and bridges.
@@ -297,13 +297,18 @@ Other entities on the same device move along. The area of the bridge doesn't cou
 ## Networks
 
 A network is a set of lamps that share one key. The add-on keeps several side by side, and two of them may use the same lamp numbers.
-They are in `/data/lampui/networks.json`, which only the add-on can read. The page shows whether a key is saved, never the key.
-A Home Assistant backup of the add-on contains the keys, so treat it like a password.
+They are in `/data/lampui/networks.json`, and so in Home Assistant's backups of the add-on.
+
+A network's page has its **key**: Show, Copy, or type it in with the pencil if none is saved (8 hex digits, for example from a bridge's configuration). Think of it as
+a Wi-Fi password: whoever has it and is near your home can control your lamps. Logs and support bundles never have it. A saved key
+can't be typed over, because the lamps would keep the old one. To give them another key, [change it](#change-the-key).
 If the file is damaged, the page says so and the add-on changes nothing until you press "Reset networks"; then you can import your config. Or restore the
 add-on from a Home Assistant backup. Resetting forgets all networks, keys and lamps here, but keeps the damaged file in `/data/lampui`.
 
 An ESP32 bridge gets nothing from here by itself. It needs the key and a `light:` entry per lamp in its own configuration;
-"Lines for ESPHome" writes the entries. Only when you [change the key](#change-the-key) does the add-on give a bridge a key.
+"Lines for ESPHome" writes both, ready to paste: the line for `secrets.yaml` and the entries. While you change the key, and for a removed lamp, it leaves the key out.
+Is the key of another network in `secrets.yaml` already? Keep that line, give the new one another name, and use that name at `mesh_key` of this bridge.
+Only when you [change the key](#change-the-key) does the add-on give a bridge a key.
 
 Going back to an older version: one that knows networks leaves a newer file alone and says so. Versions from before networks do not know the file at all and
 show nothing of it; it stays where it is. To be safe, make a backup before you update, and restore that one to go back.
@@ -405,7 +410,7 @@ control your lamps. That only ends for a lamp when it has a new key.
 
 Open Networks, your network, "Change the key". The page leads you through it:
 
-1. **Make a new key.** It is random and never shown. Nothing is sent yet.
+1. **Make a new key.** It is random. Nothing is sent yet; the network's page shows both keys meanwhile.
 2. **Save the file with both keys,** and say that you have it. The add-on goes on only after that. Use Export if you want a password on it.
    Later the page tells you when your file is older than the last step. It still has both keys, so there is no hurry.
 3. **Give the key to your bridges.** Do the step about Home Assistant's history first, see below. A bridge can hold up to four keys, so it keeps the old one too.

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 // One saved network: its lamps, renaming, and taking lamps off the list. Nothing here is sent to a lamp.
-import {h, confirmFirst, dialog, icon, iconButton, showText, toast} from "./util.js";
+import {h, confirmFirst, copyText, dialog, icon, iconButton, showText, toast} from "./util.js";
 import {age, count} from "./text.js";
 import {card, topBar} from "./parts.js";
-import {keyPill, showBlock, troubleCard} from "./networks.js";
+import {showBlock, troubleCard} from "./networks.js";
 import {moved} from "./rekey.js";
 
 const picked = {network: null, numbers: new Set()};
@@ -21,6 +21,46 @@ function askName(title, current, done) {
   const node = dialog(title, input, h("div", {class: "dialog-end"}, h("button", {type: "button", class: "plain", onclick: () => node.close()}, "Cancel"),
     h("button", {type: "button", class: "plain", onclick: save}, "Save")));
   input.select();
+}
+
+// -- the key. Fetched only when the user wants to see or copy it, and forgotten when the page is left.
+let shown = null;                    // {network, key, newKey}
+export function forgetKey() { shown = null; }
+
+const fetchKey = async (act, n) => {
+  const page = location.hash, answer = await act.call("networks/key", {network: n.id});
+  return answer && location.hash === page ? {network: n.id, ...answer} : null;      // the page was left meanwhile: nobody wants to see it any more
+};
+
+function typeKey(act, n) {
+  const input = h("input", {type: "text", maxlength: 24, "aria-label": "Key", autofocus: true, autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "1a2b3c4d"}), wrong = h("p", {class: "caution", role: "alert"});
+  const save = async () => {
+    const key = input.value.replace(/[\s:-]/g, "");
+    if (!/^[0-9a-f]{8}$/i.test(key)) { wrong.replaceChildren(icon("warn"), "A key has 8 hex digits: 0-9 and a-f."); input.focus(); return; }
+    node.close();
+    if (await act.call("networks/key-save", {network: n.id, key})) toast("Key saved.");
+  };
+  input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); save(); } });
+  const node = dialog("Key of this network", input, wrong, h("p", {class: "quiet"}, "You can't correct it here later."), h("div", {class: "dialog-end"},
+    h("button", {type: "button", class: "plain", onclick: () => node.close()}, "Cancel"), h("button", {type: "button", class: "plain", onclick: save}, "Save")));
+}
+
+function keyCard({act, render}, n) {
+  if (!n.key) return card(null, h("div", {class: "head"}, h("div", null, h("h2", null, "Key"), h("p", {class: "quiet"}, "None saved")), iconButton("edit", "Type the key", () => typeKey(act, n), {k: "type-key"})));
+  const open = shown?.network === n.id ? shown : null;
+  const copy = async what => {
+    const keys = open || await fetchKey(act, n);
+    if (!keys) return;
+    if (await copyText(keys[what])) { toast("Key copied."); return; }
+    shown = keys;                    // then it can be copied by hand
+    toast("Not copied. Select the key yourself.");
+    render();
+  };
+  const row = (what, title) => h("div", {class: "secret"}, h("div", null, h(what === "key" ? "h2" : "h3", null, title), h("code", {"aria-label": open ? null : "Hidden"}, open ? open[what] : "••••••••")),
+    h("button", {type: "button", class: "plain", k: `show-${what}`, "aria-label": `${open ? "Hide" : "Show"} the ${title.toLowerCase()}`, onclick: async () => { shown = open ? null : await fetchKey(act, n); render(); }}, open ? "Hide" : "Show"),
+    h("button", {type: "button", class: "plain", k: `copy-${what}`, "aria-label": `Copy the ${title.toLowerCase()}`, onclick: () => copy(what)}, "Copy"));
+  return card(null, row("key", "Key"), n.change && row("newKey", "New key"),
+    !n.change && !n.flash.length && h("div", {class: "links"}, h("a", {class: "plain", href: `#/rekey/${n.id}`, k: "rekey"}, "Change the key")));
 }
 
 const rename = (act, network, lamp) => askName(lamp ? "Name of the lamp" : "Name of the network", (lamp || network).name, async name => {
@@ -100,6 +140,7 @@ export function savedCard(view, act, light) {
 }
 
 export function networkPage({view, now, act, render, go}, id) {
+  if (shown && shown.network !== id) shown = null;
   const n = view.networks.find(x => x.id === id), back = {back: "#/networks"};
   if (view.networksProblem) return {top: topBar("Network", back), body: h("div", {class: "page"}, troubleCard({view, act}))};
   if (!n) return {top: topBar("Network", back), body: h("p", {class: "empty"}, "This network is gone")};
@@ -136,7 +177,7 @@ export function networkPage({view, now, act, render, go}, id) {
     foot: some.length > 0 && h("div", {class: "stop pair-of"}, h("button", {type: "button", class: "outlined", k: "clear", onclick: clear}, "Cancel"),
       h("button", {type: "button", class: "primary", k: "remove", onclick: () => remove(act, n, some, () => picked.numbers.clear())}, `Remove ${count(some.length, "lamp")}`)),
     body: h("div", {class: "page"},
-      card(null, h("div", {class: "head"}, h("div", null, h("h2", null, count(n.lamps.length, "lamp"))), keyPill(n)),
+      card(null, h("div", {class: "head"}, h("div", null, h("h2", null, count(n.lamps.length, "lamp")))),
         h("div", {class: "links"}, h("a", {class: "plain", href: "#/pair", k: "pair"}, "Add light"))),
       (n.change || n.flash.length > 0) && h("a", {class: "card go", href: `#/rekey/${id}`, k: "rekey"}, h("span", {class: "badge dark"}, icon("key")), h("div", null,
         h("h2", null, n.change ? "Key change not finished" : "New key: one step left"), h("p", {class: "quiet"}, n.change ? moved(n) : "Put it into ESPHome.")), icon("right")),
@@ -144,7 +185,6 @@ export function networkPage({view, now, act, render, go}, id) {
       n.unsure.length > 0 && card(null, h("h2", null, "Numbers in doubt"), h("p", {class: "quiet"}, "A pairing had no clear end. A lamp may use them."),
         n.unsure.map(x => h("div", {class: "part"}, h("h3", null, `Number ${x}`), h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: `doubt-${x}`,
           "aria-label": `Free number ${x}`, onclick: () => freeDoubt(act, n, x)}, "Free the number"))))),
-      !n.change && !n.flash.length && n.key && card(null, h("h2", null, "Key"),
-        h("div", {class: "links"}, h("a", {class: "plain", href: `#/rekey/${id}`, k: "rekey"}, "Change the key"))),
+      keyCard({act, render}, n),
       h("div", {class: "links"}, h("button", {type: "button", class: "plain bad", k: "drop", onclick: drop}, "Remove network")))};
 }

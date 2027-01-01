@@ -646,14 +646,17 @@ async def post_import_save(request):
 
 
 async def post_block(request):
-    """The `light:` block for the lamps of a network, or for one of them, which may be a removed one."""
+    """The `light:` block for the lamps of a network, or for one of them, which may be a removed one. key: the line for secrets.yaml, for lamps that are
+    to be added. None without a key, and while it is changed: the bridges get the new one at the end of that. several: another network has a key too."""
     data = await body(request, "network", "number")
     network = request.app[HUB].networks.get(data["network"])
     lamps = network and (network.lamps if data["number"] is None else [
         l for l in [*network.lamps, *(r.lamp for r in network.removed.values())] if l.number == data["number"]])
     if not lamps:
         raise BadRequest("There is no such lamp.")
-    return web.json_response({"text": importers.block(lamps)})
+    key = network.key if not network.change and (data["number"] is None or network.lamp(data["number"])) else None
+    return web.json_response({"text": importers.block(lamps), "key": f'fastcon_mesh_key: "{key.hex()}"\n' if key else None,
+                              "several": any(n.key for n in request.app[HUB].networks.all() if n.id != network.id)}, headers={"Cache-Control": "no-store"})
 
 
 async def post_start_over(request):

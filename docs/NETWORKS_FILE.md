@@ -5,8 +5,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # The networks file
 
-What "Export config" in the [Home Assistant add-on](../addon/DOCS.md#config) writes without keys, or while a key is changed, for programs that want to read it. **With keys, whoever has the file can
-control the lamps.** It is JSON in UTF-8, at most 1 MiB, with at most 32 networks and 2000 lamps and reserved numbers together. The code is [exporting.py](../addon/lampui/exporting.py).
+What "Export config" in the [Home Assistant add-on](../addon/DOCS.md#config) writes without keys, or while a key is changed, for programs that want to read it. With keys it is nothing to
+post. It is JSON in UTF-8, at most 1 MiB, with at most 32 networks and 2000 lamps and reserved numbers together. The code is [exporting.py](../addon/lampui/exporting.py).
 
 ```
 {
@@ -61,7 +61,7 @@ The key is scrypt of the password (Unicode NFC, UTF-8), 32 bytes. `data` ends wi
 
 ## The config
 
-What "Export config" writes with "Everything". The name in `format` is from when it was called a backup. It is for the add-on itself; other programs should read the networks above. **It always has the keys.** At most 16 MiB.
+What "Export config" writes with "Everything". The name in `format` is from when it was called a backup. It is for the add-on itself; other programs should read the networks above. It always has the keys. At most 16 MiB.
 The code is [backup.py](../addon/lampui/backup.py).
 
 ```

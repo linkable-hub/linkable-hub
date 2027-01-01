@@ -176,20 +176,31 @@ export function lampNumber(text) {
   return number >= 1 && number <= 255 ? number : null;
 }
 
-// Text to copy. Where the browser does not let a page copy, the text is at least selected.
-export function showText(title, lines, text) {
-  const box = h("textarea", {class: "code", readonly: true, rows: 12, spellcheck: "false", wrap: "off", "aria-label": title, value: text});
-  const node = dialog(title, lines.map(l => h("p", null, l)), box, h("div", {class: "dialog-end"},
-    h("button", {type: "button", class: "plain", onclick: () => node.close()}, "Close"),
-    h("button", {type: "button", class: "plain", onclick: async () => {
-      box.select();
-      let copied = false;
-      try { await navigator.clipboard.writeText(text); copied = true; } catch { copied = document.execCommand("copy"); }
-      node.close();
-      toast(copied ? "Copied." : "Not copied. Select the text yourself.");
-    }}, "Copy")));
-  box.setSelectionRange(0, 0);
-  box.scrollTop = 0;
+// A browser allows this only on a secure page; the old way needs the text in a field. Says whether it worked.
+export async function copyText(text, field) {
+  const box = field || document.body.appendChild(h("textarea", {class: "hidden", readonly: true, "aria-hidden": "true", value: text}));
+  let copied = false;
+  try { await navigator.clipboard.writeText(text); copied = true; } catch { box.select(); copied = document.execCommand("copy"); }
+  if (!field) box.remove();
+  return copied;
+}
+
+// Text to copy. Where the browser does not let a page copy, the text is at least selected. first: {title, text, note} of a shorter text above it, with its own button.
+export function showText(title, lines, text, first) {
+  const box = (label, rows, value) => h("textarea", {class: "code", readonly: true, rows, spellcheck: "false", wrap: "off", "aria-label": label, value});
+  const main = box(title, first ? 8 : 12, text), top = first && box(first.title, 1, first.text.trim());
+  const copy = async (field, value, close) => {
+    const copied = await copyText(value, field);
+    if (close) node.close();
+    toast(copied ? "Copied." : "Not copied. Select the text yourself.");
+  };
+  const node = dialog(title, lines.map(l => h("p", null, l)),
+    first && [h("div", {class: "secret"}, h("div", null, h("h3", null, first.title)), h("button", {type: "button", class: "plain", "aria-label": `Copy the line for ${first.title}`, onclick: () => copy(top, first.text)}, "Copy")), top,
+      first.note && h("p", {class: "caution"}, icon("warn"), first.note), h("h3", null, "Bridge configuration")], main, h("div", {class: "dialog-end"},
+      h("button", {type: "button", class: "plain", onclick: () => node.close()}, "Close"),
+      h("button", {type: "button", class: "plain", onclick: () => copy(main, text, !first)}, "Copy")));
+  main.setSelectionRange(0, 0);
+  main.scrollTop = 0;
 }
 
 export const natural = new Intl.Collator("en", {numeric: true, sensitivity: "base"}).compare;

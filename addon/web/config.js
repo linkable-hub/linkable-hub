@@ -67,8 +67,7 @@ export function exportPage(ctx) {
   };
   const ask = () => {
     if (wrong()) { toast(wrong()); return; }                              // typing does not draw the page again: look now
-    if (!keys) { send(); return; }
-    confirmFirst("Export with the keys?", ["Whoever has this file can control your lamps.", locked ? "Without your password nobody can open it." : "It has no password."], "Export", send);
+    send();
   };
   const choice = (value, title, text) => h("label", {class: "tick"}, h("input", {type: "radio", name: "keys", k: `keys-${value}`, checked: keys === value, disabled: !all.length,
     onchange: () => { form.keys = value; render(); }}), h("span", null, title, text && h("small", null, text)));
@@ -78,7 +77,7 @@ export function exportPage(ctx) {
     card(null, problem ? choice(true, "Networks with keys") : choice(true, "Everything", "Networks, keys, numbers, places, picture"),
       choice(false, "Without keys", "Networks only, for problem reports. Shows names.")),
     keys && card(null, h("label", {class: "tick"}, h("input", {type: "checkbox", k: "protect", checked: form.protect, onchange: e => { form.protect = e.target.checked; render(); }}),
-      h("span", null, "Protect with a password")),
+      h("span", null, "Protect with a password", h("small", null, "Contains your lamp keys."))),
     form.protect && [field(`Password, at least ${MIN} characters`, "password"), field("The same password again", "again")]),
     h("button", {type: "button", class: "primary short", k: "go", disabled: form.busy, onclick: ask}, icon("save"), form.busy ? "Exporting…" : "Export"))};
 }
