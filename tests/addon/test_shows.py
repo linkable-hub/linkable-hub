@@ -254,7 +254,7 @@ class Shows(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_show_that_is_not_the_scripts(self):
         sparkle = "script.garden_show_sparkle"
-        for what, late, can in (("with it", 1000, True), ("a little late", 14_000, True), ("long after it", 16_000, False), ("before it", -60_000, False)):
+        for what, late, can in (("with it", 1000, True), ("a little late", 14_000, True), ("long after it", 16_000, False), ("before it", -5_000, False)):
             hub, began = self.scripts()
             self.tell(hub, "playing", began + max(late, 0), elapsed_s=str(max(-late, 0) / 1000))
             show = row(hub, sparkle, began + 20_000)
@@ -264,6 +264,9 @@ class Shows(unittest.IsolatedAsyncioTestCase):
         self.tell(hub, "playing", began - 60_000)
         self.tell(hub, "playing", began + 100)
         self.assertTrue(row(hub, sparkle)["canPause"])
+        self.tell(hub, "playing", began + 40_000, show="chase", elapsed_s="2")                      # another show on this bridge
+        self.assertFalse(row(hub, sparkle, began + 40_000)["canPause"])
+        self.tell(hub, "playing", began + 100)
         hub.world.services -= {"ble_bridge_north_light_show_resume"}
         self.assertFalse(row(hub, sparkle)["canPause"])
         # Two bridges, a bridge that does not tell, or two scripts: nobody knows.
