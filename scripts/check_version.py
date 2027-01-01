@@ -95,6 +95,18 @@ def problems(root, tag=None, branch=None):
     return out
 
 
+def app_log_problems(root):
+    """Home Assistant shows addon/CHANGELOG.md when it offers an update, so the newest entry there has to be this version, with a text."""
+    path, config = root / "addon/CHANGELOG.md", root / "addon/config.yaml"
+    if not config.exists():
+        return []
+    version = re.search(marks("0.0.0")["addon/config.yaml"][0][0], config.read_text(encoding="utf-8"), re.M)["is"]
+    newest = re.search(r"^## (\S+)\n(.*?)(?=^## |\Z)", path.read_text(encoding="utf-8") if path.exists() else "", re.M | re.S)
+    if newest and newest[1] == version and newest[2].strip():
+        return []
+    return [f"addon/CHANGELOG.md: write what is new in {version} for the people who use the app, under '## {version}' above the older ones"]
+
+
 def git(root, *args):
     return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8")
 
@@ -141,7 +153,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     found = problems(args.root, args.tag, args.branch)
     if not found:
-        found = firmware_problems(args.root)
+        found = firmware_problems(args.root) + app_log_problems(args.root)
     for text in found:
         print(text, file=sys.stderr)
     if found:
