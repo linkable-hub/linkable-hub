@@ -38,6 +38,7 @@ class ShowPlayer {
   static constexpr size_t GROUP_MIN = 3;    // below that, one command per lamp is no more than a selector and a command
   static constexpr unsigned GROUP_SPAN = 104;
   static constexpr uint32_t DIM_MS = 900, RISE_MS = 1400, OUT_MS = 900;
+  static constexpr uint32_t SETTLE_MS = 500;       // about what the white at the start takes until all lamps have it
   static constexpr uint32_t SETTLE_MAX_MS = 4000;  // the start goes on without lamps that get no turn
   static constexpr uint8_t LAMPS_MAX = 64;
   // The selector is repeated this often while the same lamps stay selected: a lamp that missed all the first ones would
@@ -72,10 +73,22 @@ class ShowPlayer {
   void start(const Show &show, uint32_t now, uint32_t max_ms, uint32_t seed, const std::vector<uint8_t> &chosen = {});
   // Ends the show now and gives the lamps back.
   void stop(uint32_t now);
+  // The lamps keep the picture they have and the time of the show stands still until resume(). False if there is nothing to
+  // pause: no show, paused already, or it is ending. stop() and start() work as without a pause.
+  bool pause(uint32_t now);
+  bool resume(uint32_t now);
+  bool paused() const { return this->paused_; }
+  // Since the start, without pauses.
+  uint32_t elapsed(uint32_t now) const { return this->running() ? this->clock_(now) - this->start_at_ : 0; }
+  // How long a show takes on these lamps (none = all), about: lamps that are slow to start can add a little. 0 = until stopped.
+  uint32_t length_ms(const Show &show, const std::vector<uint8_t> &chosen = {}) const;
   // Only gives these lamps back (after a restart in the middle of a show).
   void restore(uint32_t now, const std::vector<uint8_t> &lamps);
   // Ends without giving anything back.
-  void drop() { this->phase_ = Phase::OFF; }
+  void drop() {
+    this->phase_ = Phase::OFF;
+    this->paused_ = false;
+  }
   // Someone else commanded this lamp: it is out of the show and keeps what it got.
   void release(uint8_t index);
   // Not in the show: never was, taken by someone else, or given back already.
@@ -110,10 +123,15 @@ class ShowPlayer {
     bool leaving{false};
   };
 
+  using Parts = std::array<std::vector<uint8_t>, PARTS>;
+
   void enter_(Phase phase, uint32_t now);
+  // The time of the show. The radio's own times (frame_at_, selected_at_) go on during a pause.
+  uint32_t clock_(uint32_t now) const { return this->paused_ ? this->paused_at_ : now; }
   void begin_step_(uint32_t at);
   void next_step_();
-  uint32_t step_ms_() const;
+  static uint32_t step_ms_(const Step &s, const Parts &parts);
+  uint32_t step_ms_() const { return step_ms_(this->show_.steps[this->step_], this->playing_); }
   int place_(uint8_t index) const;  // in the step's part, -1 if not in it
   Look look_(uint8_t index, uint32_t t) const;
   Data data_(const Lamp &lamp, const Look &look) const;
@@ -124,15 +142,15 @@ class ShowPlayer {
   bool can_share_(const std::vector<uint8_t> &group, uint32_t now) const;
   bool same_group_(uint8_t a, uint8_t b) const { return this->group_[a] != 0 && this->group_[a] == this->group_[b]; }
   void make_groups_();
-  void make_parts_();
+  Parts parts_of_(const std::vector<bool> &chosen) const;
   uint8_t level_of_(uint8_t index) const;
   bool off_(uint8_t index) const;
   bool needs_power_(uint8_t index) const;
   uint32_t random_();
 
   std::vector<Lamp> lamps_;
-  std::array<std::vector<uint8_t>, PARTS> parts_;   // as set
-  std::array<std::vector<uint8_t>, PARTS> playing_;  // of the chosen lamps
+  Parts parts_;    // as set
+  Parts playing_;  // of the chosen lamps
   std::vector<bool> chosen_;
   std::vector<uint8_t> given_back_;
   std::vector<uint8_t> group_;  // lamps with the same number can share a command (0: none)
@@ -143,6 +161,8 @@ class ShowPlayer {
   Phase phase_{Phase::OFF};
   uint32_t phase_at_{0};
   uint32_t start_at_{0}, max_ms_{0};
+  bool paused_{false};
+  uint32_t paused_at_{0};
   uint8_t dim_from_{127};
   size_t step_{0};
   uint32_t step_at_{0};
