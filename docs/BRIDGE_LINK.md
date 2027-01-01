@@ -2,7 +2,7 @@
 
 `bridge_link` is an optional, encrypted Bluetooth connection between two of your own bridges. One (the **primary**) can
 ask the other (the **secondary**) to query a FastCon / BRMesh light or set one lamp, also while the secondary has no
-Wi-Fi.
+Wi-Fi. You choose per lamp which bridge its normal light sends from.
 
 Use it when one bridge can't reach all your lamps, for example with lamps indoors and outdoors. One bridge stays in
 charge: Home Assistant talks to the primary, and the secondary tells it what the lamps in its area report.
@@ -22,7 +22,7 @@ What to expect:
   read. The first questions are asked about 10 seconds after the start ([details](protocols/fastcon.md#after-a-start-ask_after_start)).
 - **Updating:** both bridges should run the same version.
 
-It does one thing between two fixed bridges, set up by hand in YAML. There is no election, no shared state, no joining
+It links two fixed bridges, set up by hand in YAML. There is no election, no shared state, no joining
 of new bridges and no support for more than two. Lights send from the primary unless you
 [choose otherwise per light](#lights-that-send-from-the-second-bridge).
 
