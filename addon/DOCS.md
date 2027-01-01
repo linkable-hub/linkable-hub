@@ -39,7 +39,7 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
   bridge says that the show is over, or it goes on without it. Without that firmware there is only Stop, and a length only after
   a show has run once: how long it ran the last time. If you ended it in Home Assistant, that is too short. Stop ends every show that runs, on all bridges. If you have scripts for the shows, the add-on uses those.
 - **Bridges:** one compact card each: online or not, lights, signals, and what needs you. The arrow shows the rest, such as the board and the messages of the link.
-  Under "what needs you" is also what waits for a new flash of the bridge: newer firmware, a new key, or a paired lamp that has no light yet. The hint
+  Under "what needs you" is also what waits for a new flash of the bridge: newer firmware ([Update a bridge](#update-a-bridge)), a new key, or a paired lamp that has no light yet. The hint
   about the lamp stays away as long as any light on any of your bridges has not told its lamp number, so you never see it if a bridge also has a MELK
   light. Lights that can only be switched on and off, such as a status LED, don't count.
   Bridges that Home Assistant has and the add-on doesn't show yet are under [Bridges found](#add-and-remove-bridges).
@@ -63,6 +63,30 @@ The page shows and commands only the bridges you added, and their lamps.
 - With more than two linked bridges, the add-on can't tell which ones belong together, added or not. It then treats each one alone, so
   a lamp that two of them reach is there twice. You can say "These are the same lamp". Only for a free lamp number it looks at every bridge that may be
   linked to this one: a number that is in use there isn't free here either.
+
+## Update a bridge
+
+Tap the hint "Firmware … is available" on the bridge's card, or "Install firmware" in its details. **Installing from a file was not tried on a
+real bridge yet.** Home Assistant itself doesn't offer these updates: it only looks at the version of ESPHome.
+
+**With ESPHome Device Builder,** if the bridge's configuration is there: the page shows what to change and has a link, if Home Assistant knows that
+Device Builder has this bridge. For a beta, put `refresh: 0s` under the source. Without it, ESPHome may build from a copy that is up to a day old.
+
+**From a file** that you built yourself, over Wi-Fi:
+
+1. Download the OTA file in ESPHome (`firmware.ota.bin`), not the factory file, and choose it. The page shows which bridge it is for and its versions.
+   It takes no file of another bridge.
+2. Check the address. If `<name>.local` isn't found, type the IP address; your router lists it. Only addresses in your home network work.
+3. Type the encryption key (`key:` under `api:` or `ota:`) or the OTA password, if the bridge has one. **Without the key, the file goes through your
+   network unencrypted,** with the Wi-Fi password and the lamp keys in it.
+4. Install. The bridge's lamps can't be controlled for about a minute. You can close the page. At the end it says whether the bridge came back,
+   and with which firmware.
+
+- The add-on doesn't keep the old firmware. If the new one crashes in its first minute, most ESP32 bridges go back to the old one by themselves. If it
+  runs but can't join your Wi-Fi, they don't: then you need a USB cable.
+- It doesn't start during a light show on that bridge, a pairing, a key change or another install.
+- If the add-on stops while it sends, the bridge keeps the firmware it has. Start again.
+- The file, the key and the password are in memory only, and gone when it is sent, when you leave the page, or after 15 minutes.
 
 ## Backup and start over
 
@@ -545,8 +569,11 @@ lamp that you move to another key.
 While you change a key it tells a bridge the new key, which key a lamp has, and which key to forget. Only exactly the call that such a step needs is let through.
 In Home Assistant's registry it changes one thing: the area of a light it shows, to an area that exists. For a lamp that is a device of its own that is the area of
 this device, never that of a bridge.
-Everything else is refused in [one place](lampui/calls.py): no raw frames through a bridge, no other keys to a bridge, no lamp settings or resets.
+Everything else in Home Assistant is refused in [one place](lampui/calls.py): no raw frames through a bridge, no other keys to a bridge, no lamp settings or resets.
 Only administrators see the page, and only through Home Assistant.
+
+When you [install firmware from a file](#update-a-bridge), the add-on connects to the bridge itself, not through Home Assistant: to port 6053 to ask for its name, and to
+port 3232 (or the one you type) to send the file. Only then, only to the address you confirmed, and only in your home network.
 
 With the option `bluetooth` it also sends to single FastCon lamps by itself: on, off, brightness, color, white and the question for their state.
 This way it cannot address all lamps at once, pair, reset or change what a lamp stores.

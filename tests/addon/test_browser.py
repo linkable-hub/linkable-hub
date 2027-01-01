@@ -783,7 +783,7 @@ class Browser(unittest.TestCase):
         self.altered(page, firmware)
         north, others = page.locator(".bridge", has_text="North bridge").first, page.locator(".bridge").filter(has_not_text="North bridge")
         expect(north.locator(".fact", has_text="Firmware")).to_have_text("Firmware0.2.0-beta.1")
-        expect(north.locator(".todo")).to_have_text(["New key: flash this bridge", "Gate has no light", "Shed has no light", "Firmware 0.2.0 is available"])
+        expect(north.locator(".todo")).to_have_text(["New key: flash this bridge", "Gate has no light", "Shed has no light", "Firmware 0.2.0 is availableUpdate"])
         marks = north.locator(".todo").evaluate_all("all => all.map(e => e.dataset.k)")
         self.assertEqual(len(set(marks)), 4, marks)
         expect(others.locator(".fact", has_text="Firmware")).to_have_count(0)               # what nobody knows is no news
@@ -803,7 +803,7 @@ class Browser(unittest.TestCase):
         expect(north.locator(".fact", has_text="Last report")).to_contain_text("just now")
         expect(north.locator(".fact", has_text="Wi-Fi")).to_have_text("Wi-FiNot known yet")
         expect(north.locator(".fact", has_text="Link")).to_have_text("LinkNot connected")
-        expect(north.locator("p.todo")).to_have_text(["Newer firmware is available"])
+        expect(north.locator("a.todo")).to_have_text(["Newer firmware is availableUpdate"])
         self.assertEqual(page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
         north.get_by_role("button", name="Choose").click()
         expect(page.get_by_text("Actions of North bridge")).to_be_visible()

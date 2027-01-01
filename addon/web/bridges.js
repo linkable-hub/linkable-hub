@@ -5,6 +5,7 @@ import {age} from "./text.js";
 import {card, fact as chip, fold, rows, signalFact, topBar} from "./parts.js";
 import {modeLine, offerCards} from "./offers.js";
 import {backupLinks, foundBridges, removeButton} from "./startover.js";
+import {progressText, updateHref, updateLink} from "./update.js";
 
 const ONLINE = b => b.online ? ["good", "Online"] : b.online === null ? ["none", "Not known yet"] : ["bad", "Offline"];
 
@@ -15,10 +16,11 @@ function firmwareChip(b) {
 }
 
 // What the user can do something about. Everything else is a chip or a detail.
-function todo(b) {
-  const f = b.firmware, line = (key, text, href) => h(href ? "a" : "p", {class: "todo", href: href || null, k: `todo-${b.id}-${key}`}, icon("warn"), h("span", null, text), href && icon("right"));
+function todo(b, job) {
+  const f = b.firmware, line = (key, text, href, end = icon("right"), sign = "warn") => h(href ? "a" : "p", {class: "todo", href: href || null, k: `todo-${b.id}-${key}`}, icon(sign), h("span", null, text), href && end);
   return [...(f?.waiting || []).filter(w => w.text).map((w, i) => line(`${w.kind}-${i}`, w.text, w.href)),
-    f?.state === "update" && line("update", f.newest ? `Firmware ${f.newest} is available` : "Newer firmware is available", null)].filter(Boolean);
+    job?.bridge === b.id ? line("install", job.active ? progressText(job) : "See how the install ended", updateHref(b), icon("right"), "refresh")
+      : f?.state === "update" && line("update", f.newest ? `Firmware ${f.newest} is available` : "Newer firmware is available", updateHref(b), h("b", null, "Update"))].filter(Boolean);
 }
 
 export function bridgesPage(ctx) {
@@ -31,7 +33,7 @@ export function bridgesPage(ctx) {
       ["Messages", b.link.sent === null && b.link.received === null ? null : `${b.link.sent?.toLocaleString("en-US") ?? "?"} sent, ${b.link.received?.toLocaleString("en-US") ?? "?"} received`]]),
     b.link && !b.link.to && h("p", {class: "quiet"}, b.link.apart ? b.link.apart.sure ? `Linked to ${b.link.apart.names[0]}, which is not added here. Add it too, so that a lamp of both is listed once.`
       : `Perhaps linked to ${b.link.apart.names.join(" or ")}, not added here. It cannot pair a lamp until you add ${b.link.apart.names.length === 1 ? "that one" : "them"}.` : "The bridge does not say which one. The add-on keeps their lamps apart."),
-    modes(b) && modeLine(modes(b), ctx), removeButton(b, ctx));
+    modes(b) && modeLine(modes(b), ctx), updateLink(b), removeButton(b, ctx));
   const one = b => {
     const about = fold(b.id, `Details of ${b.name}`, render), [kind, state] = ONLINE(b), last = b.online === false && age(b.reportAt, now);
     return card({class: "card bridge"},
@@ -42,7 +44,7 @@ export function bridgesPage(ctx) {
         b.link && (b.link.up && b.link.rssi !== null ? signalFact("Link", b.link.rssi, b.link.to && h("span", {class: "cut"}, b.link.to))
           : chip("Link", b.link.up ? "good" : b.link.up === null ? "none" : "bad", b.link.up ? "Connected" : b.link.up === null ? "Not known yet" : "Not connected")),
         firmwareChip(b)),
-      todo(b),
+      todo(b, view.install),
       !b.actions && h("div", {class: "todo"}, icon("warn"), h("span", null, "Can't ask lamps here: its actions are not known."),
         b.freeActions.length > 0 && h("button", {type: "button", class: "plain", k: `a-${b.id}`, onclick: () => choose(`Actions of ${b.name}`,
           b.freeActions.map(a => [a, `esphome.${a}_…`]), null, actions => act.bridge({bridge: b.id, actions}))}, "Choose")),

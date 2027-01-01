@@ -89,6 +89,8 @@ class Rekey:
         return None if there.key_ring(bridge) else "silent"
 
     def _check_bridge(self, bridge):
+        if self.hub.install.busy(bridge):
+            raise Problem(self.hub.install.busy(bridge))
         problem = self.bridge_problem(bridge) or (self.hub.pairing.bridge_problem(bridge) == "busy" or self._pairs(bridge)) and "busy"
         if problem:
             raise Problem(WORDS[problem])

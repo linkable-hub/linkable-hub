@@ -42,6 +42,8 @@ class Offers:
         return bridge in there.bridges and there.online(bridge) is True and all(f"{prefix}_{a}" in there.services for a in (MODE, ACCEPT, IGNORE))
 
     async def _call(self, bridge, action, **data):
+        if self.hub.install.busy(bridge):
+            raise Problem(self.hub.install.busy(bridge))
         prefix = self.hub.there().prefix[bridge]
         self.permit = (prefix, data["lamp"]) if "lamp" in data else None
         try:

@@ -19,6 +19,7 @@ import aiohttp
 from . import calls, imagery, netmap, offers, sender, shows, twins, world
 from .calls import AreaChange, Call, NotReady, NotTaken, Refused, check, check_area
 from .history import EVENTS as MORE_EVENTS, History
+from .install import Install, PreviewInstall
 from .networks import Networks
 from .offers import Offers
 from .pairing import Pairing, kind_text
@@ -122,6 +123,7 @@ class Hub:
         self.offers = Offers(self)
         self.rekey = Rekey(self)
         self.start_over = StartOver(self)
+        self.install = Install(self)
         self.shows = Shows(self)
         self.steps = []              # long steps of requests, for the page: [{"id", "working", and at the end "answer" or "error"}] (network_api.py)
         self.show_prefix = show_prefix
@@ -930,6 +932,7 @@ class Hub:
         show = next((s for s in self.shows.view(now_ms()) if s["id"] == show_id), None)
         if show is None or not show["usable"]:
             return False
+        self.install.check_show(show)
         if show["script"]:
             self.shows.replaced(show, now_ms())
             await self.call(Call("script", "turn_on", {"entity_id": show["script"]}))
@@ -1224,10 +1227,10 @@ class Hub:
         self.looking = True
         try:
             changes = self.history.way_changes()
-            return {"ready": self.world is not None, "preview": self.preview, "now": now, "networks": self._networks_view(), "steps": self.steps,
+            return {"ready": self.world is not None, "preview": self.preview, "now": now, "networks": self._networks_view(), "steps": self.steps, "install": self.install.view(),
                     "map": {**netmap.view(self.world, self.store, now, changes), "picture": self.picture.about, "satellite": self._satellite()} if self.world else None,
                     "networksProblem": self.networks.locked and {"text": self.networks.locked, "startOver": self.networks.damaged},
-                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), **self._shows_view(now), "startOver": self.start_over.view(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges()} if self.world else {})}
+                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), **self._shows_view(now), "startOver": self.start_over.view(), "installs": self.install.bridges(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges()} if self.world else {})}
         finally:
             self.looking = False
 
@@ -1366,6 +1369,7 @@ class Hub:
             self.store.save()
         if self.bluetooth:
             await self.bluetooth.stop()
+        self.install.forget()
         for task in list(self.tasks):
             task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)
@@ -1383,6 +1387,7 @@ class FixtureHub(Hub):
     def __init__(self, store, raw, show_prefix="", networks=None):
         super().__init__(store, show_prefix, networks)
         self.sent, self.areas_sent = [], []
+        self.install = PreviewInstall(self, raw.get("install", {}))
         self.rekey.born = float("-inf")              # nothing was sent before
         self.pause = 0
         raw = copy.deepcopy(raw)

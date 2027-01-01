@@ -26,6 +26,9 @@ You can use the beta firmware, the beta add-on or both. These steps are new and 
    `@beta` always takes the newest state. To stay on one beta, use its tag, for example `@v0.2.0-beta.2`, once it is on the
    [releases page](https://github.com/linkable-hub/linkable-hub/releases).
 
+**Later updates:** the add-on says when there is newer firmware, and can install the file you built:
+[Update a bridge](../addon/DOCS.md#update-a-bridge).
+
 **Back to the release:** put the released version back (for example `@v0.1.0`), remove `refresh: 0s`, `linkable_firmware` in both
 places (0.1.0 doesn't have it) and any option that only the beta knows, and flash again. ESPHome names an option it doesn't know.
 

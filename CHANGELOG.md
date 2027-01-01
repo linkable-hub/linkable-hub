@@ -26,6 +26,10 @@ Experimental features that live on unreleased branches are listed once they reac
   The add-on says when there is newer firmware (not for versions that only changed the add-on), and when a new key or a paired lamp still
   waits for a new flash. The support bundle has the version, too. A bridge tells it after its next flash; without the packages, only if you
   add `linkable_firmware:`, as in the short config in the README. To leave it out: `linkable_firmware: !remove`.
+- **Add-on: update a bridge. Not tried on a real bridge yet.** Tap the hint about newer firmware. The page shows the steps for ESPHome
+  Device Builder, or installs a firmware file (`firmware.ota.bin`) over Wi-Fi, with encryption or a password. It takes only a file
+  that is for this bridge, and says whether the bridge came back with it. Needs no new firmware. See
+  [Update a bridge](addon/DOCS.md#update-a-bridge).
 - **New lamps without reflashing (`lamp_slots:`, off by default). Not tried on a real lamp or ESP32 yet.** The firmware
   keeps room for up to 32 lamps, 20 in the package `packages/fastcon_lamp_slots.yaml`. Pair a lamp, and its light shows up in
   Home Assistant after one automatic restart of the bridge. Actions add, rename, list and remove lamps. Needs ESPHome 2026.10 or

@@ -398,7 +398,7 @@ def event_lines(events, labels):
 
 def known_secrets(hub):
     """What the add-on knows and nobody else should."""
-    world, keys, words, networks = hub.world or hub.history.world, [], [getattr(hub, "_token", None) or ""], []
+    world, keys, words, networks = hub.world or hub.history.world, [], [getattr(hub, "_token", None) or "", *hub.install.hidden()], []
     for network in hub.networks.all():
         keys += [*network.keys, *(l.device_id for l in network.lamps), *(r.lamp.device_id for r in network.removed.values()), *(u.device_id for u in network.unsure.values())]
     if hub.networks.pending:

@@ -82,6 +82,8 @@ class StartOver:
             raise NotSaved("This bridge is not there any more. Look again.")
         if self._changing():                     # also one that has no part in it: it may still reach lamps of that network
             raise NotSaved(self._changing())
+        if self.hub.install.busy(bridge):
+            raise NotSaved(self.hub.install.busy(bridge))
         if self._pairs(bridge):
             raise NotSaved("This bridge is searching or pairing. Stop that first.")
         self._decide([bridge], REMOVED)
@@ -111,6 +113,8 @@ class StartOver:
         networks = self.hub.networks
         if networks.locked:
             return networks.locked
+        if self.hub.install.active():
+            return "New firmware is being installed on a bridge. Wait until that is done."
         return self._changing() or ("A lamp is being searched or paired. Finish that first." if self._pairs() else None)
 
     def check(self):

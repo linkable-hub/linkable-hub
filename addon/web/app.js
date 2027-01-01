@@ -18,6 +18,7 @@ import {forgetMap, leaveMap, mapPage} from "./map.js";
 import {samePage} from "./same.js";
 import {forgetStartOver, nothingAdded, restorePage, startOverPage} from "./startover.js";
 import {forgetSupport, supportLink, supportPage} from "./support.js";
+import {forgetUpdate, updatePage} from "./update.js";
 
 const app = document.getElementById("app");
 const POLL_MS = 2000;
@@ -89,7 +90,7 @@ function post(path, data, done, atOnce, again, failed = toast) {
   if (again) { alike.left++; questions.set(key, alike); }
   const send = async () => {
     let good = null;                   // the answer, for those who wait for it
-    const timer = setTimeout(() => ends.abort(), path.startsWith("rekey/") ? 20000 : 60000);       // those answer at once
+    const timer = setTimeout(() => ends.abort(), path.startsWith("rekey/") ? 20000 : path === "update/read" ? 300000 : 60000);       // those answer at once
     try {                              // a show that Stop has ended is not sent any more: its signal is spent
       const response = await fetch(`api/${path}`, {method: "POST", body: JSON.stringify(data),
         headers: {"Content-Type": "application/json", "X-Lamp-Page": "1"}, signal: ends.signal});
@@ -205,6 +206,7 @@ function route() {
   if (parent) return [context => lampPage(context, lamp, `#/lamp/${from}`), lamp, "#/groups"];
   if (name === "groups") return [groupsPage, "", "#/groups"];
   if (name === "start-over" || name === "restore") return [name === "restore" ? restorePage : startOverPage, "", "#/bridges"];
+  if (name === "update") return [updatePage, lamp, "#/bridges"];
   if (name === "effects") return [effectsPage, "", "#/effects"];
   return name === "lamp" ? [lampPage, lamp, "#/lights"] : name === "several" ? [severalPage, "", "#/lights"] : name === "same" ? [samePage, "", "#/lights"] : name === "shows" ? [showsPage, "", "#/shows"]
     : name === "order" ? [orderPage, "", "#/shows"] : name === "bridges" ? [bridgesPage, "", "#/bridges"] : name === "networks" ? [networksPage, "", "#/bridges"]
@@ -349,6 +351,7 @@ addEventListener("hashchange", () => {
   forgetSupport();
   forgetStartOver();
   forgetMap();
+  forgetUpdate(act);
   held = pressed = false;
   used = null;
   stopped(true);

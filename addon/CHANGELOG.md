@@ -2,6 +2,11 @@
 
 The short version, for the app. Everything, with the bridge firmware: [the full changelog](https://github.com/linkable-hub/linkable-hub/blob/beta/CHANGELOG.md).
 
+## Next version
+
+**New**
+- **Update a bridge from the app:** tap "Firmware … is available". You get the steps for ESPHome Device Builder, or install a firmware file over Wi-Fi. Not tried on a real bridge yet.
+
 ## 0.2.0-beta.4
 
 **New**

@@ -743,7 +743,7 @@ async def page(request):
 
 
 def make_app(hub, preview_port=None):
-    from . import network_api, start_over_api                # they use this module
+    from . import install_api, network_api, start_over_api                # they use this module
     app = web.Application(middlewares=[make_guard(preview_port)], client_max_size=MAX_BODY)
     app[HUB] = hub
     app[WAITING], app[start_over_api.BACKUPS] = importers.Waiting(), importers.Waiting()
@@ -754,7 +754,7 @@ def make_app(hub, preview_port=None):
         "light": post_light, "ask": lamp_action("ask"), "identify": lamp_action("identify"), "stats": lamp_action("read_stats"),
         "info": lamp_action("read_info"), "shows/play": post_play, "shows/pause": post_pause(True), "shows/resume": post_pause(False), "shows/stop": post_stop, "order": post_order,
         "lamp": post_lamp, "same": post_same, "way": post_way, "lamp/sender": post_sender, "map/picture": post_picture, "map/place": post_place, "map/source": post_source, "map/spot": post_spot, "bridge": post_bridge, "import/read": post_import_read, "import/save": post_import_save, "networks/block": post_block,
-        "networks/start-over": post_start_over, **network_api.ROUTES, **start_over_api.ROUTES,
+        "networks/start-over": post_start_over, **network_api.ROUTES, **start_over_api.ROUTES, **install_api.ROUTES,
         "pair/search": post_pair_search, "pair/join": post_pair_join, "pair/stop": post_pair_stop, "pair/end": post_pair_end,
         "offer/mode": post_offer_mode, "offer/accept": post_offer_accept, "offer/ignore": post_offer_ignore,
         "area": post_area, "effects/start": post_effect, "effects/stop": post_effect_end,

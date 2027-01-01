@@ -83,6 +83,8 @@ class Pairing:
         return "apart" if there.apart(bridge) else None              # nobody here knows which numbers that one uses
 
     def _check_bridge(self, bridge):
+        if self.hub.install.busy(bridge):
+            raise Problem(self.hub.install.busy(bridge))
         problem = self.bridge_problem(bridge)
         if problem:
             raise Problem({"busy": "This bridge is searching or pairing already. Stop that first.", "offline": "This bridge is offline.", "apart": APART}

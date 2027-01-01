@@ -51,7 +51,7 @@ SHOW_KEYS = (*worlds.SHOWS, "roll_call", "stop", "own")
 EVENTS = ("esphome.fastcon_delivery", "esphome.bridge_link_result")
 QUIET = ("fastcon_link_stats", "fastcon_lamp_info", "fastcon_lamp_report", "light_show_list", "lamp_show_list")      # reads that the add-on makes by itself all the time
 # Words that may stand in a line of the add-on's own log. Everything else becomes "…".
-LOG_WORDS = {"closed", "with", "without", "searching", "joining", "found", "done", "failed", "stopped", "unknown", "call_service", "subscribe_events",
+LOG_WORDS = {"closed", "with", "without", "searching", "joining", "found", "done", "failed", "stopped", "unknown", "installed", "other", "unsure", "lost", "call_service", "subscribe_events",
              "get_states", "get_services", "config/device_registry/list", "config/entity_registry/list", "config/area_registry/list",
              # What is wrong with this computer's Bluetooth (bluetooth/bluez.py) or with MQTT (bluetooth_lamps.py)
              "The Bluetooth adapter has just gone.", "The Bluetooth adapter has just changed.", "The Bluetooth service does not answer.",
