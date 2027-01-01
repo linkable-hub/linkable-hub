@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
-from check_version import order, problems  # noqa: E402
+from check_version import app_log_problems, order, problems  # noqa: E402
 
 LOG = "# Changelog\n\n## Unreleased\n\n## 1.2.0 - 2026-01-02\n\n## 1.1.0 - 2026-01-01\n"
 HEADER = '#pragma once\n#define FASTCON_VERSION "1.2.0"\n'
@@ -71,4 +71,16 @@ for wrong in ("1.3.0-beta", "1.3.0-beta.0", "1.3.0-rc.1", "1.3", "1.3.0-beta.1.2
     assert "not a version" in run(header=HEADER.replace("1.2.0", wrong))[0], wrong
 assert sorted(["1.3.0", "1.3.0-beta.10", "1.2.9", "1.3.0-beta.2"], key=order) == ["1.2.9", "1.3.0-beta.2", "1.3.0-beta.10", "1.3.0"]
 assert "no numbered release" in run(log="# Changelog\n\n## Unreleased\n")[0]
+
+# The app's own changelog, which Home Assistant shows with an update
+with tempfile.TemporaryDirectory() as d:
+    root = pathlib.Path(d)
+    (root / "addon").mkdir()
+    assert app_log_problems(root) == []      # no add-on here
+    (root / "addon/config.yaml").write_text(BETA["addon"])
+    assert "what is new in 1.3.0-beta.2" in app_log_problems(root)[0]
+    for text, good in (("# New\n\n## 1.3.0-beta.2\n\n- A map.\n\n## 1.2.0\n- Old.\n", True), ("## 1.3.0-beta.2\n- Last.", True), ("## 1.3.0-beta.1\n- Old.\n", False),
+                       ("## 1.2.0\n- Old.\n\n## 1.3.0-beta.2\n- Below.\n", False), ("## 1.3.0-beta.2\n\n## 1.2.0\n- Old.\n", False), ("## 1.3.0\n- Other.\n", False)):
+        (root / "addon/CHANGELOG.md").write_text(text)
+        assert (app_log_problems(root) == []) == good, text
 print("check_version tests: ok")

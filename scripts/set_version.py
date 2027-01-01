@@ -20,7 +20,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from check_version import ROOT, SINCE, SINCE_LINE, VERSION, VERSION_H, firmware_since, is_beta, marks, order, problems, released  # noqa: E402
+from check_version import ROOT, SINCE, SINCE_LINE, VERSION, VERSION_H, app_log_problems, firmware_since, is_beta, marks, order, problems, released  # noqa: E402
 
 LOG = "CHANGELOG.md"
 
@@ -165,7 +165,7 @@ def main():
         set_version(args.root, args.version, datetime.date.today().isoformat())
         print(f"version: {args.version}")
         status = 0
-    found = problems(args.root) if status == 0 else []
+    found = problems(args.root) + app_log_problems(args.root) if status == 0 else []
     for text in found:
         print(text, file=sys.stderr)
     return 1 if found else status
