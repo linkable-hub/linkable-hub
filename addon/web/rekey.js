@@ -15,7 +15,7 @@ export function forgetRekey() { form = fresh(); }
 const DONE = ["arrived", "said"];
 const LAMP = {arrived: "good", said: "good", tried: "fair", unclear: "fair", noted: "fair", waiting: "quiet"};
 const BRIDGE = {ready: ["Up to date", "good"], done: ["Finished", "good"], out: ["Left out", "quiet"], behind: ["Not up to date", "fair"], lost: ["Does not have the keys it needs", "bad"],
-  gone: ["Not in Home Assistant any more", "bad"], actions: ["Actions not known yet", "fair"], cannot: ["Firmware cannot change keys. Update it.", "bad"], offline: ["Offline", "bad"],
+  found: ["Not added", "bad"], gone: ["Not in Home Assistant any more", "bad"], actions: ["Actions not known yet", "fair"], cannot: ["Firmware cannot change keys. Update it.", "bad"], offline: ["Offline", "bad"],
   silent: ["Does not say which keys it has", "fair"], full: ["Has four keys already, more do not fit", "bad"], number: ["Has used up its key numbers", "bad"]};
 const WHY = {removed: "off the list", unsure: "a number in doubt", light: "a light in Home Assistant that is not in this network"};
 
@@ -119,6 +119,11 @@ const snippet = () => showText("Keep the keys out of the history", ["Add this to
 const strange = some => some.length > 0 && h("p", {class: "caution between"}, icon("warn"), `${some.map(b => b.name).join(", ")}: has a key the add-on cannot place: another network, or an older key of this one. `
   + "If lamps of another network have the same numbers as lamps here, this bridge no longer reaches them. If there is one, import it first, then the add-on can check the numbers.");
 
+// Bridges that the user has not added get no key.
+const notAdded = n => n.change.apart.map(b => b.sure ? `${b.name} is not added, so it does not get the new key, but lamps of this network were paired there. Add it first.`
+  : `${b.name} is not added, so it does not get the new key. Add it first if it has lamps of this network.`);
+const toBridges = n => n.change.apart.length > 0 && [warn(notAdded(n)), h("div", {class: "links"}, h("a", {class: "plain", href: "#/bridges", k: "to-bridges"}, "To the bridges"))];
+
 // Which bridges get the new key. known: those that reach lamps of this network are ticked at first.
 function give(c, some) {
   const {n, view, send, render} = c, list = view.keyBridges.filter(b => !some || some.includes(b.id));
@@ -135,6 +140,7 @@ function give(c, some) {
         b.problem && h("small", null, `${BRIDGE[b.problem][0]}. This only works if the new key is one of them.`)))]),
     alone && h("p", {class: "caution between"}, icon("warn"), `${alone.name} is linked with ${alone.partner}. Choose both, or the other one cannot reach a lamp that has moved.`),
     !alone && skipped.length > 0 && h("p", {class: "caution between"}, icon("warn"), `${skipped.map(b => b.name).join(", ")}: probably reaches lamps of this network. Without the new key it does not reach a lamp that has moved.`),
+    toBridges(n),
     strange(n.change.strange.filter(b => chosen.some(x => x.id === b.id))),
     h("h3", {class: "between"}, "Home Assistant's history"),
     h("p", null, "It keeps the actions that are sent, and the keys are in them. So they would be in its database and in every backup. Leave them out first: change configuration.yaml and restart Home Assistant."),
@@ -254,13 +260,16 @@ const update = (c, b, text) => h("button", {type: "button", class: "plain", k: `
 
 function bridges(c) {
   const {n, view, render} = c, b = n.change.bridges, more = n.change.missing.filter(m => !view.keyBridges.some(x => x.id === m.id && x.problem === "gone"));
+  const others = view.keyBridges.filter(x => !b.some(y => y.id === x.id) && !more.some(y => y.id === x.id));       // one that was added after the first ones got the key
   return [card(null, h("h2", null, "Bridges"), h("p", {class: "quiet"}, "Each one has both keys and knows which lamp has which."),
     b.map(x => line(x, h("div", {class: "links"}, ["behind", "lost"].includes(x.status) && update(c, x, "Update it"), x.status === "out" && update(c, x, "Take it back in"),
       !["ready", "out", "done"].includes(x.status) && out(c, x)))),
     strange(n.change.strange.filter(s => b.some(x => x.id === s.id && x.status !== "out"))),
     more.length > 0 && !n.change.back && [h("p", {class: "caution between"}, icon("warn"), `${more.map(m => m.name).join(", ")}: no new key. ${more.length === 1 ? "This bridge does" : "These bridges do"} not reach a lamp that has moved.`),
-      h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "more", "aria-expanded": String(form.more), onclick: () => { form.more = !form.more; render(); }}, "Give it the key too"))]),
-  form.more && more.length > 0 && !n.change.back && give(c, more.map(m => m.id))];
+      h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "more", "aria-expanded": String(form.more), onclick: () => { form.more = !form.more; render(); }}, "Give it the key too"))],
+    !more.length && others.length > 0 && !n.change.back && h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "more", "aria-expanded": String(form.more),
+      onclick: () => { form.more = !form.more; render(); }}, "Give the key to another bridge"))),
+  form.more && more.length + others.length > 0 && !n.change.back && give(c, [...more, ...others].map(m => m.id))];
 }
 
 // Bridges that nobody asks any more and that may have the new key although they should not.
@@ -274,9 +283,9 @@ function finish(c) {
     const answer = await send("finish", "rekey/finish", {give_up: left.map(l => l.number)});
     if (answer) toast(answer.left.length ? `Not finished: ${answer.left[0].why}` : back ? kept(n, true).length ? "The new key is gone, but maybe not from a bridge that was left out." : "The new key is gone. Everything is as before." : "The old key is gone from your bridges.");
   };
-  const lines = [`Your bridges forget the ${goes} key. You cannot undo this here. Only the file you saved still has it.`, !back && "After this one step is left: the configuration of your bridge.", ...kept(n, back)].filter(Boolean);
+  const lines = [`Your bridges forget the ${goes} key. You cannot undo this here. Only the file you saved still has it.`, !back && "After this one step is left: the configuration of your bridge.", ...(back ? [] : notAdded(n)), ...kept(n, back)].filter(Boolean);
   const ask = again => confirmFirst(`Forget the ${goes} key?`, lines, "Forget it", go, again);
-  return card(null, h("h2", null, all && !left.length ? "Last step here" : all ? "Before the end" : "Give up the rest"), warn(kept(n, back)),
+  return card(null, h("h2", null, all && !left.length ? "Last step here" : all ? "Before the end" : "Give up the rest"), warn(kept(n, back)), !back && toBridges(n),
     left.length ? [h("p", {class: "quiet"}, `These may still be on the ${goes} key. If you end now, nobody can control them any more, until you reset and pair them:`),
       h("ul", {class: "points between"}, left.map(l => h("li", null, name(l)))),
       h("button", {type: "button", class: "outlined between", k: "finish", disabled: c.off, onclick: () => confirmFirst(`Give up ${count(left.length, "lamp")}?`, [

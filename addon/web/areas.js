@@ -7,6 +7,6 @@ export function pickArea({view, act}, lamps) {
   if (!lamps.length) return;
   if (!view.allAreas.length) { toast("Home Assistant has no areas yet. Add them there, under Settings."); return; }
   const own = l => l.ways?.length ? l.ways.every(w => own(w) === own(l.ways[0])) ? own(l.ways[0]) : undefined : l.areaOwn ? l.areaId : null;
-  choose("Area in Home Assistant", [[null, "No area of its own", "Then the area of its bridge counts, if that has one."], ...view.allAreas.map(a => [a.id, a.name])],
+  choose("Area in Home Assistant", [[null, "No area of its own", "Then the area of its bridge counts, unless the lamp has a device of its own."], ...view.allAreas.map(a => [a.id, a.name])],
     lamps.every(l => own(l) === own(lamps[0])) ? own(lamps[0]) : undefined, area => act.area(lamps.map(l => l.id), area));
 }

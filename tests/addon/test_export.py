@@ -545,7 +545,7 @@ class File(unittest.TestCase):
         for box in (None, [], "x"):
             with self.assertRaises(importers.brmesh.ExportError):
                 importers.read(json.dumps({**whole, "protected": box}), PASSWORD)
-        locked = exporting._locked(json.dumps(whole), PASSWORD)              # one inside the other
+        locked = exporting.locked(json.dumps(whole), PASSWORD)              # one inside the other
         with self.assertRaisesRegex(importers.brmesh.ExportError, "damaged"):
             importers.read(json.dumps(locked), PASSWORD)
 

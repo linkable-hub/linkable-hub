@@ -367,6 +367,8 @@ def now_lines(hub, labels, views):
         silent = sorted((labels.bridge_of(world.lamps[i]["device_id"]), _by_number(labels.light_of(i))) for i, v in views.items() if v["status"] == "no_answer")
         found.append(f"  Now: {online} of {many(len(bridges), 'bridge')} online, {many(len(world.lamps), 'light')}, {len(silent)} not answering"
                      f"{': ' + ', '.join(f'{b} {w} {n}' for b, (w, n) in silent[:20]) if silent else ''}{' and more' if len(silent) > 20 else ''}")
+        if world.found:
+            found.append(f"  Home Assistant has {many(len(world.found), 'bridge')} more that {'is' if len(world.found) == 1 else 'are'} not added to the add-on.")
     return found
 
 
@@ -398,9 +400,10 @@ def known_secrets(hub):
         keys += [*network.keys, *(l.device_id for l in network.lamps), *(r.lamp.device_id for r in network.removed.values()), *(u.device_id for u in network.unsure.values())]
     if hub.networks.pending:
         keys.append(hub.networks.pending.lamp.device_id)
-    for device_id, device in world.bridges.items() if world else ():
+    for device_id, device in {**world.bridges, **{b: f["device"] for b, f in world.found.items()}}.items() if world else ():
         words.append(device_id)
         keys += [pair[1] for pair in device.get("connections") or () if isinstance(pair, (list, tuple)) and len(pair) == 2 and type(pair[1]) is str]
+    for device_id in world.bridges if world else ():
         keys += re.findall(r"\b[0-9a-f]{12}\b", world._sensor(device_id, "FastCon pairing")[0] or "")
         for sensor in world.sensors[device_id]:
             value = str(world._sensor(device_id, sensor)[0] or "")

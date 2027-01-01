@@ -153,6 +153,11 @@ def view(source):
     return {"id": "own", "near": _near(_host(source["url"])), "name": _host(source["url"]), "credit": source["credit"], "layers": [[source["url"], 0, 19]], "boxes": None}
 
 
+def hosts(source):
+    """The servers that the page asks with this source."""
+    return sorted({_host(url) for url, *_ in view(source)["layers"]}) if source else []
+
+
 def choices():
     return [{"id": i, "name": p["name"], "about": p["about"], "named": p.get("named", False), "hosts": sorted(OSM) if i == "osm" else []} for i, p in PRESETS.items()]
 
@@ -163,5 +168,4 @@ def frame_policy(source):
     It has no origin, so nothing in it can touch the add-on's page. But browsers send no Referer from there. So the frame keeps its origin for a service that needs one ("named"): only for our own
     presets, never for an address that the user typed. Its script is still ours alone, and it still reaches this one service."""
     about = view(source)
-    hosts = sorted({f"https://{_host(url)}" for url, *_ in about["layers"]})
-    return f"default-src 'none'; script-src 'sha256-{INLINE}'; connect-src {' '.join(hosts)}; base-uri 'none'; form-action 'none'; frame-ancestors 'self'{'' if about.get('named') else '; sandbox allow-scripts'}"
+    return f"default-src 'none'; script-src 'sha256-{INLINE}'; connect-src {' '.join(f'https://{h}' for h in hosts(source))}; base-uri 'none'; form-action 'none'; frame-ancestors 'self'{'' if about.get('named') else '; sandbox allow-scripts'}"

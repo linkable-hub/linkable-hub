@@ -468,3 +468,7 @@ dd small { display: block; }
 .measuring progress { width: 100%; accent-color: var(--main); }
 .page > .primary { max-width: 420px; margin: 0 auto; }
 .primary:disabled { opacity: .4; }
+.found { display: grid; gap: 8px; }
+.found .head { margin: 0; }
+.found .go h3 { font-size: 16px; }
+.bridge .plain.bad { margin: 6px 0 -6px -12px; }
