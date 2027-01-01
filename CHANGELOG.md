@@ -16,6 +16,10 @@ Experimental features that live on unreleased branches are listed once they reac
   `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
 
 ### Added
+- **Get the key from a bridge. Not tried with a real bridge yet.** The new action `fastcon_get_keys` answers with the mesh keys in the bridge and the lamps on
+  each. The add-on's page Networks uses it: "Get the key from …" saves the key and the lamps it knows as a network, so nobody has to type or
+  import what is in the firmware already. It asks only when you tap. The bridge needs new firmware; your YAML stays as it is. Whoever can call ESPHome actions in
+  Home Assistant can read the key with it: see [Mesh key and key ring](docs/protocols/fastcon.md#mesh-key-and-key-ring), and use API encryption.
 - **Pause a light show. Not tried on real lamps yet.** The new actions `light_show_pause` and `light_show_resume` hold a show and let it go on.
   The bridge tells Home Assistant what plays and how long it takes, with the event `esphome.light_show`. See
   [Light shows](docs/SHOWS.md#for-apps-and-automations).

@@ -3,7 +3,8 @@
 // License: LICENSE (GPL-3.0-or-later). Provenance: CREDITS.md.
 // Key ring: several mesh keys with version numbers (like Kerberos KVNOs) so lamps can be moved to a new key
 // one at a time. A lamp that failed to move stays reachable on its old key until it is retried; an old key is
-// forgotten only when no light uses it. Key material is never logged or published.
+// forgotten only when no light uses it. Key material is never logged or published; only keys_told() gives it out, as
+// the answer to the API action fastcon_get_keys.
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
@@ -149,6 +150,25 @@ uint8_t FastconController::light_kvno(uint32_t light_id) const {
   if (this->light_kvno_[light_id] == 0)
     return this->base_kvno_();
   return this->light_kvno_[light_id];
+}
+
+std::vector<FastconController::KeyTold> FastconController::keys_told() const {
+  std::vector<KeyTold> told;
+  told.reserve(this->key_ring_.size());
+  for (const auto &slot : this->key_ring_) {
+    char hex[9];
+    snprintf(hex, sizeof(hex), "%02x%02x%02x%02x", slot.key[0], slot.key[1], slot.key[2], slot.key[3]);
+    told.push_back(KeyTold{slot.kvno, slot.kvno == this->active_kvno_, slot.key == std::array<uint8_t, 4>{}, hex, {}});
+  }
+  for (size_t id = 1; id < this->light_kvno_.size(); id++) {
+    if (this->light_kvno_[id] == 0 && !this->light_known_(static_cast<uint8_t>(id)))
+      continue;
+    const uint8_t kvno = this->light_kvno(id);
+    for (auto &key : told)
+      if (key.number == kvno)
+        key.lamps.push_back(static_cast<uint8_t>(id));
+  }
+  return told;
 }
 
 const std::array<uint8_t, 4> &FastconController::key_for_light_(uint32_t light_id) const {

@@ -4,6 +4,7 @@
 import {h, choose, confirmFirst, icon, showText, toast} from "./util.js";
 import {count} from "./text.js";
 import {card, rows, topBar} from "./parts.js";
+import {askKeys} from "./bridgekeys.js";
 
 const MAX_TEXT = 1024 * 1024;
 
@@ -32,7 +33,7 @@ export function networksPage({view, act}) {
   keyPill(n), icon("right"));
   const top = topBar("Networks", {back: "#/bridges"});
   if (view.networksProblem) return {top, body: h("div", {class: "page"}, troubleCard({view, act}))};
-  return {top, body: h("div", {class: "page"}, view.networks.map(one),
+  return {top, body: h("div", {class: "page"}, view.networks.map(one), askKeys({view, act}),
     card({k: "add"}, !view.networks.length && h("p", null, "No networks yet"), h("div", {class: view.networks.length ? "links-row" : "links-row between"}, h("a", {class: "tonal", href: "#/import", k: "import"}, icon("down"), "Import"),
       view.networks.length > 0 && h("a", {class: "tonal", href: "#/export", k: "export"}, icon("save"), "Export"),
       h("a", {class: "tonal", href: "#/pair", k: "pair"}, icon("add"), "Pair a lamp"))))};

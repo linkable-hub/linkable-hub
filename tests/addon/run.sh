@@ -17,6 +17,7 @@ case "$BROWSER_TESTS" in */*)
 esac
 timeout -k 5 120 python3 "$here/test_addon.py"
 timeout -k 5 120 python3 "$here/test_networks.py"
+timeout -k 5 120 python3 "$here/test_bridge_keys.py"
 timeout -k 5 120 python3 "$here/test_export.py"
 timeout -k 5 120 python3 "$here/test_tabs.py"
 timeout -k 5 120 python3 "$here/test_shows.py"
@@ -38,6 +39,7 @@ if [ "$BROWSER_TESTS" = skip ]; then
 elif "$browser" -c 'import playwright' 2>/dev/null; then
   timeout -k 5 600 "$browser" "$here/test_browser.py"
   timeout -k 5 600 "$browser" "$here/test_browser_networks.py"
+  timeout -k 5 300 "$browser" "$here/test_browser_bridge_keys.py"
   timeout -k 5 300 "$browser" "$here/test_browser_support.py"
   timeout -k 5 450 "$browser" "$here/test_browser_one_lamp.py"
   timeout -k 5 600 "$browser" "$here/test_browser_rekey.py"

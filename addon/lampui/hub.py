@@ -17,7 +17,8 @@ from itertools import zip_longest
 import aiohttp
 
 from . import calls, imagery, netmap, offers, sender, shows, twins, world
-from .calls import AreaChange, Call, NotReady, NotTaken, Refused, check, check_area
+from .bridge_keys import BridgeKeys
+from .calls import GET_KEYS, AreaChange, Call, NotReady, NotTaken, Refused, check, check_area, check_ask
 from .history import EVENTS as MORE_EVENTS, History
 from .install import Install, PreviewInstall
 from .networks import Networks
@@ -122,6 +123,7 @@ class Hub:
         self.pairing = Pairing(self)
         self.offers = Offers(self)
         self.rekey = Rekey(self)
+        self.bridge_keys = BridgeKeys(self)
         self.start_over = StartOver(self)
         self.install = Install(self)
         self.shows = Shows(self)
@@ -403,6 +405,15 @@ class Hub:
         await self.history.sending(self.world, call, self._send(call))
 
     async def _send(self, call):
+        raise NotImplementedError
+
+    async def ask_keys(self, call):
+        """The only way out for a call that answers: a bridge's keys (bridge_keys.py). The answer is not logged, and the history only says that it was asked."""
+        check_ask(call, replace(self.there().allowed(), ask=self.bridge_keys.permit))
+        LOG.info("ask %s.%s", call.domain, call.service)
+        return await self.history.sending(self.world, call, self._ask_keys(call))
+
+    async def _ask_keys(self, call):
         raise NotImplementedError
 
     async def set_area(self, lamps, area_id):
@@ -1229,7 +1240,7 @@ class Hub:
             return {"ready": self.world is not None, "preview": self.preview, "now": now, "networks": self._networks_view(), "steps": self.steps, "install": self.install.view(),
                     "map": {**netmap.view(self.world, self.store, now, changes), "picture": self.picture.about, "satellite": self._satellite()} if self.world else None,
                     "networksProblem": self.networks.locked and {"text": self.networks.locked, "startOver": self.networks.damaged},
-                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), **self._shows_view(now), "startOver": self.start_over.view(), "installs": self.install.bridges(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges()} if self.world else {})}
+                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), **self._shows_view(now), "startOver": self.start_over.view(), "installs": self.install.bridges(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges(), "askKeys": self.bridge_keys.view()} if self.world else {})}
         finally:
             self.looking = False
 
@@ -1400,6 +1411,7 @@ class FixtureHub(Hub):
         self.offering = raw.get("offering", [])      # made-up lamps that wait to be paired
         self.pairs = 0
         self.playing = {}            # (bridge, kind of show) -> what it would play
+        self.answers = raw.get("bridge_keys", {})    # bridge -> what it says when it is asked for its keys
         self.keys, self.key_lights = {}, {}          # bridge -> what it would have in its key ring, and which lamp is on which key
         self.events = raw.get("events", [])
         self._tell(self.events)
@@ -1460,6 +1472,13 @@ class FixtureHub(Hub):
             self._show(call)
         else:
             self._key(call)
+
+    async def _ask_keys(self, call):
+        self.sent.append(call)
+        bridge = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_{GET_KEYS}")
+        if bridge not in self.answers:
+            raise NotTaken
+        return self.answers[bridge]
 
     def _show(self, call):
         """What a bridge that tells its shows would answer. An older one only plays."""
@@ -1754,6 +1773,11 @@ class LiveHub(Hub):
 
     async def _send(self, call):
         await self._command("call_service", domain=call.domain, service=call.service, service_data=call.data)
+
+    async def _ask_keys(self, call):
+        """Home Assistant runs the action and passes on what the bridge answers."""
+        result = await self._command("call_service", domain=call.domain, service=call.service, service_data=call.data, return_response=True)
+        return result.get("response") if isinstance(result, dict) else None
 
     async def _send_area(self, fields):
         """With device_id: the area goes there. What the light has itself from before would hide it, so that goes away."""

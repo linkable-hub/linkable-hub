@@ -1,0 +1,330 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Chris Valentino
+"""Tests of getting the key that a bridge already has (bridge_keys.py). Keys, device IDs and lamps are made up."""
+import asyncio
+import json
+import logging
+import pathlib
+import sys
+import tempfile
+import unittest
+from dataclasses import replace
+from unittest import mock
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent.parent / "addon"))
+
+from aiohttp import web                                             # noqa: E402
+from aiohttp.test_utils import TestServer                           # noqa: E402
+
+import test_addon                                                   # noqa: E402
+from lampui import bridge_keys, hub as hubs, support                # noqa: E402
+from lampui.history import History                                  # noqa: E402
+from lampui.networks import Change, Lamp, Networks, NotSaved, Pending      # noqa: E402
+from lampui.pairing import Problem, Session                         # noqa: E402
+from lampui.store import Store                                      # noqa: E402
+from test_rekey import fixture                                      # noqa: E402
+
+NORTH, SOUTH = test_addon.NORTH, test_addon.SOUTH
+KEY, OTHER = "9f3ac15e", "c4d2817b"
+OAK, PORCH, GATE = (1, "Oak", NORTH), (3, "Porch", NORTH), (4, "Gate", SOUTH)
+ACTION = "fastcon_get_keys"
+
+
+def says(*keys, placeholder=False):
+    """What a bridge answers. keys: (number, key, its lamps)."""
+    return {"keys": [{"number": n, "key": k, "active": i == 0, "lamps": list(lamps)} for i, (n, k, lamps) in enumerate(keys)], "placeholder": placeholder}
+
+
+def home(answers=None, lights=(OAK, PORCH), able=(NORTH, SOUTH), change=None, networks=None, linked=False):
+    raw = fixture(lights=lights)
+    raw["esphome_services"].update({f"ble_bridge_{b[4:]}_{ACTION}": {} for b in able})
+    raw["bridge_keys"] = {NORTH: says((1, KEY, (1, 3)))} if answers is None else answers
+    if not linked:
+        raw["entities"] = [e for e in raw["entities"] if "_link" not in e["entity_id"]]
+    if change:
+        change(raw)
+    return hubs.FixtureHub(Store(), raw, "garden", networks or Networks())
+
+
+class Reading(unittest.TestCase):
+    def test_an_answer(self):
+        keys, placeholder = bridge_keys.read(says((2, OTHER, (4,)), (1, KEY, ())))
+        self.assertEqual(([(k.number, k.key.hex(), set(k.lamps)) for k in keys], placeholder), ([(1, KEY, set()), (2, OTHER, {4})], False))
+        self.assertNotIn(KEY, repr(keys) + str(keys))
+        self.assertEqual(bridge_keys.read(says(placeholder=True)), ([], True))
+
+    def test_what_makes_no_sense(self):
+        good = says((1, KEY, (1,)), (2, OTHER, (2,)))
+        for wrong in (None, [], KEY, {}, {"keys": []}, {"keys": {}, "placeholder": False}, {**good, "placeholder": 1}, {"keys": good["keys"] * 3, "placeholder": False},
+                      *({"keys": [{**good["keys"][0], **odd}, good["keys"][1]], "placeholder": False} for odd in (
+                          {"number": 0}, {"number": 256}, {"number": True}, {"number": "1"}, {"number": 2}, {"key": OTHER}, {"key": "00000000"}, {"key": KEY.upper()}, {"key": KEY + "\n"},
+                          {"key": KEY[:6]}, {"key": None}, {"lamps": None}, {"lamps": [0]}, {"lamps": [256]}, {"lamps": [True]}, {"lamps": ["1"]}, {"lamps": [2]}))):
+            with self.assertRaises(Problem, msg=str(wrong)) as caught:
+                bridge_keys.read(wrong)
+            self.assertNotIn(KEY, str(caught.exception))
+
+
+class Taking(unittest.IsolatedAsyncioTestCase):
+    def take(self, hub, bridge=NORTH, **chosen):
+        return hub.bridge_keys.take(bridge, {int(k[1:]): v for k, v in chosen.items()})
+
+    def offered(self, hub):
+        return [b["id"] for b in hub.bridge_keys.view()]
+
+    def saved(self, hub):
+        return [(n.name, n.key and n.key.hex(), [(l.number, l.name) for l in n.lamps]) for n in hub.networks.all()]
+
+    async def refused(self, hub, text, bridge=NORTH, asked=0):
+        before = self.saved(hub)
+        with self.assertRaises((Problem, NotSaved)) as caught:
+            await self.take(hub, bridge)
+        self.assertIn(text, str(caught.exception))
+        self.assertNotIn(KEY, str(caught.exception))
+        self.assertEqual((len(hub.sent), self.saved(hub)), (asked, before))
+
+    async def test_a_new_network(self):
+        hub = home()
+        self.assertEqual((hub.sent, sorted(self.offered(hub))), ([], [NORTH, SOUTH]))       # never by itself
+        self.assertEqual(await self.take(hub), {"networks": [{"name": "North bridge", "what": "new", "lamps": 2}], "left": 0})
+        self.assertEqual(self.saved(hub), [("North bridge", KEY, [(1, "Oak"), (3, "Porch")])])
+        self.assertEqual({l.bridge for l in hub.networks.all()[0].lamps}, {NORTH})
+        self.assertEqual([(c.domain, c.service, c.data) for c in hub.sent], [("esphome", f"ble_bridge_north_{ACTION}", {})])    # and nothing for a lamp
+        self.assertEqual(self.offered(hub), [SOUTH])
+
+    async def test_the_lamps_that_the_bridge_does_not_name(self):
+        """It has one key, so they are on that."""
+        hub = home({NORTH: says((1, KEY, ()))})
+        await self.take(hub)
+        self.assertEqual(self.saved(hub), [("North bridge", KEY, [(1, "Oak"), (3, "Porch")])])
+
+    async def test_no_lamps(self):
+        hub = home(lights=())
+        self.assertEqual((await self.take(hub))["networks"], [{"name": "North bridge", "what": "new", "lamps": 0}])
+
+    async def test_already_saved(self):
+        hub = home()
+        hub.networks.add("Garden", bytes.fromhex(KEY), [Lamp(9, "Plum")])
+        self.assertEqual(await self.take(hub), {"networks": [{"name": "Garden", "what": "saved"}], "left": 0})
+        self.assertEqual(self.saved(hub), [("Garden", KEY, [(9, "Plum")])])
+        self.assertEqual(self.offered(hub), [SOUTH])
+
+    async def test_it_fills_in_the_key(self):
+        hub = home()
+        garden = hub.networks.add("Garden", None, [Lamp(1, "Plum", bridge=NORTH)])
+        self.assertIn(NORTH, self.offered(hub))
+        self.assertEqual(await self.take(hub), {"networks": [{"name": "Garden", "what": "filled"}], "left": 0})
+        self.assertEqual((self.saved(hub), hub.networks.all()[0].id), ([("Garden", KEY, [(1, "Plum")])], garden))
+        self.assertNotIn(NORTH, self.offered(hub))
+
+    async def test_it_asks_where_it_cannot_know(self):
+        """A network without a key, and nobody knows which bridge it belongs to."""
+        for choice in ("network", "new"):
+            hub = home()
+            garden = hub.networks.add("Garden", None, [Lamp(1, "Plum")])
+            self.assertEqual(await self.take(hub), {"ask": {"key": 1, "several": False, "networks": [{"id": garden, "name": "Garden"}]}})
+            self.assertEqual(self.saved(hub), [("Garden", None, [(1, "Plum")])])
+            self.assertIn("ask", await self.take(hub, k1="ffffffff"))                     # not one of the answers
+            answer = await self.take(hub, k1=garden if choice == "network" else None)
+            self.assertEqual([n["what"] for n in answer["networks"]], ["filled" if choice == "network" else "new"])
+            self.assertEqual(len(self.saved(hub)), 1 if choice == "network" else 2)
+
+    async def test_a_network_of_another_bridge_is_not_asked_about(self):
+        hub = home()
+        hub.networks.add("Garden", None, [Lamp(4, "Gate", bridge=SOUTH)])
+        self.assertEqual([n["what"] for n in (await self.take(hub))["networks"]], ["new"])
+        self.assertEqual(self.saved(hub)[0], ("Garden", None, [(4, "Gate")]))
+
+    async def test_several_keys(self):
+        hub = home({NORTH: says((1, KEY, (1,)), (2, OTHER, (5,)))}, lights=(OAK, PORCH, (5, "Hedge", NORTH)))
+        self.assertEqual(await self.take(hub), {"networks": [{"name": "North bridge, key 1", "what": "new", "lamps": 1}, {"name": "North bridge, key 2", "what": "new", "lamps": 1}],
+                                                "left": 1})                                # Porch: nobody said which key it is on
+        self.assertEqual(self.saved(hub), [("North bridge, key 1", KEY, [(1, "Oak")]), ("North bridge, key 2", OTHER, [(5, "Hedge")])])
+        self.assertNotIn(NORTH, self.offered(hub))
+
+    async def test_several_keys_and_networks_without_one(self):
+        answers = {NORTH: says((1, KEY, (1,)), (2, OTHER, (5,)))}
+        hub = home(answers)                                                                # sure: the bridge says which key these lamps are on
+        hub.networks.add("Garden", None, [Lamp(5, "Hedge", bridge=NORTH)])
+        self.assertEqual([(n["name"], n["what"]) for n in (await self.take(hub))["networks"]], [("North bridge, key 1", "new"), ("Garden", "filled")])
+        self.assertEqual(next(k for name, k, _ in self.saved(hub) if name == "Garden"), OTHER)
+        hub = home(answers)                                                                # not sure: it says nothing about one of them
+        garden = hub.networks.add("Garden", None, [Lamp(5, "Hedge", bridge=NORTH), Lamp(6, "Step", bridge=NORTH)])
+        self.assertEqual(await self.take(hub), {"ask": {"key": 1, "several": True, "networks": [{"id": garden, "name": "Garden"}]}})
+        self.assertEqual((await self.take(hub, k1=None))["ask"]["key"], 2)
+        self.assertEqual([n["what"] for n in (await self.take(hub, k1=None, k2=garden))["networks"]], ["new", "filled"])
+
+    async def test_linked_bridges(self):
+        """With the same key they give one network, with the lamps of both."""
+        hub = home({b: says((1, KEY, ())) for b in (NORTH, SOUTH)}, lights=(OAK, PORCH, GATE), linked=True)
+        self.assertEqual((await self.take(hub))["networks"], [{"name": "North bridge", "what": "new", "lamps": 3}])
+        self.assertEqual([(l.number, l.bridge) for l in hub.networks.all()[0].lamps], [(1, NORTH), (3, NORTH), (4, SOUTH)])
+        self.assertEqual(self.offered(hub), [])
+        hub = home({NORTH: says((1, KEY, ())), SOUTH: says((1, OTHER, ()))}, lights=(OAK, PORCH, GATE), linked=True)      # another key
+        self.assertEqual((await self.take(hub))["networks"], [{"name": "North bridge", "what": "new", "lamps": 2}])
+        self.assertEqual(self.offered(hub), [SOUTH])
+        hub = home({NORTH: says((1, KEY, ()))}, lights=(OAK, GATE), linked=True)            # the other one does not answer
+        self.assertEqual((await self.take(hub))["networks"], [{"name": "North bridge", "what": "new", "lamps": 1}])
+        self.assertEqual(self.offered(hub), [SOUTH])
+
+    async def test_no_key(self):
+        await self.refused(home({NORTH: says(placeholder=True)}), "only has the placeholder key", asked=1)
+        await self.refused(home({NORTH: says()}), "has no key", asked=1)
+        await self.refused(home({NORTH: {"keys": [{"key": KEY}]}}), "", asked=1)
+        hub = home({NORTH: says((2, KEY, (1,)), placeholder=True)})                         # a real one besides it: Porch may be on the other
+        self.assertEqual(await self.take(hub), {"networks": [{"name": "North bridge", "what": "new", "lamps": 1}], "left": 1})
+
+    async def test_when_it_is_not_asked(self):
+        def changing(hub):
+            n = hub.networks.add("Garden", bytes.fromhex(OTHER))
+            hub.networks._networks[n] = replace(hub.networks.get(n), change=Change(bytes.fromhex("0badf00d")))
+
+        def searching(bridge):
+            def start(hub):
+                hub.pairing.session = Session(bridge, None, 5)
+            return start
+
+        def unfinished(hub):
+            hub.networks._networks["0badf00d"] = replace(hub.networks.get(hub.networks.add("Garden", None, [])), id="0badf00d")
+            hub.networks.settle = lambda: None
+            hub.networks.pending = Pending("0badf00d", NORTH, 1, Lamp(5, "Hedge"))
+        for prepare, text in ((changing, "The key of Garden is being changed"), (searching(NORTH), "searching or pairing"), (unfinished, "searching or pairing"),
+                              (lambda hub: setattr(hub.install, "job", mock.Mock(state="sending", bridge=NORTH)), "being updated"),
+                              (lambda hub: setattr(hub.networks, "locked", "The saved networks are damaged."), "damaged")):
+            with self.subTest(text):
+                hub = home()
+                prepare(hub)
+                await self.refused(hub, text)
+        hub = home(linked=True)
+        searching(SOUTH)(hub)
+        await self.refused(hub, "searching or pairing")
+        await self.refused(home(able=()), "Update its firmware")
+        await self.refused(home(), "", bridge="dev-plug")
+        await self.refused(home(change=lambda raw: [s.update(state="unavailable") for s in raw["states"] if "north" in s["entity_id"]]), "offline")
+        hub = home(change=lambda raw: [s.update(state="on|heard=5") for s in raw["states"] if s["entity_id"] == "sensor.north_pairing"])
+        await self.refused(hub, "searching or pairing")
+
+    async def test_what_changes_while_it_answers(self):
+        hub = home()
+        answer = hub._ask_keys
+
+        async def slow(call):
+            hub.pairing.session = Session(NORTH, None, 5)
+            return await answer(call)
+        hub._ask_keys = slow
+        await self.refused(hub, "searching or pairing", asked=1)
+        self.assertIsNone(hub.bridge_keys.permit)
+
+    async def test_two_taps(self):
+        hub = home()
+        hub.held = asyncio.Event()
+        answer = hub._ask_keys
+
+        async def slow(call):
+            await hub.held.wait()
+            return await answer(call)
+        hub._ask_keys = slow
+        first = asyncio.create_task(self.take(hub))
+        await asyncio.sleep(0)
+        with self.assertRaisesRegex(Problem, "already"):
+            await self.take(hub)
+        hub.held.set()
+        self.assertEqual((await first)["networks"][0]["what"], "new")
+
+    async def test_all_or_nothing(self):
+        hub = home({NORTH: says((1, KEY, (1,)), (2, OTHER, (3,)))})
+        with mock.patch("lampui.networks.MAX_NETWORKS", 1):
+            await self.refused(hub, "At most", asked=1)
+        self.assertIn(NORTH, self.offered(hub))
+
+    async def test_when_it_is_offered(self):
+        self.assertEqual(self.offered(home(able=(SOUTH,))), [SOUTH])
+        hub = home()
+        hub.networks.add("Garden", bytes.fromhex(KEY), [Lamp(1, "Oak", bridge=NORTH)])      # it paired a lamp of this one, so it has the key
+        self.assertEqual(self.offered(hub), [SOUTH])
+        hub = home()
+        await self.take(hub)
+        hub.networks.delete(hub.networks.all()[0].id)                                      # the key is gone with it
+        self.assertEqual(sorted(self.offered(hub)), [NORTH, SOUTH])
+        hub.networks.locked = "no"
+        self.assertEqual(self.offered(hub), [])
+
+
+class Secret(unittest.IsolatedAsyncioTestCase):
+    async def test_the_key_is_only_in_the_saved_networks(self):
+        for answer in (says((1, KEY, (1, 3))), says((1, KEY, (1,)), (2, KEY, (3,)))):       # the second one is refused
+            with self.subTest(answer), tempfile.TemporaryDirectory() as folder, self.assertLogs(level="DEBUG") as logs:
+                lampui = logging.getLogger("lampui")
+                with mock.patch.object(lampui, "propagate", True), mock.patch.object(lampui, "level", logging.DEBUG):
+                    store = Store(pathlib.Path(folder) / "settings.json")
+                    hub = home({NORTH: answer}, networks=Networks(pathlib.Path(folder) / "networks.json"))
+                    store.data, hub.store = hub.store.data, store
+                    hub.history = History(folder)
+                    hub.history.strict = True
+                    hub.history.loaded(hub.world)
+                    test = test_addon.Web()
+                    client = await test_addon.Web.client(self, hub)
+                    reply = await test_addon.Web.post(test, client, "networks/bridge-key", {"bridge": NORTH, "chosen": {}})
+                    told = await reply.text()
+                    self.assertEqual(reply.status, 200 if len(answer["keys"]) == 1 else 400, told)
+                    told += await (await client.get("/api/state")).text() + json.dumps(hub.view()) + json.dumps(hub.steps)
+                    now = int(hub.history.now())
+                    told += "".join(support.collect(hub, now - 3600, now + 1, names)()[0] for names in (False, True))
+                    store.dirty = True
+                    store.save()
+                    hub.history.end()
+                told += "\n".join(logs.output) + "".join(body for _, body in hub.history.events)
+                self.assertIn(ACTION, told)                                                # that it was asked is no secret
+                files = {p.name: p.read_text(encoding="utf-8") for p in pathlib.Path(folder).iterdir()}
+                self.assertLessEqual({"settings.json", "history.jsonl"}, set(files))
+                self.assertEqual(KEY in files.pop("networks.json", ""), len(answer["keys"]) == 1)
+                self.assertNotIn(KEY, (told + "".join(files.values())).lower())
+
+    async def test_requests_that_make_no_sense(self):
+        hub = home()
+        client = await test_addon.Web.client(self, hub)
+        good = {"bridge": NORTH, "chosen": {}}
+        for wrong in ({"bridge": 5}, {"chosen": None}, {"chosen": []}, {"chosen": {"0": None}}, {"chosen": {"x": None}}, {"chosen": {"1": 5}}, {"key": KEY}):
+            answer = await test_addon.Web.post(test_addon.Web(), client, "networks/bridge-key", {**good, **wrong})
+            self.assertEqual(answer.status, 400, wrong)
+        self.assertEqual(hub.sent, [])
+
+
+class Live(unittest.IsolatedAsyncioTestCase):
+    """Over Home Assistant's WebSocket."""
+    async def asyncSetUp(self):
+        self.fake = fake = test_addon.FakeHomeAssistant()
+        fake.raw["esphome_services"][f"ble_bridge_north_{ACTION}"] = {}
+        self.answer = {"context": {"id": "made-up"}, "response": says((1, KEY, (1,)))}
+        app = web.Application()
+        app.router.add_get("/ws", fake.handler)
+        self.server = TestServer(app)
+        await self.server.start_server()
+        self.addAsyncCleanup(self.server.close)
+        fake.results = {"call_service": lambda command: self.answer if command.get("return_response") else {"context": {"id": "made-up"}}}
+        self.hub = hubs.LiveHub(Store(), str(self.server.make_url("/ws")), fake.TOKEN, "garden", Networks())
+        await self.hub.start()
+        self.addAsyncCleanup(self.hub.stop)
+        await test_addon.until(lambda: self.hub.world)
+
+    def calls(self):
+        return [{k: v for k, v in c.items() if k != "id"} for c in self.fake.commands if c["type"] == "call_service"]
+
+    async def test_it_brings_the_answer(self):
+        self.assertEqual([c for c in self.calls() if ACTION in c["service"] or "return_response" in c], [])     # not at the start
+        self.assertEqual((await self.hub.bridge_keys.take(NORTH, {}))["networks"][0]["what"], "new")
+        self.assertEqual([c for c in self.calls() if "return_response" in c],
+                         [{"type": "call_service", "domain": "esphome", "service": f"ble_bridge_north_{ACTION}", "service_data": {}, "return_response": True}])
+        self.assertEqual(self.hub.networks.all()[0].key.hex(), KEY)
+
+    async def test_no_answer(self):
+        for answer in (None, {}, {"response": None}, {"response": {}}):
+            self.answer = answer
+            with self.assertRaises(Problem):
+                await self.hub.bridge_keys.take(NORTH, {})
+        self.assertEqual(self.hub.networks.all(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1342,7 +1342,42 @@ static void test_undecoded_replies() {
         ("undecoded: heard= with every counter at UINT32_MAX is complete: " + sensor.state).c_str());
 }
 
+// What fastcon_get_keys answers: each key with the lamps on it, and nothing of it in the log or the sensor.
+static void test_keys_told() {
+  g_flash().clear();
+  FastconController c;
+  text_sensor::TextSensor ring;
+  c.set_key_ring_sensor(&ring);
+  c.set_mesh_key(K1);
+  c.setup();
+  auto told = c.keys_told();
+  CHECK(told.size() == 1 && told[0].number == 1 && told[0].active && !told[0].placeholder && told[0].key == "11223344" && told[0].lamps.empty(),
+        "told: one key, no lamps");
+  c.add_light_entity(255);
+  c.note_known_(3);
+  c.set_light_kvno({5}, 1);
+  g_log().clear();
+  c.set_key(2, "01020304", true);
+  c.set_light_kvno({7, 3}, 2);
+  told = c.keys_told();
+  CHECK(told.size() == 2, "told: two keys");
+  CHECK(told[0].number == 1 && !told[0].active && told[0].lamps == std::vector<uint8_t>({5, 255}), "told: a lamp without a number is on the base key");
+  CHECK(told[1].number == 2 && told[1].active && told[1].key == "01020304" && told[1].lamps == std::vector<uint8_t>({3, 7}), "told: lamps of the second key, leading zeros");
+  run(c, 50);
+  for (const auto &l : g_log())
+    CHECK(l.find("11223344") == std::string::npos && l.find("01020304") == std::string::npos, "told: no key in the log");
+  CHECK(ring.state.find("11223344") == std::string::npos && ring.state.find("01020304") == std::string::npos, "told: no key in the sensor");
+
+  g_flash().clear();
+  FastconController p;
+  p.set_mesh_key(Key{});
+  p.setup();
+  told = p.keys_told();
+  CHECK(told.size() == 1 && told[0].placeholder, "told: 00000000 is the placeholder");
+}
+
 int main() {
+  test_keys_told();
   test_rotation();
   test_pairing_guards();
   test_switch_rule();

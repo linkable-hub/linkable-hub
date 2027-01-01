@@ -2,6 +2,11 @@
 
 The short version, for the app. Everything, with the bridge firmware: [the full changelog](https://github.com/linkable-hub/linkable-hub/blob/beta/CHANGELOG.md).
 
+## Next version
+
+**New**
+- **Get the key from a bridge** that you set up in ESPHome: one tap on the page Networks. Needs new bridge firmware, and has not been tried with a real bridge yet.
+
 ## 0.2.0-beta.5
 
 **New**

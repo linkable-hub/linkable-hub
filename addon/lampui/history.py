@@ -21,7 +21,7 @@ import time
 from collections import deque
 
 from . import world as worlds
-from .calls import BRIDGE_ACTIONS, KEY_ACTIONS
+from .calls import BRIDGE_ACTIONS, GET_KEYS, KEY_ACTIONS
 from .effects import PRESETS, SPEED_MAX
 from .twins import WHY
 
@@ -116,7 +116,7 @@ GOOD = {
     "silent": (_id, _count),                                                      # so many lamps do not answer
     "light": (_list(lambda v: type(v) is list and len(v) == 2 and _id(v[0]) and _ids(v[1]), 64), lambda v: type(v) is bool,
               _maybe(_whole(1, 255)), _maybe(_one_of(COLORS)), _result, _ms),      # sent: [[bridge, lights]], on, brightness, color
-    "act": (_id, _one_of({**BRIDGE_ACTIONS, **KEY_ACTIONS}), _lamps, _maybe(_whole(0, 255)), _result, _ms),       # bridge, action, lamp numbers, number of the show
+    "act": (_id, _one_of({**BRIDGE_ACTIONS, **KEY_ACTIONS, GET_KEYS: {}}), _lamps, _maybe(_whole(0, 255)), _result, _ms),       # bridge, action, lamp numbers, number of the show
     "effect": (_id, _lamps, _one_of(PRESETS), _whole(1, SPEED_MAX), _result, _ms),
     "way": (_id, _maybe(_id), _id, _one_of(WHY)),                                 # a lamp at several bridges: light, light used before, light used now, why
     "same": (_id, _id, _maybe(lambda v: type(v) is bool)),                        # the user said about two lights: one lamp, not, or took it back
@@ -364,7 +364,7 @@ class History:
             key = world._own_script(data["entity_id"])
             self.add("script", key if key in SHOW_KEYS else "own", call.service == "turn_on", result, ms)
         elif call.domain == "esphome":
-            bridge, action = next((b, a) for b, p in world.prefix.items() for a in (*BRIDGE_ACTIONS, *KEY_ACTIONS) if call.service == f"{p}_{a}")
+            bridge, action = next((b, a) for b, p in world.prefix.items() for a in (*BRIDGE_ACTIONS, *KEY_ACTIONS, GET_KEYS) if call.service == f"{p}_{a}")
             if action == "fastcon_effect":
                 self.add("effect", self.number(bridge), data["light_ids"], data["preset"], data["speed"], result, ms)
             elif result != "ok" or action not in QUIET:
