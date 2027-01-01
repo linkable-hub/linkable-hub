@@ -283,7 +283,10 @@ async def post_rekey_finish(request):
 
 async def post_rekey_flashed(request):
     data = await body(request, "network", "bridge")
-    _saved(request, data["network"]).flashed(data["network"], _text(data["bridge"]))
+    networks, bridge = _saved(request, data["network"]), _text(data["bridge"])
+    number = networks.get(data["network"]).flash.get(bridge)
+    networks.flashed(data["network"], bridge)
+    request.app[HUB].removal.flashed(bridge, number)
     return web.json_response({"done": 1})
 
 

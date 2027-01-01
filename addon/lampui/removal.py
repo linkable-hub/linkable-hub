@@ -32,6 +32,11 @@ def place(key):
     return bridge, int(number) if number.isascii() and number.isdigit() else 0
 
 
+def _bare(name):
+    """A lamp's name without what the bridge leaves out for its light: device_name() in components/fastcon/fastcon_lamp_slots.cpp."""
+    return re.sub(r"(?<=.) +light$", "", name.strip(" "), flags=re.I).casefold()
+
+
 def in_slot(entity):
     """Whether this light looks like one of a lamp slot: a device of its own below the bridge, and the name that the firmware gives all of them."""
     return bool(entity.get("sub_device")) and entity.get("original_name") == SLOT_LIGHT
@@ -247,6 +252,15 @@ class Removal:
                 entry["slot"] = {**entry["slot"], "key": bridges[bridge][1] if number in moved else None}
                 self.hub.store.dirty = True
 
+    def flashed(self, bridge, number):
+        """The user has flashed the bridge with the new key, which had this number there until then. Alone in the bridge, it has the number of the configuration now."""
+        ring = self.hub.there().key_ring(bridge) if bridge in self.hub.there().bridges else None
+        if number and ring and len(ring["keys"]) == 1:
+            for key, entry in self.hub.store["removed"].items():
+                if "slot" in entry and place(key)[0] == bridge and entry["slot"]["key"] == number != ring["keys"][0]:
+                    entry["slot"] = {**entry["slot"], "key": ring["keys"][0]}
+                    self.hub.store.dirty = True
+
     # -- what the user does --------------------------------------------------------------------------------------------
 
     def _change(self, new, steps=()):
@@ -295,7 +309,7 @@ class Removal:
                 try:
                     if number is None:
                         raise Problem(f"{where} has not told this lamp's number yet.")
-                    held = await self._held(bridge, number) if self._can(bridge, SLOT_LIST, SLOT_ADD) else None
+                    held = await self._held(bridge, number, [(there.lamps[light].get("sub_device") or {}).get("name")]) if self._can(bridge, SLOT_LIST, SLOT_ADD) else None
                     key = f"slot:{bridge}/{number}"
                     if held or not self._is_saved(number, bridge):
                         # Not the light's own ID: the next light with this name can be another lamp.
@@ -362,8 +376,8 @@ class Removal:
             row = {"type": kind, "key": int(key), "name": name}
             asked["held"] += [] if row in asked["held"] else [row]
 
-    async def _held(self, bridge, number):
-        """{"type", "key", "name"} of the lamp in the bridge's lamp slot, or None if the bridge says that it has none."""
+    async def _held(self, bridge, number, names):
+        """{"type", "key", "name"} of the lamp in the bridge's lamp slot, or None if the bridge says that it has none. names: what it can be called."""
         hub, asked = self.hub, {"number": number, "told": set(), "whole": False, "held": []}
         self.asked = asked
         try:
@@ -373,7 +387,10 @@ class Removal:
             self.asked = None
         if not asked["whole"] or len(asked["held"]) > 1:     # more than one: another bridge has told of its lamps meanwhile
             raise Problem(f"{hub.bridge_name(bridge)} did not answer. Try again.")
-        return asked["held"][0] if asked["held"] else None
+        row, ring = next(iter(asked["held"]), None), hub.there().key_ring(bridge) if bridge in hub.there().bridges else None
+        if row and (_bare(row["name"]) not in {_bare(n or row["name"]) for n in names} or ring and row["key"] and row["key"] not in ring["keys"]):
+            raise Problem(f"{hub.bridge_name(bridge)} did not answer. Try again.")           # another bridge did
+        return row
 
     async def _forget(self, light, bridge, number, note):
         """Tells the bridge to forget the lamp in its lamp slot. It sends nothing to the lamp (remove_lamp() in components/fastcon/fastcon_lamp_slots.cpp).
@@ -458,11 +475,14 @@ class Removal:
             said = self._said(bridge)
             if said != before and ADDED.format(number) in said:
                 return
-            why = said.partition(REFUSED)[2]                 # also the same one as before: then the sensor does not change
-            if not why:                                      # the sensor can be switched off
-                if await self._held(bridge, number):
+            why = said.partition(REFUSED)[2]
+            if said == before or not why:                    # the same answer again, none at all, or the sensor is switched off
+                other = re.fullmatch(f'light {number} is "(.*)"', why)
+                held = await self._held(bridge, number, [*names, *(other.groups() if other else ())])
+                if held and _bare(held["name"]) in map(_bare, names):
                     return
-                raise Problem(f"{where} did not add it. Try again.")
+                if not why or other and not held:
+                    raise Problem(f"{where} did not add it. Try again.")
             if why in [f'light {number} is "{n}"' for n in names]:       # it has done that already
                 return
             if why != "another lamp has this name":
@@ -487,7 +507,7 @@ class Removal:
             if bridge not in there.bridges:
                 continue
             kept.update(dict.fromkeys(e["bridge"] for k, e in table.items() if self._at(k)[0] in near and self._at(k)[1] == number))
-            kept.update(dict.fromkeys(hub.bridge_name(there.every[i]["device_id"]) for i in hub._lights_at(number, near)))
+            kept.update(dict.fromkeys(hub.bridge_name(l["device_id"]) for i, l in there.every.items() if i not in there.bluetooth and l["device_id"] in near and number in there.numbers(i, hub.store)))
             if not hub.has_light(number, near) and not hub.sharing(number, None, near):
                 hub._forget_at(number, near)
         return list(kept)

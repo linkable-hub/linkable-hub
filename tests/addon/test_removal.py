@@ -357,6 +357,10 @@ class FromALampSlot(Base):
         self.assertIn(30, hub.pairing.used_at(NORTH))
         hub.store["numbers"]["light.porch"] = 30
         self.assertEqual(hub.removal.free(f"slot:{SOUTH}/30"), ["North bridge"])           # a light on the page has it
+        hub.store["removed"]["light:light.old"] = {"of": "light.old", "name": "Old", "bridge": "North bridge", "uid": None, "number": 2, "where": NORTH}
+        hub.world.every.pop(N)
+        self.assertEqual(hub.removal.free("light:light.old"), ["North bridge"])            # only a group has it
+        self.assertIn(2, hub.pairing.used_at(NORTH))
 
     async def test_the_answer_gets_lost(self):
         """The bridge has forgotten the lamp, and nobody heard it say so. The lamp still has its number."""
@@ -752,6 +756,37 @@ class BackInItsLampSlot(Base):
         with mock.patch.object(hub, "_slot_list", both), self.assertRaisesRegex(Problem, "did not answer"):
             await self.remove(hub, POND)
         self.assertNotIn("be284a000011", json.dumps(hub.store.data))
+
+    async def test_another_bridge_answers(self):
+        """Its slot has the same number. What it holds must not be remembered as the lamp of this bridge."""
+        for name, key, good in (("Pond", "1", True), ("pond  Light", "1", True), ("Shed", "1", False), ("Pond", "9", False)):
+            hub = home(pond())
+            tell = lambda call, hub=hub, name=name, key=key: hub.on_event(removal.EVENT, {"light_id": "30", "key_number": key, "light_type": "rgb", "name": name, "used": "1"}, 5)
+            with mock.patch.object(hub, "_slot_list", tell):
+                if good:
+                    await self.remove(hub, POND)
+                    self.assertEqual(hub.store["removed"][SLOT]["slot"]["name"], name)
+                else:
+                    with self.assertRaisesRegex(Problem, "did not answer"):
+                        await self.remove(hub, POND)
+                    self.assertEqual((hub.store["removed"], [c.service for c in hub.sent]), ({}, [LIST]))
+
+    async def test_an_old_answer_is_none(self):
+        """The bridge says nothing new, and its sensor still has what it said before."""
+        said = lambda why: f"1/20; Adding refused: {why}"
+        for old, held, word in (('1/20; added light 30 "Pond"; restarting soon', [], "did not add it"), (said('light 30 is "Pond"'), [], "did not add it"), (said('light 30 is "Shed"'), [], "did not add it"),
+                                (said('light 30 is "Shed"'), ["Shed"], "Number 30 is another"), (said("key 1 is not stored"), [], "no longer has"),
+                                (said('light 30 is "Pond"'), ["Pond"], None), (said("key 1 is not stored"), ["Pond"], None)):
+            hub = await self.gone()
+            hub._set("sensor.north_slots", old)
+            tell = lambda call, hub=hub, held=held: hub.on_event(removal.EVENT, {"light_id": "30" if held else "0", "key_number": "1", "light_type": "rgb", "name": "".join(held), "used": str(len(held))}, 5)
+            with mock.patch.object(removal, "ANSWER_S", .2), mock.patch.object(hub, "_slot_added"), mock.patch.object(hub, "_slot_list", tell):
+                if word:
+                    with self.assertRaisesRegex(Problem, word):
+                        await hub.removal.add(SLOT)
+                else:
+                    await hub.removal.add(SLOT)
+            self.assertEqual(SLOT in hub.removal.coming, word is None, (old, held))
 
     async def test_what_a_bridge_may_tell(self):
         hub = home(pond())

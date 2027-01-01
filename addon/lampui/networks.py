@@ -478,9 +478,9 @@ class Networks:
             return False
         return True
 
-    def rename_bridge(self, old, new):
-        """The bridge has another ID here (identity.py)."""
-        networks = {n.id: renamed_bridges(n, {old: new}) for n in self._networks.values()}
+    def rename_bridges(self, new):
+        """These bridges have other IDs here (identity.py). new: {old ID: ID here}."""
+        networks = {n.id: renamed_bridges(n, new) for n in self._networks.values()}
         if networks != self._networks:
             self._save(networks, self.pending)
 

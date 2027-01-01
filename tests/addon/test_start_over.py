@@ -1041,6 +1041,82 @@ class Fresh(unittest.IsolatedAsyncioTestCase):
         hub.start_over.restore(backup.read(json.dumps(between)))                                   # the file from in between still has it all
         self.check(hub)
 
+    async def test_a_missing_bridge_is_never_taken_for_one_that_is_there(self):
+        """Only the board of North is here. By now it has the name that South had, or both had one name."""
+        saved = home().networks
+        saved.merge(saved.all()[0].id, KEY, [Lamp(31, "Gate", bridge=SOUTH)])
+        data = self.file(house(settings={**MINE, "places": {SOUTH: {"x": 1, "y": 0}}}, networks=saved))
+        for north in ({"node": "before"}, {}):
+            rows = [{**b, "node": "ble_bridge_north", **(north if b["id"] == NORTH else {})} for b in data["bridges"]]
+            hub = house(NEW, OTHER, without=(SOUTH,))
+            hub.start_over.restore(backup.read(json.dumps({**data, "bridges": rows})))
+            for again in range(3):
+                self.assertEqual((hub.store["bridges"], hub.store["places"]), ({"dev-new-1": "added", SOUTH: "waiting"}, {SOUTH: {"x": 1, "y": 0}}), (north, again))
+                self.assertEqual({l.number: l.bridge for l in hub.networks.all()[0].lamps}, {1: "dev-new-1", 2: None, 31: SOUTH})
+                if again:                                                                          # the add-on starts again
+                    store = Store()
+                    store.load(copy.deepcopy(hub.store.data))
+                    hub = house(NEW, OTHER, without=(SOUTH,), settings=store.data, networks=hub.networks)
+                hub.see_again()
+            hub = house(NEW, OTHER, settings=hub.store.data, networks=hub.networks)                # now South is there: its address tells
+            self.assertEqual((hub.store["bridges"], hub.store["places"], hub.store["later"]), (dict.fromkeys(NEW.values(), "added"), {"dev-new-2": {"x": 1, "y": 0}}, {}))
+            self.assertEqual(hub.networks.all()[0].lamp(31).bridge, "dev-new-2")
+
+    async def test_a_recognized_bridge_that_goes_again(self):
+        """Another board with its old name does not get what it has."""
+        hub = house(NEW, OTHER, without=(SOUTH,))
+        hub.start_over.restore(self.found)
+        hub.see_again()
+        self.assertEqual(sorted(hub.store["later"]), ["dev-new-1", SOUTH])
+        hub = house({NORTH: "dev-other"}, macs={}, without=(SOUTH,), settings=hub.store.data, networks=hub.networks)
+        self.assertEqual(hub.store["places"]["dev-new-1"], MINE["places"][NORTH])
+        self.assertNotIn("dev-other", hub.store["places"])
+
+    async def test_saved_networks_follow_their_bridges(self):
+        """The networks were here before the import, still with the bridges of the Home Assistant before."""
+        hub = house(NEW, OTHER, networks=home().networks)
+        network = hub.networks.all()[0].id
+        hub.store["keyed"][NORTH] = told = {"networks": [network], "firmware": [None, None], "left": []}
+        self.assertNotIn(1, [n for n, x in hub.pairing.entries(hub.networks.get(network)) if x.bridge == "dev-new-1"])
+        hub.start_over.restore(self.found)
+        self.assertEqual({l.number: l.bridge for l in hub.networks.get(network).lamps}, {1: "dev-new-1", 2: None})
+        for table in ("info", "stats", "reports", "entities", "numbers"):                          # only the network knows the number now
+            hub.store[table].clear()
+        self.assertIn(1, hub.pairing.used_at("dev-new-1"))
+        self.assertEqual(hub.store["keyed"], {"dev-new-1": told})
+        hub = house(NEW, OTHER, networks=home().networks)
+        before, data = hub.networks.all(), copy.deepcopy(hub.store.data)
+        with mock.patch.object(hub.networks, "add_again", side_effect=NotSaved("no")), self.assertRaises(NotSaved):
+            hub.start_over.restore(self.found)
+        self.assertEqual((hub.networks.all(), hub.store.data), (before, data))
+
+    async def test_a_removed_lamp_and_a_key_that_changed_since(self):
+        """Its key number stands for the new key by now. Sent to the bridge, the lamp would never answer."""
+        at, other = f"slot:{NORTH}/40", f"slot:{NORTH}/41"
+        row = lambda key, of=at: {"of": of, "name": "Old", "bridge": "North", "uid": None, "slot": {"type": "rgbw", "key": key, "name": "Old", "at": 5}}
+        mine = home().networks
+        found = backup.read(json.dumps(self.file(house(settings={**MINE, "removed": {at: row(1), other: row(1, other)}}, networks=mine))))
+        keys = lambda hub: {k[-2:]: e["slot"]["key"] for k, e in hub.store["removed"].items()}
+        network = found.networks[0]
+        for here, want in (({}, 1), ({"key": b"\1\2\3\4"}, None), ({"flash": {NORTH: 2}}, None), ({"flash": {SOUTH: 2}}, 1)):
+            hub = house(settings={"removed": {at: row(None)}}, networks=copy.copy(mine))
+            hub.networks._networks = {network.id: networks.replace(network, **here)}
+            hub.start_over.restore(found)
+            self.assertEqual(keys(hub), {"40": None, "41": want}, here)                            # what is known here stays
+        shed = networks.Network("a" * 8, "Shed", b"\5\6\7\x08", (Lamp(5, "Shed", bridge="dev-far"),))       # not at this bridge: its key may have changed
+        found.networks.append(shed)
+        hub = house(networks=copy.copy(mine))
+        hub.networks._networks = {**mine._networks, shed.id: networks.replace(shed, key=b"\1\2\3\4")}
+        hub.start_over.restore(found)
+        self.assertEqual(keys(hub), {"40": 1, "41": 1})
+        found.networks[0] = networks.replace(network, lamps=(), removed={})                        # nobody knows which network the lamp was in
+        hub = house(networks=hub.networks)
+        hub.start_over.restore(found)
+        self.assertEqual(keys(hub), {"40": None, "41": None})
+        hub = house(NEW, OTHER)                                                                    # a new Home Assistant: the key is the one of the file
+        hub.start_over.restore(found)
+        self.assertEqual(keys(hub), {"40": 1, "41": 1})
+
     async def test_what_the_user_set_meanwhile_stays(self):
         hub = house(NEW, OTHER, without=(NORTH,))
         hub.start_over.restore(self.found)
@@ -1122,6 +1198,13 @@ class Fresh(unittest.IsolatedAsyncioTestCase):
         hub = house(NEW, OTHER)
         hub.start_over.restore(backup.read(json.dumps(data)))
         self.assertNotIn("light.front_door", hub.store["numbers"])
+        data = self.file(house(settings={"numbers": {"light.later": 9}}))                          # one that no light has here yet
+        hub = house(NEW, OTHER)
+        hub.start_over.restore(backup.read(json.dumps(data)))
+        self.assertEqual(hub.store["numbers"], {"later:gone/light.later": 9})
+        hub = house()                                                                              # the same Home Assistant
+        hub.start_over.restore(backup.read(json.dumps(data)))
+        self.assertEqual(hub.store["numbers"], {"light.later": 9})
 
     async def test_removed_lights_stay_removed(self):
         slot = {"type": "rgbw", "key": 0, "name": "Old", "at": 5}

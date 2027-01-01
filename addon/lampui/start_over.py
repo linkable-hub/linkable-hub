@@ -12,7 +12,7 @@ import json
 import logging
 import secrets
 
-from . import backup, identity, imagery
+from . import backup, identity, imagery, removal
 from .networks import NotSaved, renamed_bridges, saved_form
 from .pairing import ACTIVE
 from .store import EMPTY
@@ -237,9 +237,9 @@ class StartOver:
             # In the same Home Assistant a light that is away right now comes back under its own ID.
             stays = known.get(entry["bridge"]) == entry["bridge"] and light not in there.every and light not in found.values()
             new[light] = found.get(light) or (light if stays else identity.parked(entry["bridge"], light))
-        if lights:                               # lights that were gone already when the file was made: here their IDs can be those of others
+        if lights or marks:                      # lights that were gone already when the file was made: here their IDs can be those of others, now or later
             elsewhere = not any(a == b for a, b in known.items())
-            new |= {i: identity.parked("gone", i) for i in identity.mentioned(tables) - set(lights) if i in new.values() or elsewhere and i in there.every}
+            new |= {i: identity.parked("gone", i) for i in identity.mentioned(tables) - set(lights) if i in new.values() or elsewhere}
         return known, new
 
     def recognize(self):
@@ -253,11 +253,11 @@ class StartOver:
         known = identity.bridges({b: e for b, e in later.items() if b != identity.OWN}, there)
         for old, entry in list(later.items()):
             new = identity.OWN if old == identity.OWN else known.get(old)
-            if new is None:
+            if new is None or new != old and table.get(old) in (ADDED, REMOVED):      # one that was recognized before, and is not there right now
                 continue
             try:
                 if new != old:
-                    self.hub.networks.rename_bridge(old, new)
+                    self.hub.networks.rename_bridges({old: new})
             except NotSaved:                     # tried again the next time
                 continue
             lights = identity.lights({i: {"bridge": old, "ref": ref} for i, ref in entry["lights"].items()}, known, there)
@@ -273,10 +273,14 @@ class StartOver:
                     self.fresh.add(new)
                 store.dirty = True
             rest = {i: ref for i, ref in entry["lights"].items() if i not in lights}
-            if new != old or rest != entry["lights"] or not rest:
+            if new != old or rest != entry["lights"]:
                 del later[old]
-                if rest:
-                    later[new] = {**entry, "lights": rest}
+                later[new] = {**entry, "lights": rest}
+                store.dirty = True
+        # While a bridge of the file is missing, the recognized ones stay in the list: none of them is taken for it, and a name that two have stays unclear.
+        if all(b in there.bridges for b in later if b != identity.OWN):
+            for bridge in [b for b, entry in later.items() if not entry["lights"]]:
+                del later[bridge]
                 store.dirty = True
 
     def restore(self, found):
@@ -288,26 +292,31 @@ class StartOver:
         tables = copy.deepcopy(found.tables)
         known, lights = self._recognized(found.bridges, found.marks, found.lights, tables)
         identity.rename(tables, {**known, **lights})
+        networks = [renamed_bridges(n, known) for n in found.networks]
         old, wanted = store.data, tables["numbers"]
         new = copy.deepcopy(old)
+        identity.rename(new, known)              # what is saved here can be from the other Home Assistant too
+        for key, entry in tables["removed"].items():
+            if "slot" in entry and self._other_key(removal.place(key)[0], networks):
+                entry["slot"]["key"] = None
         for name in backup.MINE:
             if name not in ("order", "numbers"):
-                new[name].update(tables[name])
+                new[name].update({k: v for k, v in tables[name].items() if name != "removed" or k not in new[name]})
         if tables["order"]:
             new["order"] = list(dict.fromkeys([*tables["order"], *old["order"]]))
         listed = {known.get(b, b): name for b, name in found.bridges.items()}
         back = [b for b in listed if b in there.found]
         new["bridges"].update({b: ADDED if b in there.bridges or b in there.found else WAITING for b, name in listed.items() if name != "" or b in there.found})
+        waits = any(name != "" and b not in known for b, name in found.bridges.items())
         for bridge in {*found.marks, *(l["bridge"] for l in found.lights.values())}:
             rest = {lights[i]: l["ref"] for i, l in found.lights.items() if l["bridge"] == bridge and lights[i].startswith(identity.PARKED)}
-            if rest or bridge not in known and bridge != identity.OWN and found.bridges[bridge] != "":
+            if rest or waits and bridge != identity.OWN and found.bridges[bridge] != "":                          # also those that are here: see recognize()
                 at = known.get(bridge, bridge)
                 new["later"][at] = {"mac": None, "node": None, **found.marks.get(bridge, {}), "lights": {**new["later"].get(at, {}).get("lights", {}), **rest}}
-        networks = [renamed_bridges(n, known) for n in found.networks]
         store.data = new
         self._put_numbers(wanted, old["numbers"])
         count = len(hub.networks.all())
-        self._all_or_nothing(old, (lambda: hub.networks.add_again(networks),), lambda: found.picture and hub.picture.save(*found.picture))
+        self._all_or_nothing(old, (lambda: hub.networks.rename_bridges(known), lambda: hub.networks.add_again(networks)), lambda: found.picture and hub.picture.save(*found.picture))
         # What a bridge tells from now on may still say that a number is taken. One that was there before is not from the backup.
         self.restored.update({i: n for i, n in wanted.items() if store["numbers"].get(i) == n != old["numbers"].get(i)})
         self.fresh.update(back)
@@ -317,6 +326,12 @@ class StartOver:
         LOG.info("restored a backup with %d networks, %d of them new", len(found.networks), len(hub.networks.all()) - count)
         there = hub.world
         return sum((there.number(i, store) if i in there.every else store["numbers"].get(i)) != number for i, number in wanted.items())
+
+    def _other_key(self, bridge, networks):
+        """Whether a key number of this bridge can stand for another key than when the file was made. networks: those of the file."""
+        near, entries = {bridge, *(self.hub.near(bridge) or ())}, self.hub.pairing.entries
+        mine = [n for n in networks if any(x.bridge in near for _, x in entries(n))] or networks         # nobody knows which one it is: then any
+        return any((here := self.hub.networks.get(n.id)) and (here.key, here.flash.get(bridge)) != (n.key, n.flash.get(bridge)) for n in mine if n.key)
 
     def _put_numbers(self, wanted, before):
         """As when they are typed: two lights of one bridge never get the same number. What counts is how it is at the end, so two lights can swap theirs."""

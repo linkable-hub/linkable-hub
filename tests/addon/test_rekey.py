@@ -502,9 +502,31 @@ class Whole(Case):
                 await self.move(3)
             self.assertEqual({e["slot"]["key"] for e in hub.store["removed"].values()}, {old})      # not before the end
             self.assertEqual(await hub.rekey.finish(self.id, []), {})
-            now = [hub.store["removed"][f"slot:{NORTH}/{n}"]["slot"]["key"] for n in (1, 30)]
-            self.assertEqual(now, [old, old] if back else [hub.rings[NORTH].active, None])
+            now = lambda: [hub.store["removed"][f"slot:{NORTH}/{n}"]["slot"]["key"] for n in (1, 30)]
+            new = hub.rings[NORTH].active
+            self.assertEqual(now(), [old, old] if back else [new, None])
+            if not back:                                                     # flashed with the new key, which has the number of the configuration then
+                self.assertNotEqual(new, old)
+                for keys, want in (((old, new), new), ((old, 9), new), ((old,), old)):
+                    with mock.patch.object(hub.world, "key_ring", return_value={"active": keys[0], "keys": list(keys), "lights": None}):
+                        hub.removal.flashed(SOUTH, new)
+                        self.assertEqual(now(), [new, None])
+                        hub.removal.flashed(NORTH, None)
+                        hub.removal.flashed(NORTH, new)
+                    self.assertEqual(now(), [want, None], keys)
             await hub.stop()
+
+    async def test_lamps_of_a_bridge_that_took_no_part(self):
+        """It reaches lamps of the network, and nobody knows which keys it has."""
+        hub = await self.begin(lamps=[OAK, PORCH])
+        held = {"of": "slot:dev-far/40", "name": "Pond", "bridge": "Far", "uid": None, "slot": {"type": "rgb", "key": 1, "name": "Pond", "at": 5}}
+        hub.store["removed"]["slot:dev-far/40"] = held
+        await self.move(1)
+        await self.move(3)
+        real = hub.rekey.reach
+        with mock.patch.object(hub.rekey, "reach", lambda network: {*real(network), "dev-far"}):
+            self.assertEqual(await hub.rekey.finish(self.id, []), {})
+        self.assertIsNone(hub.store["removed"]["slot:dev-far/40"]["slot"]["key"])
 
     async def test_a_network_without_a_key(self):
         hub = self.home()
@@ -2260,8 +2282,12 @@ class Requests(Case):
         self.assertIn("attachment", answer.headers["Content-Disposition"])
         self.assertNotIn("Garden", file["text"])
         self.assertEqual([(f["id"], f["got"]) for f in hub.view()["networks"][0]["flash"]], [(SOUTH, False), (NORTH, True)])
+        told = mock.patch.object(hub.removal, "flashed").start()
+        self.addCleanup(mock.patch.stopall)
+        numbers = dict(self.network.flash)
         for bridge in (NORTH, SOUTH):
             await self.ask(client, "rekey/flashed", **network, bridge=bridge)
+        self.assertEqual([c.args for c in told.call_args_list], [(b, numbers[b]) for b in (NORTH, SOUTH)])
         await self.ask(client, "rekey/secret", 400, **network)
         self.assertEqual(hub.rekey.unable(), set())
 
