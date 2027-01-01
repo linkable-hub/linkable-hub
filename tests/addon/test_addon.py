@@ -12,6 +12,7 @@ import re
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -22,7 +23,7 @@ from aiohttp import web                                             # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer, unused_port  # noqa: E402
 
 from lampui import __main__ as start, hub as hubs, server, version, world              # noqa: E402
-from lampui.calls import BRIDGE_ACTIONS, LIGHT_FIELDS, Allowed, Call, Refused, check   # noqa: E402
+from lampui.calls import BRIDGE_ACTIONS, LIGHT_FIELDS, Allowed, Call, Refused, check, check_ask   # noqa: E402
 from lampui.networks import Lamp                                      # noqa: E402
 from lampui.store import Store, clean                                      # noqa: E402
 
@@ -87,7 +88,7 @@ class AllowList(unittest.TestCase):
         names = set(re.findall(r"-\s*action:\s*([a-z0-9_]+)\s*$", text, re.M))
         # The fixture has the real names, of bridges whose firmware is older: without these.
         newer = {"fastcon_lamp_report", "fastcon_timers_read", "fastcon_timer_set", "fastcon_timer_clear", *(f"light_show_{a}" for a in ("start", "stop", "pause", "resume", "list")),
-                 "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore", "fastcon_offer_forget_ignored", "fastcon_send_from"}
+                 "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore", "fastcon_offer_forget_ignored", "fastcon_send_from", "fastcon_get_keys"}
         newer |= {f"fastcon_slot_{a}" for a in ("pair", "add", "rename", "set_type", "list", "remove")}
         self.assertEqual({s.partition("_north_")[2] or s.partition("_south_")[2] for s in FIXTURE["esphome_services"]} | newer,
                          names | {"lamp_show_pick", "lamp_show_stop"})
@@ -183,7 +184,25 @@ class AllowList(unittest.TestCase):
         asyncio.run(run())
         source = (HERE.parent.parent / "addon/lampui/hub.py").read_text(encoding="utf-8")
         self.assertEqual(source.count("self._send("), 1)
-        self.assertEqual(source.count('"call_service"'), 1)
+        self.assertEqual(source.count("self._ask_keys("), 1)                    # and one that brings an answer back: ask_keys()
+        self.assertEqual((source.count('"call_service"'), source.count("return_response=True")), (2, 1))
+
+    def test_only_one_action_answers(self):
+        """And only for the bridge that is being asked right now."""
+        keys = "ble_bridge_north_fastcon_get_keys"
+        there = replace(self.allowed, services=self.allowed.services | {keys, "ble_bridge_south_fastcon_get_keys"})
+        asking = replace(there, ask="ble_bridge_north")
+        check_ask(Call("esphome", keys, {}), asking)
+        for call, allowed in ((Call("esphome", keys, {}), there), (Call("esphome", keys, {}), replace(self.allowed, ask="ble_bridge_north")),
+                              (Call("esphome", keys, {}), replace(asking, prefixes=())),
+                              (Call("esphome", "ble_bridge_south_fastcon_get_keys", {}), asking), (Call("esphome", keys, {"x": 1}), asking), (Call("esphome", keys, None), asking),
+                              (Call("script", keys, {}), asking), (Call("esphome", "ble_bridge_north_fastcon_link_stats", {}), asking),
+                              (Call("light", "turn_on", {"entity_id": ["light.oak_1"]}), asking)):
+            with self.assertRaises(Refused, msg=str(call)):
+                check_ask(call, allowed)
+        for allowed in (there, asking):                                    # not without its answer either
+            with self.assertRaises(Refused):
+                check(Call("esphome", keys, {}), allowed)
 
 
 class View(unittest.TestCase):
@@ -972,6 +991,7 @@ class FakeHomeAssistant:
         self.raw = copy.deepcopy(FIXTURE)
         self.before_states = self.after_states = None
         self.silent = self.away = False
+        self.results = {}                  # type of a command -> what makes its result
         self.stuck = asyncio.Event()       # set: it does not even say goodbye any more
 
     async def handler(self, request):
@@ -1002,7 +1022,7 @@ class FakeHomeAssistant:
                 "get_states": self.raw["states"], "config/device_registry/list": self.raw["devices"], "config/entity_registry/list": self.raw["entities"],
                 "config/area_registry/list": self.raw["areas"],
                 "get_services": {"esphome": self.raw["esphome_services"], "script": self.raw["script_services"], "homeassistant": {"restart": {}}},
-            }.get(kind)
+            }.get(kind) if kind not in self.results else self.results[kind](command)
             if kind == "subscribe_events":
                 self.subscribed[command["event_type"]] = command["id"]
             await ws.send_json({"id": command["id"], "type": "result", "success": True, "result": result})
@@ -1341,7 +1361,8 @@ class Rest(unittest.TestCase):
                 "same": {"light.a|light.b": "same", "light.a|light.c": "not"}, "pins": {"light.a": 5}, "chosen": {"light.b": 5},
                 "ground": {"light.a": {"lat": -40.5, "lon": 180}}, "moved": {"d": 5}, "imagery": {"source": {"preset": "usgs"}}, "lengths": {"d/main": 70},
                 "removed": {"light:light.a": {"of": "light.a", "name": "A", "bridge": "B", "uid": None}, "slot:d/5": {"of": "light.b", "name": "", "bridge": "B", "uid": "x"}},
-                "later": {"w": {"mac": "be284a000001", "node": "p", "lights": {"later:w/light.a": ["id", "0", "a"], "later:w/light.b": None}}}}
+                "later": {"w": {"mac": "be284a000001", "node": "p", "lights": {"later:w/light.a": ["id", "0", "a"], "later:w/light.b": None}}},
+                "keyed": {"d": {"networks": ["0123abcd", "89ef4567"], "firmware": ["2026.12.3 (x)", None], "left": [5]}}}
         store = Store()
         store.load(copy.deepcopy(good))
         self.assertEqual(store.data, good)                                       # nothing good is lost
@@ -1366,7 +1387,9 @@ class Rest(unittest.TestCase):
                "same": [None, True, "maybe", {}], "pins": [None, -1, "now", True], "earlier": [None, -1, "now", {}], "places": [None, 5, {}, {"x": .5}, {"x": 1.1, "y": 0}, {"x": True, "y": 0}, {"x": .5, "y": .5, "z": 0}], "chosen": [None, -1, "now", {}],
                "ground": [None, {}, {"lat": 1}, {"lat": 86, "lon": 0}, {"lat": 0, "lon": 181}, {"lat": True, "lon": 0}, {"lat": "1", "lon": 0}, {"lat": float("nan"), "lon": 0}, {"lat": 0, "lon": 0, "z": 0}],
                "moved": [None, -1, "now", {}], "imagery": [None, "usgs", {}, {"preset": "none"}, {"preset": []}, {"url": "https://a.example/", "credit": "x"}, {"url": 5, "credit": "x"}],
-               "lengths": [None, 0, "70", 7.5, True]}
+               "lengths": [None, 0, "70", 7.5, True], "keyed": [None, "", 5, {}, *({"networks": ["0123abcd"], "firmware": [None, None], "left": [], **odd} for odd in (
+                   {"networks": []}, {"networks": "0123abcd"}, {"networks": ["0123ABCD"]}, {"networks": ["0123abcd\n"]}, {"networks": ["0123abcd"] * 5}, {"firmware": []}, {"firmware": [5, None]},
+                   {"left": [0]}, {"left": None}, {"x": []}))]}
         for key, values in odd.items():
             for value in values:
                 entry, kept = next(iter(good[key].items()))

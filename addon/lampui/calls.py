@@ -6,6 +6,7 @@ What is not described here cannot be sent: no raw frames, no stored lamp setting
 Pairing is there for one lamp at a time: the one the user has confirmed (Allowed.pair), never "any lamp". With force only for a lamp that
 gets the new key of its network and keeps its number (Allowed.force).
 Keys of a bridge change only while the user changes the key of a network: each such call must be the one that rekey.py is making (Allowed.key).
+No call gets an answer, but one: GET_KEYS, which goes through check_ask() and only for the bridge that the user is asking right now (Allowed.ask).
 """
 import re
 from dataclasses import dataclass, field
@@ -53,6 +54,7 @@ class Allowed:
     again: Call | None = None            # the one call that may bring a removed lamp back into its lamp slot right now
     devices: frozenset = frozenset()     # (light, its own device) for every light whose area Home Assistant keeps at that device; never a bridge
     key: Call | None = field(default=None, repr=False)      # the one call about keys that may be made right now
+    ask: str | None = None               # action name prefix of the bridge that may be asked for its keys right now
 
 
 @dataclass(frozen=True)
@@ -135,6 +137,7 @@ KEY_ACTIONS = {
     "fastcon_forget_key": {"kvno": _int(1, 255)},
     "fastcon_verify_key": {"light_ids": _light_ids, "kvno": _int(1, 255), "listen_seconds": _int(1, 30)},
 }
+GET_KEYS = "fastcon_get_keys"        # the only action that answers. Not in the lists above: check() refuses it
 LIGHT_FIELDS = {
     "brightness": _int(1, 255),
     "white": _int(1, 255),
@@ -162,6 +165,13 @@ def check(call, allowed):
             raise Refused("script")
     else:
         raise Refused("domain")
+
+
+def check_ask(call, allowed):
+    """Raises Refused unless it asks the one bridge for its keys that the user is asking right now."""
+    if call.domain != "esphome" or call.data != {} or allowed.ask is None or allowed.ask not in allowed.prefixes \
+            or call.service != f"{allowed.ask}_{GET_KEYS}" or call.service not in allowed.services:
+        raise Refused("ask")
 
 
 def check_area(change, allowed):

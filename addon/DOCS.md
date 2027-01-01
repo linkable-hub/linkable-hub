@@ -317,6 +317,30 @@ A bridge's configuration holds one key. If its `mesh_key` is another network's k
 without another network gets this key there, under a name of its own in `secrets.yaml` if that has another network's key already. After a key change, this line replaces the one with the old key.
 Only when you [change the key](#change-the-key) does the add-on give a bridge a key.
 
+### Get the key from a bridge
+
+Not tried with a real bridge yet. It needs new firmware on the bridge (see the [changelog](../CHANGELOG.md)).
+
+If you set up a bridge in ESPHome, its key is in the bridge already. **Get the key from …** on the page Networks reads it and saves it here:
+
+- A saved network has that key: it gets the lamps it does not have yet.
+- A saved network of this bridge has no key: it gets this one, and the lamps it does not have yet. If it isn't clear which network that is, the page asks.
+- Else there is a new network with the bridge's name and the lamps the add-on knows from its lights. A linked bridge with the same key adds its lamps to it.
+- The bridge has several keys: each gets its own network. A lamp whose key the bridge does not know is left out.
+
+A lamp that is saved already stays as it is. A number that is reserved or in doubt in a network of this bridge is left out.
+After a [key change](#change-the-key), a bridge that started with the old key again is refused: put the new key in ESPHome first.
+If the add-on can't tell whether a bridge has the old key or that of another network, it refuses too. If it is another one, open the network, then "New key: one step left",
+and tap "Done" for that bridge. Don't replace its key.
+
+Nothing is sent to a lamp. The add-on asks only when you tap, and not while a key is being changed or this bridge pairs or is being updated.
+The button is gone once the key and the lamps are saved. It comes back when the bridge has new lamps or was flashed: the key may be another one then.
+
+Anyone who can call ESPHome actions in Home Assistant can read the key this way, with or without this add-on: treat it like the Wi-Fi password in a
+router's settings. Set an [API encryption key](https://esphome.io/components/api/) in ESPHome, or the key is readable on your network when it is asked for.
+
+### Older versions
+
 Going back to an older version: one that knows networks leaves a newer file alone and says so. Versions from before networks do not know the file at all and
 show nothing of it; it stays where it is. To be safe, make a backup before you update, and restore that one to go back.
 
@@ -361,7 +385,7 @@ Not tried with a real lamp yet. It needs a bridge with the FastCon pairing actio
 (see the [changelog](../CHANGELOG.md)). With older firmware the page can only say that something answered.
 
 1. Reset the lamp: delete it in the BRMesh app, then turn its power off and leave it off. A new lamp needs no reset. Close the app.
-2. Choose the bridge, the network whose key it uses, and a free number. The add-on cannot check which key a bridge uses.
+2. Choose the bridge, the network whose key it uses, and a free number. The add-on does not check here which key a bridge uses.
    It refuses a number that this bridge or its linked partner uses (with more than two linked bridges: any that may be linked to it). Once one of them
    has paired a lamp in a network, that means all numbers of that network.
    If another network has the number and the add-on does not know which bridge reaches that lamp, it only warns.
@@ -619,6 +643,7 @@ Home Assistant shows two rights when you install it. They are only used with the
 
 A mesh key is never logged, sent to MQTT or shown on the page. It leaves the add-on only in a file that you save with the keys in it (export or backup), and when you change a
 key: to the bridges you choose (through Home Assistant, see [its history](#change-the-key)) and in the file for ESPHome.
+When you ask for it, the add-on [reads the key of a bridge](#get-the-key-from-a-bridge) through Home Assistant.
 
 ## Try it without Home Assistant
 

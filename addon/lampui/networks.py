@@ -447,6 +447,11 @@ class Networks:
         other.path = None
         return other
 
+    def take_over(self, trial):
+        """Saves what was tried on trial(), in one go. A lamp that is being paired meanwhile stays so."""
+        if trial._networks is not self._networks:
+            self._save(trial._networks, self.pending)
+
     def forget_all(self):
         """Forgets every network with its key."""
         self._quiet()

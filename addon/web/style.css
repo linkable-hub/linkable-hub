@@ -146,6 +146,7 @@ dd.quiet { font-size: 16px; }
 .links { margin: 6px -12px -6px; display: flex; flex-wrap: wrap; }
 .plain { min-height: 48px; padding: 0 12px; border-radius: 24px; color: var(--main); font-size: 14px; font-weight: 500; }
 .plain:hover { background: var(--groove); }
+.ask-key { display: flex; align-items: center; gap: 8px; max-width: 100%; text-align: left; overflow-wrap: anywhere; }
 .outlined { min-height: 48px; padding: 0 20px; border-radius: 24px; border: 1px solid var(--outline); font-size: 14px; font-weight: 500; }
 .head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .head > .icon { color: var(--main); }

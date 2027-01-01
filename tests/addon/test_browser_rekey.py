@@ -209,6 +209,29 @@ class Rekey(test_browser.Browser):
                 self.assertEqual(self.problems, [])
                 self.setUp()
 
+    def test_the_key_of_a_bridge_that_was_left_out(self):
+        """"Get the key from a bridge" can't tell whether it is the old one. The way out that it names is really there."""
+        raw = test_rekey.fixture(lights=[(OAK.number, OAK.name, NORTH)])
+        raw.setdefault("esphome_services", {})["ble_bridge_south_fastcon_get_keys"] = {}
+        raw["bridge_keys"] = {SOUTH: {"keys": [{"number": 1, "key": "c4d2817b", "active": True, "lamps": []}], "placeholder": False}}
+        self.home((OAK,), raw)
+        networks = self.hub.networks
+        self.run_there(lambda: networks._change(networks.get(self.id), flash={NORTH: 2, SOUTH: None}))
+        page = self.open("#/networks")
+        self.button(page, "Get the key from BLE Bridge South").click()
+        expect(page.get_by_text("This may be the old key of Garden. If not, tap Done for BLE Bridge South under Networks, Garden.")).to_be_visible()
+        page.get_by_role("link", name="Garden").click()
+        page.get_by_role("link", name="New key: one step left").click()
+        done = self.button(page, "BLE Bridge South: done")
+        expect(done).to_have_text("Done")
+        done.click()
+        expect(done).to_have_count(0)
+        page.evaluate("location.hash = '#/networks'")
+        self.button(page, "Get the key from BLE Bridge South").click()
+        expect(page.get_by_text("Added: BLE Bridge South")).to_be_visible()
+        self.assertEqual([p for p in self.problems if "400" not in p], [])
+        self.problems = []
+
     def test_a_lamp_that_is_not_heard(self):
         for width, scheme in ((412, "dark"), (1400, "light"), (320, "light")):
             with self.subTest(width=width):

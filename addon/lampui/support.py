@@ -183,7 +183,7 @@ ACTS = {"fastcon_query_state": "asked for the state of", "fastcon_lamp_info": "r
         "light_show_list": "asked for its light shows", "lamp_show_pause": "paused its own show", "lamp_show_resume": "let its own show go on",
         "lamp_show_list": "asked for its own shows",
         "fastcon_lamp_report": "asked for its reports", "fastcon_effect": "started an effect on",
-        "fastcon_delivery_cancel": "told to stop resending to", "fastcon_send_from": "told which bridge sends for", "fastcon_set_key": "got another key", "fastcon_use_key": "told which key new lamps get",
+        "fastcon_delivery_cancel": "told to stop resending to", "fastcon_send_from": "told which bridge sends for", "fastcon_get_keys": "asked for its keys", "fastcon_set_key": "got another key", "fastcon_use_key": "told which key new lamps get",
         "fastcon_set_light_kvno": "told which key to use for", "fastcon_forget_key": "told to forget a key", "fastcon_verify_key": "asked with one key only",
         "fastcon_pair_device": "pairing started for", "fastcon_stop_pairing": "pairing stopped", "fastcon_clear_pairing": "pairing list cleared",
         "fastcon_pairing_mode": "told what to do with new lamps", "fastcon_offer_accept": "told to add a new lamp", "fastcon_offer_ignore": "told to ignore a new lamp",

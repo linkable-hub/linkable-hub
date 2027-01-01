@@ -603,6 +603,19 @@ two RGBW models tried, and the old color stayed.
     next-lowest key (logged).
   - `fastcon_verify_key(light_ids, kvno, listen_seconds)`: query under one key only and listen; a reply proves
     the lamp is on that key. Single queries are intermittent, so no reply proves nothing.
+  - `fastcon_get_keys()`: **answers with the keys** (not tried on hardware yet). It changes nothing and sends nothing to a lamp. In Home Assistant it must be called
+    with a response (`response_variable` in a script):
+
+    ```json
+    {"keys": [{"number": 1, "key": "a1b2c3d4", "active": true, "lamps": [1, 2]}], "placeholder": false}
+    ```
+
+    `number` is the `kvno`, `key` the 8 hex digits, `active` the key new pairings get, `lamps` the known light IDs on that key. The placeholder
+    `00000000` is not listed; `placeholder` is then `true`. The answer is no event, sensor or log line, so it does not get into
+    Home Assistant's history. Two exceptions: debug logs (ESPHome's `VERY_VERBOSE`, which shows the other key actions too, or Home Assistant's own), and
+    the traces of a script that asks for it.
+    **Whoever can call ESPHome actions in Home Assistant can read the mesh key with it.** Without API encryption, so can anyone who listens on your network
+    at that moment.
 - The ring and each lamp's key number survive reboots (stored in flash). Older builds also stored the key
   active before the latest switch (byte 0 of the light table); it is ignored and written as 0 now. Older builds
   also gave listed lamps a key number at each switch; those numbers are kept and still apply.

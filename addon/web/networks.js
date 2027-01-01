@@ -4,6 +4,7 @@
 import {h, choose, confirmFirst, icon, showText, toast} from "./util.js";
 import {count} from "./text.js";
 import {card, rows, topBar} from "./parts.js";
+import {askKeys} from "./bridgekeys.js";
 
 export async function showBlock(act, network, number = null) {
   const answer = await act.call("networks/block", {network, number});
@@ -31,7 +32,7 @@ export function networksPage({view, act}) {
   keyPill(n), icon("right"));
   const top = topBar("Networks", {back: "#/bridges"});
   if (view.networksProblem) return {top, body: h("div", {class: "page"}, troubleCard({view, act}))};
-  return {top, body: h("div", {class: "page"}, view.networks.map(one),
+  return {top, body: h("div", {class: "page"}, view.networks.map(one), askKeys({view, act}),
     !view.networks.length && h("p", {class: "empty"}, "No networks yet"))};
 }
 
