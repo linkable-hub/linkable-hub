@@ -96,7 +96,8 @@ Experimental features that live on unreleased branches are listed once they reac
 
 ### Fixed
 - **Listening is no longer shown as pairing.** With linked bridges, "FastCon pairing" went `on` every minute, and the add-on said that the
-  bridge was pairing already. The sensor now says `on` for pairing only; the add-on is right with older firmware too.
+  bridge was pairing already. The sensor now says `on` for pairing only. With older firmware the add-on tells them apart by the counts; after a
+  restart or a lost connection it can still say "pairing" until that listen ends.
 - **Add-on: Home Assistant shows what is new when it offers an update.** It said "No changelog found".
 - **Add-on: pages no longer jump while you scroll.** With each update the satellite map pushed the page up by its own height, and a finger that was scrolling could lose its
   hold. Now every page stays where it is, also when something above gets longer, and is updated when the scrolling has ended.

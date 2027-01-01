@@ -1054,7 +1054,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await say("off|heard=900", "on|heard=950"))
         self.assertEqual(await say("off|heard=960", "on|heard=0", "on|heard=40"), "busy")
         self.assertIsNone(await say("off|heard=70", "on|heard=80"))
-        for before, after, problem in (("off|heard=900", "on|heard=950", None), ("off|heard=0", "on|heard=50", "busy")):
+        for before, after, problem in (("off|heard=900", "on|heard=950", "busy"), ("off|heard=0", "on|heard=50", "busy")):
             await say(before)
             await say(after, heard=False)
             sockets = self.fake.sockets

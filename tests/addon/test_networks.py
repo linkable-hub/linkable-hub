@@ -19,7 +19,7 @@ sys.path.insert(0, str(HERE.parent.parent / "addon"))
 from aiohttp.test_utils import TestClient, TestServer, unused_port  # noqa: E402
 
 import test_addon                                                   # noqa: E402  (its fixture, and quiet logs)
-from lampui import hub as hubs, importers, networks as store_file, pairing, server        # noqa: E402
+from lampui import hub as hubs, importers, networks as store_file, pairing, server, world        # noqa: E402
 from lampui.calls import NOBODY, PAIR, Allowed, Call, NotReady, Refused, check            # noqa: E402
 from lampui.networks import Lamp, Networks, NotSaved, Pending, Unsure       # noqa: E402
 from lampui.store import Store                                      # noqa: E402
@@ -618,11 +618,15 @@ class Pair(unittest.IsolatedAsyncioTestCase):
         for what, before, reports, problem in (
                 ("listens every minute", "off|" + heard(900), ["on|" + heard(900), "on|" + heard(990), "off|" + heard(999), "on|" + heard(1050)], None),
                 ("the second listen after a restart", "unknown", ["on|" + heard(0), "on|" + heard(50), "off|" + heard(70), "on|" + heard(70)], None),
-                ("the first one, whose start was missed", "unknown", ["on|" + heard(50)], None),
+                ("an on whose start was missed", "unknown", ["on|" + heard(50)], "busy"),
                 ("the first one can be pairing", "unknown", ["on|" + heard(0), "on|" + heard(50)], "busy"),
                 ("the list of the last pairing is still there", f"off|{old}{heard(900)}", [f"on|{old}{heard(950)}"], None),
-                ("the bridge has restarted", "off|" + heard(900), ["unavailable", "unknown", "on|" + heard(50)], None),
-                ("restarted while it paired", "off|", ["on|" + heard(0), "on|" + heard(70), "unavailable", "on|" + heard(50)], None),
+                ("away, and nobody knows what began meanwhile", "off|" + heard(900), ["unavailable", "unknown", "on|" + heard(50)], "busy"),
+                ("away, with more counts than before", "off|" + heard(30), ["unavailable", "on|" + heard(200)], "busy"),
+                ("away after the list was cleared", "off|", ["unavailable", "on|" + heard(50)], "busy"),
+                ("nothing to go on from", "off|", ["on|" + heard(50)], "busy"),
+                ("away while it paired", "off|", ["on|" + heard(0), "on|" + heard(500), "unavailable", "on|" + heard(40)], "busy"),
+                ("the next listen after it was away", "off|" + heard(900), ["unavailable", "on|" + heard(50), "off|" + heard(70), "on|" + heard(80)], None),
                 ("pairing", "off|" + heard(900), ["on|" + heard(0), "on|" + heard(50), "on|" + heard(950)], "busy"),
                 ("pairing starts during a listen", "off|" + heard(900), ["on|" + heard(950), "on|" + heard(0), "on|" + heard(50)], "busy"),
                 ("only the connection was away", "off|" + heard(900), ["on|" + heard(0), "on|" + heard(50), "unavailable", "on|" + heard(80)], "busy"),
@@ -653,12 +657,11 @@ class Pair(unittest.IsolatedAsyncioTestCase):
         hub.tell("off|" + text(950))
         hub.tell("on|" + text(990))
         self.assertIsNone(hub.pairing.bridge_problem(NORTH))
-        for before, after, problem in ((990, 1200, None), (990, 50, "busy"), (0, 50, "busy")):       # Home Assistant was away
+        for before, after in ((990, 1200), (990, 50), (0, 50)):       # Home Assistant was away
             hub.tell("off|" + (text(before) if before else ""))
-            hub.pairing.noticed[NORTH].update(adverts=before)
             hub.pairing.missed()
             hub.tell("on|" + text(after))
-            self.assertEqual(hub.pairing.bridge_problem(NORTH), problem, (before, after))
+            self.assertEqual(hub.pairing.bridge_problem(NORTH), "busy", (before, after))
         hub.tell("off|" + text(70))
         # Home Assistant's whole list can be older than what came meanwhile.
         hub.tell("on|" + text(90))
@@ -666,6 +669,26 @@ class Pair(unittest.IsolatedAsyncioTestCase):
         hub._new_world({**hub.world.states, sensor: late})
         hub.tell("on|" + text(95))
         self.assertIsNone(hub.pairing.bridge_problem(NORTH))
+        # After Home Assistant was away its clock can be earlier than before.
+        hub.pairing.missed()
+        hub._new_world({**hub.world.states, sensor: {**late, "state": "on|" + text(0)}})
+        self.assertEqual(hub.pairing.bridge_problem(NORTH), "busy")
+        # A bridge that is removed and comes back.
+        hub.tell("off|" + text(900))
+        with mock.patch.object(hub.world, "bridges", {}):
+            hub.pairing.notice()
+        self.assertEqual(hub.pairing.noticed, {})
+
+    async def test_newer_firmware_says_on_for_pairing_only(self):
+        counts = "heard={}/9/0/0/0/0/0/0/0/0;".format
+        for firmware, problem in (("0.2.0-beta.5", "busy"), ("0.2.0", "busy"), ("0.2.0-beta.4", None), ("0.1.0", None), ("unavailable", None)):
+            with self.subTest(firmware):
+                hub = self.bridge()
+                hub.world.sensors[NORTH][world.FIRMWARE] = "sensor.north_firmware"
+                hub.world.states["sensor.north_firmware"] = {"entity_id": "sensor.north_firmware", "state": firmware, "attributes": {}}
+                hub.tell("off|" + counts(30))
+                hub.tell("on|" + counts(50))             # its start was missed
+                self.assertEqual(hub.pairing.bridge_problem(NORTH), problem)
 
     async def test_restart_in_the_middle(self):
         for report, state in ((f"on|30,{ID1},43169,ok;", "done"), (f"off|30,{ID1},43169,ok;", "done"), (f"off|30,{ID1},43169,wait;", "unknown"),

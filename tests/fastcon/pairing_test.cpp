@@ -511,6 +511,13 @@ static void test_listen_is_not_pairing() {
   c.query_and_listen({7}, 15);
   run(c, 15100);
   CHECK(!c.is_pairing() && said.size() == 4 && only_off(), "it asks during a listen");
+  said.clear();
+  c.query_and_listen({7}, 15);
+  c.listen(12);
+  CHECK(said.size() == 1 && said[0].rfind("off|heard=0/", 0) == 0, "a listen during it");
+  hear(2);
+  run(c, 12100);
+  CHECK(!c.is_pairing() && said.size() == 4 && only_off() && said[3].rfind("off|heard=2/", 0) == 0, "a listen during it: counts to its end");
   // Pairing takes over a listen, and is not taken over.
   said.clear();
   c.query_and_listen({7}, 15);

@@ -85,25 +85,26 @@ class Pairing:
     def notice(self):
         """With every news from Home Assistant: does a bridge that says "on" pair, or does it only listen for lamps' answers? Firmware up to
         0.2.0-beta.4 says "on" for both, and a linked bridge listens every minute. Pairing starts with a report of 0 counts. A listen counts
-        on from the last report and never adds a lamp. In doubt it is pairing until the next "off": when nobody saw the start of it, and in
-        the first listen after a restart, which starts at 0 as well."""
+        on from the last report and never adds a lamp. In doubt it is pairing until the next "off": after every gap in what was seen, and
+        while there are no counts to go on from."""
         there = self.hub.world
+        for bridge in [b for b in self.noticed if b not in there.bridges]:
+            del self.noticed[bridge]
         for bridge in there.bridges:
             report, last = there.pairing_report(bridge), self.noticed.get(bridge)
-            if report is None:                   # no state yet, or away: it may have restarted, and its counts with it
-                self.noticed.setdefault(bridge, {"at": None, "pairs": False, "adverts": 0, "lamps": set()})["away"] = True
+            if report is None:                   # no state yet, or away: anything can have started meanwhile
+                self.noticed.pop(bridge, None)
                 continue
             if last and last["at"] and report["at"] and report["at"] < last["at"]:
                 continue                         # read before what came meanwhile
             pairs, lamps = report["on"], {e[:2] for e in report["entries"]}
-            if pairs and last and report["adverts"] and lamps <= last["lamps"]:
-                again = report["adverts"] < last["adverts"]                      # its counts have started again
-                pairs = last["pairs"] and not again if last["away"] else last["pairs"] or again
-            self.noticed[bridge] = {"at": report["at"], "pairs": pairs, "adverts": report["adverts"], "lamps": lamps, "away": False}
+            if pairs and not there.says_on_for_pairing_only(bridge) and last and last["adverts"] and report["adverts"] and lamps <= last["lamps"]:
+                pairs = last["pairs"] or report["adverts"] < last["adverts"]     # fewer: its counts have started again
+            self.noticed[bridge] = {"at": report["at"], "pairs": pairs, "adverts": report["adverts"], "lamps": lamps}
 
     def missed(self):
-        """Home Assistant was away. Without counts from before, the next "on" can be anything."""
-        self.noticed = {b: last for b, last in self.noticed.items() if last["adverts"]}
+        """Home Assistant was away, and with it whatever the bridges said meanwhile."""
+        self.noticed.clear()
 
     def _pairs_lamps(self, bridge):
         report, seen = self.hub.there().pairing_report(bridge), self.noticed.get(bridge)

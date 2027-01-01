@@ -585,6 +585,11 @@ class World:
         state = "unknown" if theirs is None else "update" if theirs < order(FIRMWARE_SINCE) else "current"
         return {"version": said if theirs else None, "newest": version(), "state": state, "waiting": []}
 
+    def says_on_for_pairing_only(self, device_id):
+        """Firmware up to 0.2.0-beta.4, and one that doesn't tell its version, says "on" while it only listens as well."""
+        theirs = order(self._sensor(device_id, FIRMWARE)[0])
+        return theirs is not None and theirs > order("0.2.0-beta.4")
+
     @staticmethod
     def _built(text):
         try:

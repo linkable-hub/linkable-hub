@@ -1237,6 +1237,9 @@ static void test_listen_is_no_pairing() {
   b.c.listen(60);
   b.run(100);
   CHECK(b.said("was not paired"));
+  // The controller refuses it: the listen that goes on is not that pairing.
+  b.c.set_external_scan_busy([]() { return true; });
+  CHECK(!b.slots.pair_lamp(9, "Other", "cc0000000003", 60, false) && b.c.is_pairing() && b.said("see the bridge's log"));
 }
 
 // What other code uses (fastcon_slots.h), and the list as events.

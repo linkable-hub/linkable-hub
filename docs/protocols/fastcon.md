@@ -730,7 +730,7 @@ frames heard, so a lamp's repeats of one reply and relayed copies each count. Th
 listens (pairing, `listen`, a query with `query_listen` > 0, `fastcon_verify_key`). Starting pairing or a
 `listen`, and clearing pairing, set them to 0; the listens of queries and `fastcon_verify_key` keep adding to them,
 so compare the values before and after a query. The bridge's own listens (readback, questions of a linked bridge, `delivery`) add to
-them too, but don't update the sensor; a query updates it when its listen starts and when it ends. The sensor says `on|` only while pairing or searching; while
+them too, but don't update the sensor; a query updates it when its listen starts, every 5 s and when it ends. The sensor says `on|` only while pairing or searching; while
 a `listen` or a query runs it says `off|` with the counts. Firmware up to 0.2.0-beta.4 said `on|` for every listen. No byte of such a frame, nothing
 derived from it and no key material is logged or published. Other new-protocol frame types that fail to decode are
 not counted: they have no checksum-and-shape test that says "a reply on another key" rather than "not for us".
