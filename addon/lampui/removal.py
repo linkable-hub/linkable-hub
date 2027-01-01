@@ -221,6 +221,10 @@ class Removal:
         """The numbers that removed lamps of these bridges keep."""
         return {n for b, n in (self._at(k) for k in self.hub.store["removed"] if not self._here(k)) if b in bridges and n}
 
+    def leaves(self, light):
+        """Whether its bridge was told to forget it, and Home Assistant still has it."""
+        return time.time() * 1000 - self.leaving.get(light, -LEAVES_MS) < LEAVES_MS
+
     def holder(self, light, number):
         """The name of the removed light that has this number at the bridge of this light, or None if one on the page has it."""
         there, store = self.hub.world, self.hub.store

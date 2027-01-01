@@ -2,7 +2,8 @@
 # Copyright (c) 2026 Chris Valentino
 """Gets the mesh keys that a bridge has, so that the user need not type or import what is in the bridge's firmware already.
 
-Only when the user asks (Hub.ask_keys). The answer goes straight into the saved networks: it is never logged, never on the page and never in an error.
+Only when the user asks (Hub.ask_keys). The answer goes straight into the saved networks: it is never logged and never in an error, and the page gets only what was
+saved. It shows a saved key like any other: when the user asks for it.
 No lamp and no bridge gets anything by this.
 """
 import asyncio
@@ -236,15 +237,19 @@ class BridgeKeys:
                 return made
 
     def _lights(self, bridge):
-        """{lamp number: its light, or None if only a group has it} of a bridge, as far as the add-on knows them."""
-        there, store, found = self.hub.there(), self.hub.store, {}
-        for light in there.lights_of.get(bridge, ()):
-            for number in there.numbers(light, store):
-                if there.kind(light, store) != "group":
-                    found[number] = light
-                else:
-                    found.setdefault(number, None)
-        return found
+        """{lamp number: its light, or None if only a group has it} of a bridge, as far as the add-on knows them. Without the lamps that the user has removed:
+        a light of theirs can still be there, a group can still have their number, and a linked bridge reaches the same lamps."""
+        there, store, removal, near = self.hub.there(), self.hub.store, self.hub.removal, self.hub.there().network(bridge)
+        lights, groups, gone = {}, set(), removal.numbers(near)
+        for light, number in ((i, n) for b in near for i in there.lights_of.get(b, ()) for n in there.numbers(i, store)):
+            here = there.entity(light)["device_id"] == bridge
+            if there.kind(light, store) == "group":
+                groups |= {number} if here else set()
+            elif light in there.removed or removal.leaves(light):
+                gone.add(number)
+            elif here:
+                lights[number] = light
+        return {**dict.fromkeys(groups - gone), **lights}
 
     def _lamps(self, told, key):
         """The lamps of these bridges that are on this key."""

@@ -2,6 +2,7 @@
 # Copyright (c) 2026 Chris Valentino
 """Tests of getting the key that a bridge already has (bridge_keys.py). Keys, device IDs and lamps are made up."""
 import asyncio
+import copy
 import json
 import logging
 import pathlib
@@ -24,6 +25,8 @@ from lampui.history import History                                  # noqa: E402
 from lampui.networks import Change, Lamp, Networks, NotSaved, Pending, Unsure      # noqa: E402
 from lampui.pairing import Problem, Session                         # noqa: E402
 from lampui.store import Store                                      # noqa: E402
+import test_one_lamp                                                # noqa: E402
+import twin_home                                                    # noqa: E402
 from newer import entity                                            # noqa: E402
 from test_rekey import fixture                                      # noqa: E402
 
@@ -379,6 +382,113 @@ class Taking(unittest.IsolatedAsyncioTestCase):
         garden = hub.networks.add("Garden", bytes.fromhex(KEY))
         hub.networks._networks[garden] = replace(hub.networks.get(garden), flash={NORTH: None, SOUTH: 2})
         await self.refused(hub, "This bridge still has the old key of Garden. Put the new key in ESPHome first.", asked=2)
+
+    async def remove(self, hub, light):
+        await hub.removal.remove(light, hub.there().ways(light))
+
+    async def test_a_light_that_was_removed(self):
+        """Home Assistant still has it, but the user does not want it here."""
+        hub = home()
+        await self.remove(hub, "light.l3_north")
+        self.assertEqual(await self.take(hub), {"networks": [{"name": "North bridge", "what": "new", "lamps": 1}], "unclear": 0, "reserved": 0})
+        self.assertEqual(self.saved(hub), [("North bridge", KEY, [(1, "Oak")])])
+        self.assertEqual(self.offered(hub), [SOUTH])
+        await hub.removal.add("light.l3_north")
+        self.assertEqual(sorted(self.offered(hub)), [NORTH, SOUTH])
+        self.assertEqual((await self.take(hub))["networks"], [{"name": "North bridge", "what": "saved", "lamps": 1}])
+        self.assertEqual(self.saved(hub), [("North bridge", KEY, [(1, "Oak"), (3, "Porch")])])
+
+    async def test_no_button_for_a_light_that_was_removed(self):
+        hub = home()
+        hub.networks.add("Garden", bytes.fromhex(KEY), [Lamp(1, "Oak", bridge=NORTH)])
+        self.assertIn(NORTH, self.offered(hub))
+        await self.remove(hub, "light.l3_north")
+        self.assertNotIn(NORTH, self.offered(hub))
+        await hub.removal.add("light.l3_north")
+        self.assertIn(NORTH, self.offered(hub))
+
+    async def test_a_removed_light_in_a_group_of_the_linked_bridge(self):
+        def group(raw):
+            next(e for e in raw["entities"] if e["entity_id"] == "light.l4_south")["unique_id"] = "made-up-light-gate"
+            raw["events"].append(entity(SOUTH, "gate", "1,3"))
+        hub = home({NORTH: says((1, KEY, (1, 3))), SOUTH: says((1, KEY, (1, 3)))}, (OAK, PORCH, GATE), change=group, linked=True)
+        hub.store["numbers"].pop("light.l4_south")
+        self.assertEqual(hub.world.kind("light.l4_south", hub.store), "group")
+        await self.remove(hub, "light.l3_north")
+        await self.take(hub)
+        self.assertEqual(self.saved(hub), [("North bridge", KEY, [(1, "Oak")])])
+
+    async def test_another_light_has_the_number_of_a_removed_one(self):
+        """That one is on the page, so its lamp belongs to the network."""
+        hub = home(lights=(OAK, PORCH, (5, "Hedge", NORTH)))
+        await self.remove(hub, "light.l3_north")
+        hub.store["numbers"]["light.l5_north"] = 3
+        await self.take(hub)
+        self.assertEqual(self.saved(hub), [("North bridge", KEY, [(1, "Oak"), (3, "Hedge")])])
+
+    def pond(self, restart, store=None):
+        """A home with lamp 30 in a lamp slot of North, and a group there that has it, too. restart: seconds until the bridge is back without the lamp."""
+        patched = mock.patch.object(hubs.FixtureHub, "SLOT_RESTART_S", restart)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+        def change(raw):
+            twin_home.slot(raw, NORTH, "light.pond", "Pond", 30)
+            next(e for e in raw["events"] if e["data"].get("object_id") == "all_oaks")["data"]["light_ids"] += ",30"
+            raw["esphome_services"][f"ble_bridge_north_{ACTION}"] = {}
+            raw["bridge_keys"] = {NORTH: says((1, KEY, ()))}
+            if store:
+                raw["settings"] = copy.deepcopy(store.data)
+        hub = test_one_lamp.home(change)
+        self.assertEqual(30 in hub.bridge_keys._lights(NORTH), not store)
+        return hub
+
+    async def not_saved(self, hub):
+        """Neither now nor once the light is gone, and its row keeps the number."""
+        for _ in range(2):
+            await self.take(hub)
+            self.assertNotIn(30, [l.number for l in hub.networks.all()[0].lamps])
+            self.assertIn(1, [l.number for l in hub.networks.all()[0].lamps])
+            await test_addon.until(lambda: "light.pond" not in hub.world.lamps)
+            self.assertEqual([(r["name"], r["number"]) for r in hub.view()["removedLights"]], [("Pond", 30)])
+
+    async def test_a_removed_lamp_that_a_group_still_has(self):
+        hub = self.pond(.02)
+        await self.remove(hub, "light.pond")
+        await test_addon.until(lambda: "light.pond" not in hub.world.lamps)
+        await self.not_saved(hub)
+        self.assertEqual(await hub.removal.add(f"slot:{NORTH}/30"), ["North bridge"])
+        await test_addon.until(lambda: "light.pond" in hub.world.lamps)
+        hub.view()
+        self.assertIn(NORTH, self.offered(hub))
+        await self.take(hub)
+        self.assertIn((30, "Pond"), [(l.number, l.name) for l in hub.networks.all()[0].lamps])
+
+    async def test_while_the_bridge_restarts_without_the_lamp(self):
+        hub = self.pond(.3)
+        await self.remove(hub, "light.pond")
+        self.assertIn("light.pond", hub.world.lamps)
+        await self.not_saved(hub)
+
+    async def test_the_add_on_restarts_as_well(self):
+        before = self.pond(9)
+        await self.remove(before, "light.pond")
+        hub = self.pond(9, before.store)
+        self.assertIn("light.pond", hub.world.lamps)
+        await self.take(hub)
+        self.assertNotIn(30, [l.number for l in hub.networks.all()[0].lamps])
+
+    async def test_removed_while_the_bridge_is_asked(self):
+        hub = self.pond(.3)
+        answer = hub._ask_keys
+
+        async def slow(call):
+            said = await answer(call)
+            hub._ask_keys = answer
+            await self.remove(hub, "light.pond")
+            return said
+        hub._ask_keys = slow
+        await self.not_saved(hub)
 
     async def test_a_network_with_a_bridge_that_is_not_added(self):
         hub = home()

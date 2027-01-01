@@ -328,7 +328,7 @@ If you set up a bridge in ESPHome, its key is in the bridge already. **Get the k
 - Else there is a new network with the bridge's name and the lamps the add-on knows from its lights. A linked bridge with the same key adds its lamps to it.
 - The bridge has several keys: each gets its own network. A lamp whose key the bridge does not know is left out.
 
-A lamp that is saved already stays as it is. A number that is reserved or in doubt in a network of this bridge is left out.
+A lamp that is saved already stays as it is. One that you removed stays away until you add it back. A number that is reserved or in doubt in a network of this bridge is left out.
 After a [key change](#change-the-key), a bridge that started with the old key again is refused: put the new key in ESPHome first.
 If the add-on can't tell whether a bridge has the old key or that of another network, it refuses too. If it is another one, open the network, then "New key: one step left",
 and tap "Done" for that bridge. Don't replace its key.
@@ -641,8 +641,9 @@ Home Assistant shows two rights when you install it. They are only used with the
   add-on talks to the Bluetooth service only, as an ordinary user and not as root.
 - **MQTT (`mqtt:want`):** the address and password of your MQTT broker. Whoever may write to that broker can switch these lamps, as with every MQTT light.
 
-A mesh key is never logged, sent to MQTT or shown on the page. It leaves the add-on only in a file that you save with the keys in it (export or backup), and when you change a
-key: to the bridges you choose (through Home Assistant, see [its history](#change-the-key)) and in the file for ESPHome.
+A mesh key is never logged or sent to MQTT. The page shows it only when you ask: [Show, Copy](#networks) and "Lines for ESPHome". Apart from that it leaves the add-on only in
+a file that you save with the keys in it (export or backup), and when you change a key: to the bridges you choose (through Home Assistant, see [its history](#change-the-key))
+and in the file for ESPHome.
 When you ask for it, the add-on [reads the key of a bridge](#get-the-key-from-a-bridge) through Home Assistant.
 
 ## Try it without Home Assistant
