@@ -67,9 +67,9 @@ class StartOver:
         be checked then, so it goes now, or when the bridge tells its own numbers. The same for one from a backup. All others are the user's, and stay."""
         there, store = self.hub.world, self.hub.store
         some = {bridge} if bridge else set(there.bridges)
-        typed = [i for i, n in store["numbers"].items() if i in there.lamps and (at := there.lamps[i]["device_id"]) in some
+        typed = [i for i, n in store["numbers"].items() if i in there.every and (at := there.every[i]["device_id"]) in some
                  and (at in self.fresh or self.restored.get(i) == n) and there.kind(i, store) != "group"] if self.fresh or self.restored else []
-        typed.sort(key=lambda i: there.reported_number(i, store) == store["numbers"][i])                 # those that the bridge does not confirm go first
+        typed.sort(key=lambda i: (i in there.lamps, there.reported_number(i, store) == store["numbers"][i]))      # removed lights and those that the bridge does not confirm go first
         while double := next((i for i in typed if there.number_taken(i, store["numbers"][i], store)), None):
             typed.remove(double)
             del store["numbers"][double]
@@ -154,7 +154,7 @@ class StartOver:
         store.data = {k: type(v)() for k, v in EMPTY.items()}
         store["bridges"].update(dict.fromkeys([*old["bridges"], *there.bridges, *there.found], REMOVED))
         self._all_or_nothing(old, () if keep_networks else (hub.networks.forget_all,), hub.picture.remove)
-        for memory in (hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.pairing.noticed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles, hub.shows.listed, hub.shows.runs, self.restored):
+        for memory in (hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.pairing.noticed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles, hub.shows.listed, hub.shows.runs, hub.removal.leaving, hub.removal.not_slots, self.restored):
             memory.clear()
         hub.pairing.session = None                                       # an ended one, or check() had said no
         hub.see_again()
@@ -193,7 +193,7 @@ class StartOver:
         return {
             "created": found.created, "bad": found.bad, "order": len(tables["order"]), "numbers": len(tables["numbers"]), "kinds": len(tables["kinds"]),
             "same": len(tables["same"]), "pins": len(tables["pins"]), "places": len(tables["places"]), "ground": len(tables["ground"]),
-            "picture": found.picture is not None, "source": imagery.hosts(tables["imagery"].get("source")), "missing": len(lights - set(there.lamps)),
+            "picture": found.picture is not None, "source": imagery.hosts(tables["imagery"].get("source")), "missing": len(lights - set(there.every)),
             "networks": [{"name": n.name, "lamps": len(n.lamps), "here": hub.networks.get(n.id) is not None or bool(keys & set(n.keys))} for n in found.networks]}
 
     def restore(self, found):
@@ -217,14 +217,14 @@ class StartOver:
         hub.see_again()
         LOG.info("restored a backup with %d networks, %d of them new", len(found.networks), len(hub.networks.all()) - count)
         there = hub.world
-        return sum((there.number(i, store) if i in there.lamps else store["numbers"].get(i)) != number for i, number in wanted.items())
+        return sum((there.number(i, store) if i in there.every else store["numbers"].get(i)) != number for i, number in wanted.items())
 
     def _put_numbers(self, wanted, before):
         """As when they are typed: two lights of one bridge never get the same number. What counts is how it is at the end, so two lights can swap theirs."""
         there, store, numbers = self.hub.world, self.hub.store, self.hub.store["numbers"]
         wanted = {i: n for i, n in wanted.items() if i not in there.bluetooth}
         numbers.update(wanted)
-        here = [i for i in wanted if i in there.lamps]
+        here = [i for i in wanted if i in there.every]
         while double := next((i for i in here if there.number_taken(i, numbers[i], store)), None):
             here.remove(double)
             if double in before:

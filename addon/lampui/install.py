@@ -108,7 +108,7 @@ class Install:
         if session and session.state in ACTIVE or hub.networks.pending or hub.pairing.bridge_problem(bridge) == "busy":
             return "A lamp is being searched or paired. Finish that first."
         now = int(time.time() * 1000)
-        if any(s["playing"] and s["bridge"] in (None, bridge) for s in hub.shows.view(now)) or any(hub.shows.runs.get((bridge, k)) and hub.shows._running(bridge, k, now) for k in ("light_show", "lamp_show")):
+        if hub.shows.plays_at(bridge, now):
             return "A light show is running. Stop it first."
         return None
 

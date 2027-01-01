@@ -229,7 +229,7 @@ export function lampPage(ctx, asked, back = "#/lights") {
   return {top: topBar(lamp.name, {back}), body: h("div", {class: "page"},
     nowCard(ctx, lamp, {ask: "Ask lamp", identify: "Identify (blinks)", more, open: lamp.status === "different" && !lamp.effect}),
     controls([id], modes, lamp.shown, {act, hold}), several && waysCard(ctx, lamp), what, savedCard(view, act, lamp), !several && signalCard(ctx, lamp),
-    h("div", {class: "links"}, h("button", {type: "button", class: "plain bad", k: "remove", onclick: () => removeLight(lamp, ctx, () => go(back))}, "Remove light")))};
+    removeLight(lamp, ctx, () => go(back)))};
 }
 
 export function forgetColors() {

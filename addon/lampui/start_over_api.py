@@ -9,7 +9,7 @@ from aiohttp import web
 from . import backup, brmesh
 from .exporting import MAX_PASSWORD, MIN_PASSWORD
 from .importers import Waiting
-from .server import HUB, BadRequest, body, fields, large, ready
+from .server import HUB, BadRequest, body, fields, large, light_ids, ready
 
 LOG = logging.getLogger("lampui.start_over")
 BACKUPS = web.AppKey("backups", Waiting)         # read and not restored yet. In memory only: they hold keys
@@ -37,6 +37,25 @@ async def post_remove(request):
         raise BadRequest("Choose a bridge.")
     ready(request).start_over.remove(bridge)
     return web.json_response({"done": 1})
+
+
+async def post_light_remove(request):
+    """{"id": the lamp, "ways": all its lights, as the page has shown them}. Answers with the bridges that restart."""
+    data = await body(request, "id", "ways")
+    if type(data["id"]) is not str or not light_ids(data["ways"]):
+        raise BadRequest("Choose a light.")
+    return web.json_response({"done": 1, "restarts": await ready(request).removal.remove(data["id"], data["ways"])})
+
+
+def post_light(what):
+    """{"id": of a row of the removed lights}"""
+    async def post(request):
+        wanted = (await body(request, "id"))["id"]
+        if type(wanted) is not str:
+            raise BadRequest("Choose a light.")
+        getattr(ready(request).removal, what)(wanted)
+        return web.json_response({"done": 1})
+    return post
 
 
 async def post_make(request):
@@ -91,5 +110,6 @@ async def post_restore(request):
     return web.json_response({"done": 1, "leftOut": left_out})
 
 
-ROUTES = {"bridges/add": post_add, "bridges/remove": post_remove, "backup/make": post_make, "backup/read": post_read, "backup/restore": post_restore,
+ROUTES = {"bridges/add": post_add, "bridges/remove": post_remove, "lights/remove": post_light_remove, "lights/add": post_light("add"), "lights/free": post_light("free"),
+          "backup/make": post_make, "backup/read": post_read, "backup/restore": post_restore,
           "start-over": post_clear}

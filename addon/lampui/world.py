@@ -180,9 +180,10 @@ def channel(value):
 class World:
     """Home Assistant's registries and states, seen from the bridges."""
 
-    def __init__(self, devices, entities, states, areas, services, scripts=None, show_prefix="", prefixes=None, added=None):
+    def __init__(self, devices, entities, states, areas, services, scripts=None, show_prefix="", prefixes=None, added=None, removed=None):
         """services: names in the esphome domain. scripts: script name -> {"description": ...}, if known.
-        added: device id -> "added" or "removed" (store.py); without it every bridge counts as added."""
+        added: device id -> "added" or "removed" (store.py); without it every bridge counts as added.
+        removed: what the user has removed from the app (removal.py)."""
         self.areas = {a["area_id"]: a["name"] for a in areas}
         self.services = frozenset(services)
         self.script_texts = scripts or {}
@@ -193,6 +194,7 @@ class World:
         self.prefix = {}             # device id -> name prefix of its actions
         self.free_prefixes = []
         self.lamps = {}              # entity id -> registry entry
+        self.removed = {}            # the same of the lights that the user has removed: nothing shows or commands them, but their numbers are not free
         self.sensors = {}            # device id -> {original name: entity id}
         self.bluetooth = {}          # entity id -> unique ID, of the lamps the add-on reaches with this computer's Bluetooth
         self.lights_of = {}          # device id -> its lights
@@ -208,8 +210,9 @@ class World:
         self._read(devices, entities, prefixes or {})
         for bridge in [b for b in self.bridges if not self._is_added(b, added or {})]:
             self._set_aside(bridge)
+        self.removed = {i: self.lamps.pop(i) for i in self._removed(removed or {})}
         self.found_entities = {e for f in self.found.values() for e in f["entities"]}
-        for entity_id, entity in self.lamps.items():
+        for entity_id, entity in self.every.items():
             self.lights_of.setdefault(entity["device_id"], []).append(entity_id)
 
     def _read(self, devices, entities, chosen):
@@ -258,6 +261,25 @@ class World:
         """The lights of this computer's Bluetooth are the add-on's own, because the user turned that on: they count until the user removes them."""
         return not added or added.get(bridge) == "added" or bridge not in added and self.own_radio(bridge)
 
+    @property
+    def every(self):
+        """All lights of the bridges, also those that the user has removed: for what is about lamp numbers."""
+        return {**self.lamps, **self.removed} if self.removed else self.lamps
+
+    def entity(self, entity_id):
+        return self.lamps.get(entity_id) or self.removed[entity_id]
+
+    def _removed(self, removed):
+        """The lights that are in this table. A light is known by its unique ID, since its name can go to another one. Home Assistant writes that ID
+        in an older and a newer form (light_ref), so a light with the same name and the other form is the same one."""
+        lights = {key.removeprefix("light:"): entry["uid"] for key, entry in removed.items() if key.startswith("light:")}
+        known = {uid for uid in lights.values() if uid}
+
+        def gone(entity_id):
+            uid, form = self.lamps[entity_id].get("unique_id"), lambda u: (light_ref(u) or (None,))[0]
+            return uid in known or entity_id in lights and (not uid or not lights[entity_id] or form(uid) != form(lights[entity_id]))
+        return [i for i in self.lamps if i not in self.bluetooth and gone(i)]
+
     def _set_aside(self, bridge):
         """Home Assistant has this bridge, and the user has not added it: it is only shown as found. No lamp, no action and no event of it counts."""
         own = self.own_radio(bridge)
@@ -288,7 +310,7 @@ class World:
 
     def reported(self, entity_id, store):
         """{"group": bool, "lights": [numbers]} as the bridge told it (esphome.fastcon_light_entity), or None."""
-        entity = self.lamps[entity_id]
+        entity = self.entity(entity_id)
         bridge = entity["device_id"]
         ref = self._ref(entity, entity.get("sub_device") or self.bridges.get(bridge) or {})
         return next((told for key in self._told_keys(bridge, ref) if (told := store["entities"].get(key))), None) if ref else None
@@ -342,7 +364,8 @@ class World:
         numbers = self.numbers(entity_id, store) if self.kind(entity_id, store) == "group" else []
         device_id = self.lamps[entity_id]["device_id"]
         found = [(n, self.lamp_by_number(device_id, n, store)) for n in numbers]
-        return [{"number": n, "id": i, "name": self.lamp_name(i) if i else None} for n, i in found] or None
+        gone = {self.number(i, store) for i, e in self.removed.items() if e["device_id"] in self.network(device_id)}
+        return [{"number": n, "id": i, "name": self.lamp_name(i) if i else None, **({"removed": True} if not i and n in gone else {})} for n, i in found] or None
 
     def with_members(self, lamps, store):
         """These lights and the lights of their members."""
@@ -446,7 +469,7 @@ class World:
                        devices=frozenset((i, self.lamps[i]["sub_device"]["id"]) for i in self.lamps if self.is_its_device(i)))
 
     def relevant(self, entity_id):
-        return entity_id in self.lamps or entity_id in self.watched_sensors() or entity_id in self.found_entities or self._own_script(entity_id) is not None
+        return entity_id in self.lamps or entity_id in self.removed or entity_id in self.watched_sensors() or entity_id in self.found_entities or self._own_script(entity_id) is not None
 
     def watched_sensors(self):
         return {e for sensors in self.sensors.values() for e in sensors.values()}
@@ -542,7 +565,7 @@ class World:
         return found
 
     def _own_entities(self, device_id):
-        return [*self.sensors[device_id].values(), *(i for i in self.lights_of.get(device_id, ()) if i in self.lamps)]
+        return [*self.sensors[device_id].values(), *(i for i in self.lights_of.get(device_id, ()) if i in self.lamps or i in self.removed)]
 
     def bridge_view(self, device_id):
         device = self.bridges[device_id]
@@ -600,7 +623,7 @@ class World:
     # -- lamps ---------------------------------------------------------------------------------------------------------
 
     def lamp_name(self, entity_id):
-        entity = self.lamps[entity_id]
+        entity = self.entity(entity_id)
         device, own = entity.get("sub_device") or {}, entity.get("original_name")
         friendly = self.states.get(entity_id, {}).get("attributes", {}).get("friendly_name")
         return str(entity.get("name") or (None if device and own == SLOT_LIGHT else own) or device.get("name_by_user") or device.get("name") or friendly or entity_id)
@@ -701,7 +724,7 @@ class World:
             return set(), None
         since, names = millis(state.get("last_changed")), set()
         # A name can have a comma itself.
-        for name in sorted({n for i, light in self.lamps.items() if light["device_id"] in self.network(device_id) and ", " in (n := self._own_name(i) or "")}, key=len, reverse=True):
+        for name in sorted({n for i, light in self.every.items() if light["device_id"] in self.network(device_id) and ", " in (n := self._own_name(i) or "")}, key=len, reverse=True):
             if f", {name}, " in f", {value}, ":
                 names.add(name)
                 value = f", {value}, ".replace(f", {name}, ", ", ").strip(", ")
@@ -771,8 +794,8 @@ class World:
 
     def number_taken(self, entity_id, number, store):
         """Whether another light of the same bridge has it. One of the linked bridge with this number is the same lamp."""
-        return any(self.number(other, store) == number and self.kind(other, store) != "group" for other, e in self.lamps.items()
-                   if other != entity_id and e["device_id"] == self.lamps[entity_id]["device_id"])
+        return any(self.number(other, store) == number and self.kind(other, store) != "group" for other, e in self.every.items()
+                   if other != entity_id and e["device_id"] == self.entity(entity_id)["device_id"])
 
     def ask_problem(self, entity_id, store):
         """Why the bridge cannot ask this lamp, or None."""
@@ -960,7 +983,7 @@ class World:
             "effectBy": None, "effects": [], "effect": None, "askedHolds": False, "ways": [], "used": entity_id, "pinned": None, "shownBy": "light", "notSame": [],
             "modes": {"known": False, "brightness": False, "color": False, "white": False, "warm": None, "mixedWhite": False},
             "shown": None, "shownAt": None, "asked": None, "said": None, "status": "unknown", "silentAt": None, "missed": None, "heardAt": None,
-            "rssi": None, "signals": [], "askProblem": "number", "sender": None,
+            "rssi": None, "signals": [], "askProblem": "number", "sender": None, "removal": None,
             "about": {"type": None, "typeText": None, "version": None, "caps": None, "group": None, "at": None}}
 
     def _signal(self, device_id, number, store):
@@ -998,7 +1021,7 @@ class World:
 
     def _own_name(self, entity_id):
         """The light's name in the firmware. One without a name of its own has that of its device."""
-        light = self.lamps[entity_id]
+        light = self.entity(entity_id)
         return light.get("original_name") or (light.get("sub_device") or self.bridges.get(light["device_id"]) or {}).get("name")
 
     @staticmethod

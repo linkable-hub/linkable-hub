@@ -126,7 +126,8 @@ class Pairing:
         there, store = self.hub.there(), self.hub.store
         bridges = self._may_reach(bridge)
         used = {number for number, _ in self._saved_at(bridges)}
-        used |= {n for i, l in there.lamps.items() if l["device_id"] in bridges for n in there.numbers(i, store)}      # typed by the user, or told by the bridge
+        used |= self.hub.removal.numbers(bridges)
+        used |= {n for i, l in there.every.items() if l["device_id"] in bridges for n in there.numbers(i, store)}      # typed by the user, or told by the bridge
         for b in bridges:
             used |= there.pairing_numbers(b) if b in there.bridges else set()
         for table, heard in ((store["info"], None), (store["stats"], "heardAt"), (store["reports"], "heardAt")):
@@ -560,7 +561,7 @@ class Pairing:
                 continue
             used, near = self.used_at(b), self._may_reach(b)
             unnumbered = sum(l["device_id"] in near and not there.numbers(i, self.hub.store) and there.kind(i, self.hub.store) != "group"
-                             for i, l in there.lamps.items())
+                             for i, l in there.every.items())
             bridges.append({"id": b, "name": there.bridge_name(b), "problem": self.bridge_problem(b), "used": sorted(used),
                             "elsewhere": {n: ids for n, ids in self.elsewhere(b).items() if n not in used},
                             "unnumbered": unnumbered})

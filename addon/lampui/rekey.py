@@ -169,7 +169,7 @@ class Rekey:
         known = {*there.bridges, *there.found}
         found = {b for l in network.lamps if l.bridge in known for b in there.network(l.bridge)} - set(there.found)
         lost = {l.number for l in network.lamps if l.bridge not in known}
-        for i, light in there.lamps.items() if lost else ():
+        for i, light in there.every.items() if lost else ():
             bridge = light["device_id"]
             if bridge in there.bridges and bridge not in found and not there.own_radio(bridge) and there.kind(i, store) != "group" \
                     and lost & set(there.numbers(i, store)) - self._paired(network, bridge):
@@ -645,7 +645,7 @@ class Rekey:
             left += [{"number": n, "name": None, "why": "unsure"} for n in sorted(set(network.unsure) - {l["number"] for l in left} - {l.number for l in network.lamps})]
             there, store, lights = self.hub.there(), self.hub.store, {}
             others = {n for x in self.hub.networks.all() if x.id != network.id for n in self.numbers(x)}
-            for i, l in there.lamps.items():
+            for i, l in there.every.items():
                 if l["device_id"] in change.bridges and not change.bridges[l["device_id"]].out and there.kind(i, store) != "group":
                     for n in set(there.numbers(i, store)) - mine - others:
                         lights.setdefault(n, there.lamp_name(i))

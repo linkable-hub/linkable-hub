@@ -27,7 +27,7 @@ KEY = bytes.fromhex("a1b2c3d4")
 JPEG = b"\xff\xd8" + b"\xff\xc0\x00\x0b\x08\x00\x10\x00\x20\x01\x01\x11\x00" + b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00" + b"\x12\x34" + b"\xff\xd9"
 MINE = {"order": ["light.oak_2", "light.oak_1"], "numbers": {"light.oak_1": 1, "light.oak_2": 2}, "kinds": {"light.all_oaks": "group"},
         "same": {"light.oak_1|light.step": "not"}, "pins": {"light.oak_1": 5}, "places": {"light.oak_1": {"x": .5, "y": .25}, NORTH: {"x": 0, "y": 1}},
-        "ground": {"light.oak_1": {"lat": 10.5, "lon": 20}}, "moved": {NORTH: 7}, "imagery": {"source": {"preset": "osm"}}, "prefixes": {}}
+        "ground": {"light.oak_1": {"lat": 10.5, "lon": 20}}, "moved": {NORTH: 7}, "imagery": {"source": {"preset": "osm"}}, "prefixes": {}, "removed": {}}
 READS = re.compile(r"ble_bridge_(north|south)_(fastcon_lamp_report|light_show_list)")
 
 

@@ -37,25 +37,32 @@ export const nothingAdded = title => ({top: topBar(title), body: h("div", {class
   h("a", {class: "primary", href: "#/add-bridge", k: "to-bridges"}, icon("add"), "Add bridge"))});
 
 // -- lights ----------------------------------------------------------------------------------------------------------------
-// What removing a light does, by what makes it. removal: "slot": the bridge added it by itself and can take it away. "config": it is in the ESPHome
-// configuration, so it only leaves the app. "network": the app made it from a saved network.
-const REMOVAL = {
-  slot: l => [`${l.bridge} forgets it and restarts.`, "The lamp is not reset: it keeps its number and key.", "BRMesh or another bridge may still control it."],
-  config: () => ["It leaves this app. Home Assistant keeps it.", "Add light brings it back."],
-  network: () => ["Home Assistant loses this light.", "The lamp is not reset: it keeps its number and key."],
-};
-
-export function removeLight(lamp, {act}, after) {
-  const kind = lamp.removal || (lamp.bluetooth ? "network" : "config");
-  confirmFirst(`Remove ${lamp.name}?`, REMOVAL[kind](lamp), "Remove", () => act.call("lights/remove", {id: lamp.id}).then(done => {
-    if (!done) return;
-    toast(`${lamp.name} removed.`);
-    after?.();
-  }));
+// What removing a light does, by what makes it (removal.py). slot: the bridge added the lamp by itself and can forget it. config: the light is in the
+// ESPHome configuration, so it only leaves the app. network: the app made it from a saved network. One lamp can have several of these.
+const these = names => names.join(" and ");
+export function removalLines({slot, config, network}) {
+  const gone = slot.length + network.length > 0;
+  return [
+    slot.length > 0 && (slot.length > 1 ? `${these(slot)} restart. Their lamps don't react for about a minute.` : `${slot[0]} restarts. Its lamps don't react for about a minute.`),
+    !gone ? "It leaves this app. Home Assistant keeps it." : config.length ? `Home Assistant keeps only the light of ${these(config)}.` : "Home Assistant loses this light, too.",
+    gone ? `The lamp keeps its number and key.${config.length || network.length ? " Add light brings it back." : " To add it again, reset and pair it."}` : "Add light brings it back."].filter(Boolean);
 }
 
-// The lights that the user has removed, to get them back.
+export function removeLight(lamp, {act}, after) {
+  const r = lamp.removal;
+  if (!r) return null;
+  return h("div", {class: "links"}, h("button", {type: "button", class: "plain bad", k: "remove", disabled: Boolean(r.problem), onclick: () =>
+    confirmFirst(`Remove ${lamp.name}?`, removalLines(r), "Remove", () => act.call("lights/remove", {id: lamp.id, ways: r.ways}).then(done => {
+      if (!done) return;
+      toast(done.restarts.length ? `${lamp.name} leaves when ${these(done.restarts)} ${done.restarts.length > 1 ? "have" : "has"} restarted.` : `${lamp.name} removed.`);
+      after?.();
+    }))}, "Remove light"), r.problem && h("p", {class: "quiet"}, r.problem));
+}
+
+// The lights that the user has removed, to get them back. One that left a lamp slot only keeps its number, until the user gives that free.
 export const removedLights = ({view, act}) => view.removedLights?.length > 0 && card(null, h("h2", null, "Removed lights"),
-  h("ul", {class: "again"}, view.removedLights.map(l => h("li", null, h("span", null, l.name, h("small", null, l.bridge)),
-    h("button", {type: "button", class: "plain", k: `back-${l.id}`, "aria-label": `Add ${l.name}`, onclick: () => act.call("lights/add", {id: l.id})
-      .then(done => done && toast(`${l.name} added.`))}, "Add")))));
+  h("ul", {class: "again"}, view.removedLights.map(l => h("li", null, h("span", null, l.name, h("small", null, l.number ? `${l.bridge}, number ${l.number}` : l.bridge)),
+    l.number ? h("button", {type: "button", class: "plain", k: `free-${l.id}`, "aria-label": `Free number ${l.number} of ${l.name}`, onclick: () => confirmFirst(`Free number ${l.number}?`,
+      [`Only if ${l.name} was reset or is gone. Else two lamps react to one number.`], "Free number", () => act.call("lights/free", {id: l.id}).then(done => done && toast(`Number ${l.number} is free.`)))}, "Free number")
+      : h("button", {type: "button", class: "plain", k: `back-${l.id}`, "aria-label": `Add ${l.name}`, onclick: () => act.call("lights/add", {id: l.id})
+        .then(done => done && toast(`${l.name} added.`))}, "Add")))));

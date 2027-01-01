@@ -103,7 +103,7 @@ class AllowList(unittest.TestCase):
                 "fastcon_pair_device": {"light_id": 1, "seconds": 60, "device_id": "0" * 12, "force": False}, "fastcon_stop_pairing": {},
                 "fastcon_clear_pairing": {}, "fastcon_delivery_cancel": {"light_ids": [1]}, "fastcon_send_from": {"light_id": 1, "from": "other"},
                 "fastcon_pairing_mode": {"mode": "ask", "minutes": 0}, "fastcon_offer_accept": {"lamp": "0" * 12, "light_id": 1, "name": ""},
-                "fastcon_offer_ignore": {"lamp": "0" * 12}}
+                "fastcon_offer_ignore": {"lamp": "0" * 12}, "fastcon_slot_remove": {"light_id": 1}}
         for name in names - set(good):
             for data in good.values():
                 with self.assertRaises(Refused, msg=name):
@@ -115,7 +115,7 @@ class AllowList(unittest.TestCase):
                                                "fastcon_lamp_report", "fastcon_effect", "lamp_show_pick", "lamp_show_stop", "light_show_stop",
                                                "lamp_show_pause", "lamp_show_resume", "lamp_show_list", "light_show_start", "light_show_pause", "light_show_resume", "light_show_list",
                                                "fastcon_pair_device", "fastcon_stop_pairing", "fastcon_clear_pairing", "fastcon_delivery_cancel", "fastcon_send_from",
-                                               "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore"})
+                                               "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore", "fastcon_slot_remove"})
         self.assertEqual(set(LIGHT_FIELDS), {"brightness", "white", "color_temp_kelvin", "rgb_color"})
 
     def test_only_what_exists(self):
@@ -1338,7 +1338,8 @@ class Rest(unittest.TestCase):
                 "bluetooth": {"light.own": "linkable_hub_bluetooth_garden_5"},
                 "running": {"light.a": {"preset": "r_jump", "speed": 5, "at": 5, "look": {"on": True, "brightness": 5, "color": None}}},
                 "same": {"light.a|light.b": "same", "light.a|light.c": "not"}, "pins": {"light.a": 5}, "chosen": {"light.b": 5},
-                "ground": {"light.a": {"lat": -40.5, "lon": 180}}, "moved": {"d": 5}, "imagery": {"source": {"preset": "usgs"}}, "lengths": {"d/main": 70}}
+                "ground": {"light.a": {"lat": -40.5, "lon": 180}}, "moved": {"d": 5}, "imagery": {"source": {"preset": "usgs"}}, "lengths": {"d/main": 70},
+                "removed": {"light:light.a": {"of": "light.a", "name": "A", "bridge": "B", "uid": None}, "slot:d/5": {"of": "light.b", "name": "", "bridge": "B", "uid": "x"}}}
         store = Store()
         store.load(copy.deepcopy(good))
         self.assertEqual(store.data, good)                                       # nothing good is lost
@@ -1417,6 +1418,8 @@ class Rest(unittest.TestCase):
         for file in set((HERE.parent.parent / "addon/web").glob("*.js")) - {HERE.parent.parent / "addon/web/leaflet.js"}:       # test_satellite.py looks at that one
             for word in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "http://", "https://"):
                 text = file.read_text(encoding="utf-8").replace("http://www.w3.org/2000/svg", "")
+                if file.name == "add.js":                        # a link that the user can tap. The page itself loads nothing from there
+                    text = text.replace('const SETUP = "https://github.com/linkable-hub/linkable-hub#quick-start";', "")
                 self.assertNotIn(word, text, file.name)
 
 

@@ -21,7 +21,7 @@ MAX_TEXT = 16 * 1024 * 1024      # the largest picture takes 7 MB of it with a p
 MAX_ENTRIES = 5000               # of one table: far more than a home has, and the page still opens quickly
 MAX_ID, MAX_VALUE = 600, 255     # two entity IDs have room in one ID; an address of a map service has its own limit (imagery.py)
 # What only the user can tell. The rest of saved.json is what bridges and lamps told: they tell it again, and by then it may have changed.
-MINE = ("order", "numbers", "kinds", "prefixes", "same", "pins", "places", "ground", "moved", "imagery")
+MINE = ("order", "numbers", "kinds", "prefixes", "same", "pins", "places", "ground", "moved", "imagery", "removed")
 
 __all__ = ["MAX_TEXT", "MINE", "Backup", "NeedsPassword", "TooLarge", "read", "write"]
 

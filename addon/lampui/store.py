@@ -18,7 +18,8 @@ EMPTY = {"bridges": {},          # which bridges the page shows: "added" or "rem
          "same": {}, "pins": {}, "chosen": {},
          "places": {},                # on the picture of the property: lamp or bridge -> its place, as parts of the width and height
          # The satellite map: lamp or bridge -> latitude and longitude, when a bridge was really moved, and {"source": the map service} if the user turned it on
-         "ground": {}, "moved": {}, "imagery": {}}
+         "ground": {}, "moved": {}, "imagery": {},
+         "removed": {}}               # lights that the user has removed from the app, and the numbers that their lamps keep (removal.py)
 VERDICTS = ("confirmed", "different", "asking", "no_answer", "unknown")
 MEMBERS_MAX = 255
 
@@ -109,10 +110,16 @@ def _running(value):
             and (value["look"] is None or type(value["look"]) is dict and "at" not in value["look"] and _look({**value["look"], "at": 0})))
 
 
+def _removed(value):
+    """of: the light that stood for the lamp. Everything that was removed with it has the same."""
+    return (type(value) is dict and set(value) == {"of", "name", "bridge", "uid"} and all(_text(value[k]) and len(value[k]) <= 300 for k in ("of", "name", "bridge"))
+            and _maybe(lambda v: _text(v) and len(v) <= 600, value["uid"]))
+
+
 ENTRY = {"bridges": lambda v: v in ("added", "removed"), "numbers": lambda v: _whole(v, 1, 255), "kinds": lambda v: v in ("lamp", "group"), "prefixes": _text, "partners": _text, "stats": _stats, "info": _info,
          "replies": lambda v: _look(v) and len(v) == 4, "asked": _look, "reports": _report, "earlier": _time, "entities": good_entity,
          "running": _running, "lengths": lambda v: _whole(v, 1, 86_400), "bluetooth": _text, "same": lambda v: v in ("same", "not"), "pins": _time, "chosen": _time, "places": good_place,
-         "ground": good_spot, "moved": _time, "imagery": imagery.good_source}
+         "ground": good_spot, "moved": _time, "imagery": imagery.good_source, "removed": _removed}
 
 
 def clean(saved):

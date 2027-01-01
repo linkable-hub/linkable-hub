@@ -49,6 +49,7 @@ class Allowed:
     pair: tuple | None = None            # (action name prefix, lamp number, device ID) that may be paired right now
     force: bool = False                  # that lamp keeps its number, which the bridge has with another key
     offer: tuple | None = None           # (action name prefix, device ID) of the offered lamp the user has just answered
+    slot: tuple | None = None            # (action name prefix, lamp number) of the lamp that the user has just removed
     devices: frozenset = frozenset()     # (light, its own device) for every light whose area Home Assistant keeps at that device; never a bridge
     key: Call | None = field(default=None, repr=False)      # the one call about keys that may be made right now
 
@@ -72,6 +73,7 @@ def _light_ids(v):
 
 NOBODY = "0" * 12            # no lamp has this device ID: the bridge lists who answers and pairs none
 PAIR = "fastcon_pair_device"
+SLOT_REMOVE = "fastcon_slot_remove"
 MINUTES_MAX = 1440           # an automatic run of a bridge
 OFFER_NAME_MAX = 64
 
@@ -108,6 +110,8 @@ BRIDGE_ACTIONS = {
     "fastcon_pairing_mode": {"mode": lambda v: type(v) is str and v in ("never", "ask", "auto"), "minutes": _int(0, MINUTES_MAX)},
     "fastcon_offer_accept": {"lamp": _device_id, "light_id": _int(1, 255), "name": lambda v: type(v) is str and len(v) <= OFFER_NAME_MAX},
     "fastcon_offer_ignore": {"lamp": _device_id},
+    # The bridge forgets a lamp in a lamp slot, and restarts. Sends nothing to the lamp. Needs Allowed.slot too.
+    SLOT_REMOVE: {"light_id": _int(1, 255)},
 }
 # The same for the bridge's keys. These need Allowed.key too.
 KEY_ACTIONS = {
@@ -196,6 +200,8 @@ def _check_bridge(call, allowed):
                 raise Refused("force")
             if action.startswith("fastcon_offer_") and (prefix, call.data["lamp"]) != allowed.offer:
                 raise Refused("not the lamp the user has answered")
+            if action == SLOT_REMOVE and (prefix, call.data["light_id"]) != allowed.slot:
+                raise Refused("not the lamp the user has removed")
             if action in KEY_ACTIONS and call != allowed.key:
                 raise Refused("not a step of a key change")
             return

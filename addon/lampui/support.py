@@ -186,7 +186,8 @@ ACTS = {"fastcon_query_state": "asked for the state of", "fastcon_lamp_info": "r
         "fastcon_delivery_cancel": "told to stop resending to", "fastcon_send_from": "told which bridge sends for", "fastcon_set_key": "got another key", "fastcon_use_key": "told which key new lamps get",
         "fastcon_set_light_kvno": "told which key to use for", "fastcon_forget_key": "told to forget a key", "fastcon_verify_key": "asked with one key only",
         "fastcon_pair_device": "pairing started for", "fastcon_stop_pairing": "pairing stopped", "fastcon_clear_pairing": "pairing list cleared",
-        "fastcon_pairing_mode": "told what to do with new lamps", "fastcon_offer_accept": "told to add a new lamp", "fastcon_offer_ignore": "told to ignore a new lamp"}
+        "fastcon_pairing_mode": "told what to do with new lamps", "fastcon_offer_accept": "told to add a new lamp", "fastcon_offer_ignore": "told to ignore a new lamp",
+        "fastcon_slot_remove": "told to forget"}
 REASONS = {"no_reply": "no reply", "no_readback": "this lamp cannot be read back", "changed_elsewhere": "changed by something else", "replaced": "replaced by a newer command",
            "superseded": "replaced by a newer command", "action": "asked to stop", "queue_full": "too many at once"}
 # Why a lamp that several bridges reach goes through another one (twins.WHY), and why two lights are one lamp (twins.Twins.why)
