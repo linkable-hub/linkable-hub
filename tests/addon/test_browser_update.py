@@ -239,6 +239,23 @@ class Update(unittest.TestCase):
         self.assertEqual([page.get_by_label(n).input_value() for n in ("Address of the bridge", "Encryption key or OTA password")], ["ble-bridge-south" + ".local", ""])
         self.problems = [p for p in self.problems if "409" not in p]
 
+    def test_the_answer_to_the_start_is_lost(self):
+        self.home()
+        page = self.open(f"#/update/{SOUTH}")
+        self.ready(page)
+        page.get_by_label("Encryption key or OTA password").fill("made-up")
+        def lost(route):
+            route.fetch()                                                            # the add-on begins, the page hears nothing
+            route.abort()
+        page.route("**/api/update/start", lost)
+        page.get_by_role("button", name="Continue").click()
+        self.yes(page, "Install")
+        expect(page.get_by_role("heading", name="Installed", exact=True)).to_be_visible(timeout=20000)
+        expect(page.get_by_text("Choose the file")).to_be_visible()
+        self.ready(page)
+        self.assertEqual(page.get_by_label("Encryption key or OTA password").input_value(), "")
+        self.problems = [p for p in self.problems if "ERR_FAILED" not in p]
+
     def test_an_install_on_another_bridge(self):
         self.home()
         page = self.open("#/update/dev-north")

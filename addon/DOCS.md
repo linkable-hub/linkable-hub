@@ -87,7 +87,8 @@ Device Builder has this bridge. For a beta, put `refresh: 0s` under the source. 
   runs but can't join your Wi-Fi, they don't: then you need a USB cable.
 - It doesn't start during a light show on that bridge, a pairing, a key change or another install.
 - If the add-on stops while it sends, the bridge keeps the firmware it has. Start again.
-- The file, the key and the password are in memory only, and gone when it is sent, when you leave the page, or after 15 minutes.
+- The file, the key and the password are in memory only, and gone when the file is sent or you leave the page. A file that isn't installed is dropped
+  after 15 minutes too.
 
 ## Backup and start over
 

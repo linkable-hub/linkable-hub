@@ -123,6 +123,7 @@ export function updatePage(ctx, id) {
   const mine = job?.bridge === id ? job : null, newest = b.firmware?.newest || view.version;
   const gone = watched && watched !== job?.id;
   if (job) watched = mine?.active ? job.id : null;
+  if (mine?.active && form.file) { ticket = null; form = empty(); }        // it has begun, even if the answer to the start was lost
   return {top, body: h("div", {class: "page update"},
     mine && progress(mine, b, ctx),
     gone && !job && card({class: "card note", role: "alert"}, icon("warn"), h("div", null, h("h2", null, "The add-on was restarted"),
