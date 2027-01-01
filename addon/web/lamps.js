@@ -60,11 +60,10 @@ function notes(view, lights, silent, unheard, has, act) {
   const asked = lights.filter(l => silent.includes(l) || l.heardAt).length;
   return [silent.length > 1 && h("div", {class: "tell"}, h("p", null, `${silent.length} of ${count(asked, "lamp")} didn't answer the last question.`),
     h("button", {type: "button", class: "plain", k: "again", onclick: () => act.ask(silent.map(l => l.id))}, "Ask again")),
-  unheard.length > 1 && h("p", {class: "tell"}, `${unheard.length} lamps were asked, but no bridge says that it listened for the answer. The documentation says how to turn that on (query_listen).`),
+  unheard.length > 1 && h("p", {class: "tell"}, `${unheard.length} lamps asked, but maybe no bridge listened (query_listen).`),
   sameNote(view),
   !has.signal && lights.length > 0 && h("p", {class: "tell quiet"}, view.reports
-    ? "No signal is known right now. It shows up when a bridge next hears a lamp."
-    : "No signal is known yet. The bridges need newer firmware to report it.")];
+    ? "No signal known right now" : "No signal known. Needs newer bridge firmware.")];
 }
 
 export function lampsPage({view, now, render, act, go}) {
@@ -117,8 +116,8 @@ export function lampsPage({view, now, render, act, go}) {
         [[null, "All areas"], ...areas.slice(1)], list.area, v => set({area: v})), "area"),
       filters.map(([id, text]) => chip(text, list.filter === id, () => set({filter: list.filter === id ? null : id}))));
 
-  const body = !lights.length ? h("p", {class: "empty"}, "Home Assistant has no light of a LinkaBLE Hub bridge yet.")
-    : [notes(view, lights, silent, unheard, has, act), !lamps.length ? h("p", {class: "empty"}, "No lamp matches.")
+  const body = !lights.length ? h("p", {class: "empty"}, "No lights yet")
+    : [notes(view, lights, silent, unheard, has, act), !lamps.length ? h("p", {class: "empty"}, "No match")
       : style === "table" ? table(lamps, show)
       : h("ul", {class: `cards ${style}`}, lamps.map(l => cardOf(l, show)))];
 

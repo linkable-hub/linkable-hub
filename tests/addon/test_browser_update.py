@@ -76,9 +76,9 @@ class Update(unittest.TestCase):
                 page.get_by_label("Encryption key or OTA password").fill("made-up")
                 shot("3-file")
                 page.get_by_role("button", name="Continue").click()
-                expect(page.get_by_role("dialog").get_by_text("the lamps of this bridge can't be controlled")).to_be_visible()
-                expect(page.get_by_role("dialog").get_by_text("The bridge was found at ble-bridge-south" + ".local.")).to_be_visible()
-                expect(page.get_by_role("dialog").get_by_text("The device at this address did not say its name")).to_have_count(0)
+                expect(page.get_by_role("dialog").get_by_text("Its lamps don't react for about a minute.")).to_be_visible()
+                expect(page.get_by_role("dialog").get_by_text("you need a USB cable")).to_be_visible()
+                expect(page.get_by_role("dialog").get_by_text("did not say its name")).to_have_count(0)
                 expect(page.locator("[data-k=next]")).to_have_text("Continue")       # nothing goes on behind it
                 page.get_by_role("dialog").locator("[aria-disabled]").wait_for(state="detached")
                 if os.environ.get("SHOTS"):
@@ -93,10 +93,10 @@ class Update(unittest.TestCase):
                 page.evaluate("location.hash = '#/bridges'")
                 expect(page.locator(".todo", has_text=re.compile(r"Installing firmware"))).to_be_visible()
                 page.locator(".todo", has_text="Installing firmware").click()
-                expect(page.get_by_role("heading", name="Waiting for the bridge to start again…")).to_be_visible(timeout=12000)
+                expect(page.get_by_role("heading", name="Waiting for the bridge to restart…")).to_be_visible(timeout=12000)
                 shot("6-restarting")
                 expect(page.get_by_role("heading", name="Installed", exact=True)).to_be_visible(timeout=12000)
-                expect(page.get_by_text("BLE Bridge South is back with the new firmware 0.2.0-beta.4.")).to_be_visible()
+                expect(page.get_by_text("BLE Bridge South runs the new firmware 0.2.0-beta.4.")).to_be_visible()
                 shot("7-installed")
                 self.assertEqual([s["secret"] for s in self.sent("update/start")], ["made-up"])
                 self.assertEqual(page.evaluate("JSON.stringify([{...localStorage}, {...sessionStorage}])").count("made-up"), 0)
@@ -106,13 +106,13 @@ class Update(unittest.TestCase):
                 expect(page.get_by_text("is available")).to_have_count(0)
 
     def test_how_else_it_ends(self):
-        for plan, secret, title, text in (({"end": "other"}, "", "Not installed", "but not with the firmware from the file"),
-                                          ({"end": "lost"}, "", "The bridge did not come back", "Unplug it, wait 10 seconds"),
-                                          ({"password": "made-up"}, "wrong", "Not installed", "did not take the key or password")):
+        for plan, secret, title, text in (({"end": "other"}, "", "Not installed", "probably went back to its old firmware"),
+                                          ({"end": "lost"}, "", "The bridge is gone", "Still gone? Use a USB cable."),
+                                          ({"password": "made-up"}, "wrong", "Not installed", "Wrong key or password")):
             with self.subTest(title=title, text=text):
                 self.home(**plan)
                 page = self.open(f"#/update/{SOUTH}")
-                expect(page.get_by_text("Home Assistant knows of no Device Builder")).to_be_visible()
+                expect(page.get_by_text("Device Builder not found in Home Assistant.")).to_be_visible()
                 self.choose(page, firmware(size=100_000))
                 self.fill(page, secret)
                 self.yes(page, "Install")
@@ -124,8 +124,8 @@ class Update(unittest.TestCase):
     def test_files_that_do_not_fit(self):
         self.home()
         page = self.open(f"#/update/{SOUTH}")
-        for data, text in ((factory(firmware()), "This is the factory file"), (firmware(node="garden-shed"), "This file is for another bridge: garden-shed."), (b"hello", "not firmware"),
-                           (firmware()[:-100], "not complete"), (bytes(8 * 1024 * 1024 + 1), "too large")):
+        for data, text in ((factory(firmware()), "This file is for the USB cable"), (firmware(node="garden-shed"), "This file is for garden-shed, not for"), (b"hello", "not ESP32 bridge firmware"),
+                           (firmware()[:-100], "not complete"), (bytes(8 * 1024 * 1024 + 1), "Too large")):
             self.choose(page, data)
             expect(page.locator("#toast")).to_contain_text(text)
             expect(page.get_by_role("button", name="Continue")).to_have_count(0)
@@ -138,7 +138,7 @@ class Update(unittest.TestCase):
         self.choose(page, firmware())
         page.get_by_label("Address of the bridge").fill("other")
         self.fill(page)
-        expect(page.locator("#toast")).to_contain_text("There is another device at this address.")
+        expect(page.locator("#toast")).to_contain_text("Another device has this address.")
         page.get_by_label("Address of the bridge").fill("quiet")
         page.get_by_role("button", name="Continue").click()
         expect(page.get_by_role("dialog").get_by_text("did not say its name")).to_be_visible()
@@ -161,7 +161,7 @@ class Update(unittest.TestCase):
         self.choose(page, firmware(node="ble-bridge-north", version="0.1.0", chip=9))
         expect(page.get_by_text("Older than now")).to_be_visible()
         page.get_by_role("button", name="Continue").click()
-        expect(page.get_by_role("dialog").get_by_text("This is an older version than the one that runs now")).to_be_visible()
+        expect(page.get_by_role("dialog").get_by_text("Older than the version that runs now")).to_be_visible()
 
     def ready(self, page, **kind):
         self.choose(page, firmware(**kind))
@@ -201,7 +201,7 @@ class Update(unittest.TestCase):
         expect(page.get_by_role("heading", level=1)).to_have_text("North bridge")
         with page.expect_response("**/api/update/forget"):
             go_on()
-        expect(page.get_by_text("Choose the file")).to_be_visible()
+        expect(page.get_by_text("Choose file")).to_be_visible()
         expect(page.get_by_role("button", name="Continue")).to_have_count(0)
         page.evaluate(f"location.hash = '#/update/{SOUTH}'")
         self.ready(page)
@@ -234,7 +234,7 @@ class Update(unittest.TestCase):
         page.get_by_role("button", name="Continue").click()
         self.yes(page, "Install")
         expect(page.get_by_role("heading", name="Installed", exact=True)).to_be_visible(timeout=20000)
-        expect(page.get_by_text("Choose the file")).to_be_visible()
+        expect(page.get_by_text("Choose file")).to_be_visible()
         self.ready(page)
         self.assertEqual([page.get_by_label(n).input_value() for n in ("Address of the bridge", "Encryption key or OTA password")], ["ble-bridge-south" + ".local", ""])
         self.problems = [p for p in self.problems if "409" not in p]
@@ -251,7 +251,7 @@ class Update(unittest.TestCase):
         page.get_by_role("button", name="Continue").click()
         self.yes(page, "Install")
         expect(page.get_by_role("heading", name="Installed", exact=True)).to_be_visible(timeout=20000)
-        expect(page.get_by_text("Choose the file")).to_be_visible()
+        expect(page.get_by_text("Choose file")).to_be_visible()
         self.ready(page)
         self.assertEqual(page.get_by_label("Encryption key or OTA password").input_value(), "")
         self.problems = [p for p in self.problems if "ERR_FAILED" not in p]
@@ -261,9 +261,9 @@ class Update(unittest.TestCase):
         page = self.open("#/update/dev-north")
         def other(view):
             view["install"] = {"id": "1", "bridge": SOUTH, "name": "BLE Bridge South", "state": "sending", "percent": 40, "text": None, "before": None, "active": True, "file": {"version": None}}
-            view["installs"]["dev-north"]["problem"] = "New firmware is being installed on BLE Bridge South. Wait until that is done."
+            view["installs"]["dev-north"]["problem"] = "BLE Bridge South is being updated. Wait for that."
         self.altered(page, other)
-        expect(page.get_by_text("New firmware is being installed on BLE Bridge South.")).to_be_visible(timeout=8000)
+        expect(page.get_by_text("BLE Bridge South is being updated. Wait for that.")).to_be_visible(timeout=8000)
         expect(page.get_by_text("Sending the firmware…")).to_have_count(0)
         expect(page.locator("input[type=file]")).to_be_disabled()
         page.evaluate("location.hash = '#/bridges'")
@@ -280,7 +280,7 @@ class Update(unittest.TestCase):
         expect(page.locator("input[type=file]")).to_be_disabled()
 
     def test_the_steps_for_device_builder(self):
-        for newest, version, want, others in (("0.2.0", "0.2.0-beta.4", "has to be v0.2.0, in every place", 0), ("0.3.0-beta.1", "0.2.0", "has to be beta, in every place", 1), ("0.2.0", None, "has to be v0.2.0,", 0)):
+        for newest, version, want, others in (("0.2.0", "0.2.0-beta.4", "Set linkable-hub to v0.2.0 everywhere", 0), ("0.3.0-beta.1", "0.2.0", "Set linkable-hub to beta everywhere", 1), ("0.2.0", None, "Set linkable-hub to v0.2.0", 0)):
             with self.subTest(newest=newest, version=version):
                 self.home()
                 page = self.open("#/bridges")
@@ -289,11 +289,11 @@ class Update(unittest.TestCase):
                 page.evaluate(f"location.hash = '#/update/{SOUTH}'")
                 expect(page.get_by_text(want)).to_be_visible()
                 expect(page.get_by_text("refresh: 0s")).to_have_count(others)
-                expect(page.get_by_text("add linkable_firmware to the components:")).to_have_count(int(version is None))
+                expect(page.get_by_text("Add linkable_firmware, too.")).to_have_count(int(version is None))
                 self.looks_right(page, f"9-steps-{newest}-{version}")
 
     def test_when_nobody_can_tell(self):
-        for now, before, text in (("0.2.0-beta.4", "0.2.0-beta.4", "it says 0.2.0-beta.4, as before."), ("0.2.0-beta.4", "0.1.0", "it says 0.2.0-beta.4."), (None, None, "it does not say its version.")):
+        for now, before, text in (("0.2.0-beta.4", "0.2.0-beta.4", "it says 0.2.0-beta.4, as before."), ("0.2.0-beta.4", "0.1.0", "it says 0.2.0-beta.4."), (None, None, "no version reported.")):
             with self.subTest(now=now, before=before):
                 self.home()
                 page = self.open(f"#/update/{SOUTH}")
@@ -302,28 +302,28 @@ class Update(unittest.TestCase):
                     next(b for b in view["bridges"] if b["id"] == SOUTH)["firmware"]["version"] = now
                 self.altered(page, unsure)
                 expect(page.get_by_role("heading", name="The bridge is back")).to_be_visible(timeout=8000)
-                expect(page.get_by_text("can't tell whether it runs the firmware from the file: " + text)).to_be_visible()
+                expect(page.get_by_text("Maybe with the new firmware: " + text)).to_be_visible()
 
     def test_what_the_page_says_by_itself(self):
         self.home()
         page = self.open(f"#/update/{SOUTH}")
         self.choose(page, bytes(8 * 1024 * 1024 + 1))
-        expect(page.locator("#toast")).to_contain_text("This file is too large for a bridge.")
+        expect(page.locator("#toast")).to_contain_text("Too large. At most 8 MB.")
         page.wait_for_timeout(300)
         self.assertEqual(self.sent("update/read"), [])                              # it does not even leave the browser
         self.ready(page, version=None)
-        expect(page.get_by_text("The file does not say a LinkaBLE version.")).to_be_visible()
+        expect(page.get_by_text("No LinkaBLE version in this file")).to_be_visible()
         self.ready(page)
-        expect(page.get_by_text("The file does not say a LinkaBLE version.")).to_have_count(0)
+        expect(page.get_by_text("No LinkaBLE version in this file")).to_have_count(0)
         title, text = page.evaluate("[document.querySelector('.update h2'), document.querySelector('.update p')].map(n => { const s = getComputedStyle(n); return [parseFloat(s.fontSize), +s.fontWeight]; })")
         self.assertTrue(title[0] > text[0] and title[1] > text[1], (title, text))
         page.evaluate("location.hash = '#/bridges'")
         self.altered(page, lambda view: next(b for b in view["bridges"] if b["id"] == SOUTH).update(bluetooth=True))
         page.get_by_role("button", name="Details of BLE Bridge South").click()
-        expect(page.get_by_text("The Bluetooth adapter of the computer")).to_be_visible(timeout=8000)
+        expect(page.get_by_text("Bluetooth of the Home Assistant computer")).to_be_visible(timeout=8000)
         expect(page.get_by_role("link", name="Install firmware")).to_have_count(0)
         page.evaluate(f"location.hash = '#/update/{SOUTH}'")
-        expect(page.get_by_text("This bridge is not there any more.")).to_be_visible()
+        expect(page.get_by_text("This bridge is gone")).to_be_visible()
 
     def test_the_add_on_starts_again_in_the_middle(self):
         self.home()
@@ -333,7 +333,7 @@ class Update(unittest.TestCase):
         self.yes(page, "Install")
         expect(page.get_by_role("heading", name="Sending the firmware…")).to_be_visible()
         self.home()                                                                   # another one, which knows nothing of it
-        expect(page.get_by_role("heading", name="The add-on was restarted")).to_be_visible(timeout=10000)
+        expect(page.get_by_role("heading", name="The app was restarted")).to_be_visible(timeout=10000)
 
 
 if __name__ == "__main__":

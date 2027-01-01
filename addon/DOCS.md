@@ -22,8 +22,8 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
 - **Lights:** single lamps as cards in three sizes, or as a table when the window is wide enough, with search, filters and sorting.
   Choose several lamps to switch them together or put them into an area.
 - **A page per lamp:** state, brightness, color and white at the top, then what the lamp is and its signal at each bridge. Arrows show the details, such as
-  what you asked for and what the lamp said. "The lamp shows what you asked for" is about a command from this page, and "something else than you asked for" stands
-  there only if the lamp's answer contradicts that command. "What its bridge expects" is about everything else: a command from Home Assistant after yours, the state from
+  what you asked for and what the lamp said. "The lamp confirmed this" is about a command from this page, and "The lamp shows something else" stands
+  there only if the lamp's answer contradicts that command. "The lamp matches its bridge" or "differs from its bridge" is about everything else: a command from Home Assistant after yours, the state from
   before the bridge restarted, or a color when you only asked for "On".
 - **Groups:** lights that stand for several lamps, one row each with On and Off, its lamps and how many of them are confirmed. The arrow shows what each lamp does.
 - **Effects:** colors that change by themselves inside each lamp, without the bridge. Choose a group or single lamps, an effect and a speed; Stop sends the look from before the effect.
@@ -71,6 +71,7 @@ real bridge yet.** Home Assistant itself doesn't offer these updates: it only lo
 
 **With ESPHome Device Builder,** if the bridge's configuration is there: the page shows what to change and has a link, if Home Assistant knows that
 Device Builder has this bridge. For a beta, put `refresh: 0s` under the source. Without it, ESPHome may build from a copy that is up to a day old.
+If the configuration doesn't use our packages, add `linkable_firmware:` too. Else the bridge can't tell its version.
 
 **From a file** that you built yourself, over Wi-Fi:
 
@@ -205,8 +206,8 @@ bridge to see its board and version.
 - **Gaps in a line:** the lamp answered none of at least 5 questions that lamps don't pass on, but did answer others. So this bridge reaches it only through
   other lamps. Bridges rarely ask this way by themselves, so for most lamps nobody knows, and the line has no gaps.
 - **Gray:** the bridge is offline, or its numbers are more than an hour old.
-- **Not heard since the bridge started:** a bridge forgets its counts when it restarts. The add-on remembers when that bridge last heard the lamp, and
-  shows the time. "Not in its current counts": it heard the lamp once, but its counts say nothing about it, and nobody knows why. "Never heard" means that the add-on has no record of it at all.
+- **Not heard since restart:** a bridge forgets its counts when it restarts. The add-on remembers when that bridge last heard the lamp, and
+  shows the time. "Not counted now": it heard the lamp once, but its counts say nothing about it, and nobody knows why. "Never heard" means that the add-on has no record of it at all.
 - **One bridge:** pick it above the map. Then the map, the panel and the table show only what this bridge measured itself. Lamps that it never heard, as
   far as the add-on knows, or not since it started, are below the line. Lamps that only bridges without a link to it have are left out: it can't know them.
 - **The place of a lamp in the diagram:** next to the bridge that hears it best. The map shows no distances and no rooms. An answer may have been passed on by another
@@ -245,7 +246,7 @@ service there. **The map pictures come from that service. It learns your interne
 | OpenStreetMap | The whole world. A drawn map, no photos: streets, and in many places the houses | Free within its [rules](https://operations.osmfoundation.org/policies/tiles/), with the credit that the map shows. It can turn a user away who loads very much |
 | Another map service | What it offers | You need the right to use it. Its pages say so |
 
-- **Another map service:** type a tile address with `{z}`, `{x}` and `{y}`, or a WMS address with `layers=`, and whose pictures these are. It has to begin with
+- **Another map service:** type a tile address with `{z}`, `{x}` and `{y}`, or a WMS address with `layers=`, and the copyright line that the map has to show. It has to begin with
   https. An address in your home network is only for a map server of your own. The service must also let other web pages read its pictures (CORS). Many WMS servers don't; then the map says that no pictures come.
   If the address has a key of yours in it, that key is in the backups, too.
 - **Start:** the map opens at the home location of Home Assistant (Settings, System, General). The add-on has no location of its own. If there is none, move the map to your home.
@@ -287,7 +288,7 @@ Open the network, or the lamp's page. Tick several lamps to remove them together
   reacts to the BRMesh app or another bridge. To reset a lamp, delete it in the BRMesh app.
 - Its number stays reserved. It is under "Off the list", where you can put it back at any time.
   The old number of a lamp that got another one by an import is there too.
-- "This lamp was reset or thrown away" frees the number. If the lamp still has it, it reacts together with the next lamp that gets it.
+- "Free the number" is for a lamp that was reset or thrown away, and can't be undone. If the lamp still has it, it reacts together with the next lamp that gets it.
   A number that a bridge's configuration still uses stays taken until you delete it there. One that the bridge still names from its last pairing is
   free after the next search. If another saved network has the number too, it stays in use there, and the page says so.
 - When you pair a lamp again with a new number, the add-on forgets what it knew of the old one.
@@ -375,7 +376,7 @@ never look for them, ask first, or pair them automatically for a set time. **Cha
 neighbor's new lamp could be paired too. [All modes and limits](../docs/protocols/fastcon.md#pairing-modes).
 
 With "Ask first", a card at the top of Bridges says that a new lamp is offering itself. **Add** asks for a name and a number, then pairs it: switch the
-lamp off and on after you confirm. **Ignore** hides this lamp for good. The add-on does not add a lamp paired this way to its saved networks yet.
+lamp off and on after you confirm. **Ignore** hides this lamp for good; only the bridge's action `fastcon_offer_forget_ignored` brings it back. The add-on does not add a lamp paired this way to its saved networks yet.
 
 ## Change the key
 
@@ -406,7 +407,7 @@ Open Networks, your network, "Change the key". The page leads you through it:
 **When does a lamp count as moved?** When it was paired and the bridge confirmed that, or when a bridge heard it and says that it was with the new key. If a pairing
 had no clear end, press "Check it". That a lamp answered is not enough: a bridge hears it with any key it has, and only newer firmware tells which one it was.
 With older firmware, or if the lamp is too far away to be heard, one bridge after the other tells the lamp to blink with the new key, and you say if you saw it.
-The list marks such a lamp with "You saw it blink". Say yes only if you did: at the end nobody reaches a lamp that still has the old key.
+The list marks such a lamp with "blinked". Say yes only if you did: at the end nobody reaches a lamp that still has the old key.
 
 **About "force".** A bridge refuses to pair a lamp number that it knows with another key. To give a lamp the new key under its old number, the add-on switches this
 check off for that one pairing (`force`). It does that only for the lamp that you picked from the list and confirmed, by its device ID, never for a search.

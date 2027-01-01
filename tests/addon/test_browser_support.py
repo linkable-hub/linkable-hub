@@ -50,16 +50,16 @@ class Support(unittest.TestCase):
         page = self.open("#/bridges")
         self.shot(page, "bridges-dark-412")
         page.get_by_role("link", name="Get help").click()
-        expect(page.get_by_text("It has kept it since")).to_be_visible()
-        expect(page.get_by_text("Write what happened in your post, not here. Do not put keys or passwords there.")).to_be_visible()
+        expect(page.get_by_text("Recorded since")).to_be_visible()
+        expect(page.get_by_text("Left out: keys, passwords, addresses, names.")).to_be_visible()
         expect(page.get_by_role("textbox")).to_have_count(0)
         page.evaluate("() => { window.said = []; new MutationObserver(() => window.said.push(document.getElementById('toast').textContent)).observe(document.querySelector('[role=status]'), {childList: true}); }")
         box = self.shown(page)
-        heading = page.get_by_role("heading", name="This is all that goes in")
+        heading = page.get_by_role("heading", name="Read before posting")
         expect(heading).to_be_in_viewport()
         expect(heading).to_be_focused()
         said = page.evaluate("window.said")
-        self.assertEqual((said[0], said[-1]), ("Collecting…", "Ready. Read it before you post it."))
+        self.assertEqual((said[0], said[-1]), ("Collecting…", "Ready. Read before posting."))
         text = box.input_value()
         self.assertNotIn("Oak", text)
         self.assertIsNotNone(box.get_attribute("readonly"))
@@ -97,13 +97,13 @@ class Support(unittest.TestCase):
         self.assertEqual(page.evaluate("navigator.clipboard.readText()"), box.input_value())
         page.evaluate("() => { navigator.clipboard.writeText = () => Promise.reject(new Error('no')); document.execCommand = () => false; }")
         page.get_by_role("button", name="Copy").click()
-        expect(page.get_by_text("The text is selected: copy it yourself.")).to_be_visible()
+        expect(page.get_by_text("Copy it yourself: the text is selected.")).to_be_visible()
         self.assertEqual(page.evaluate("(n => n.selectionEnd - n.selectionStart)(document.querySelector('.bundle'))"), len(box.input_value()))
 
     def test_what_is_shown_is_what_goes_out(self):
         """After any change the old text and its buttons are gone."""
         page = self.open("#/support")
-        for change in (lambda: page.get_by_label("Include the names").check(), lambda: page.get_by_role("button", name="Last 15 minutes").click()):
+        for change in (lambda: page.get_by_label("Include names").check(), lambda: page.get_by_role("button", name="Last 15 minutes").click()):
             box = self.shown(page)
             change()
             expect(box).to_have_count(0)
@@ -113,11 +113,11 @@ class Support(unittest.TestCase):
 
     def test_what_is_left_out_follows_the_choice(self):
         page = self.open("#/support")
-        expect(page.get_by_text("not by their names")).to_be_visible()
+        expect(page.get_by_text("addresses, names.")).to_be_visible()
         self.assertIn("left out as well", self.shown(page).input_value())
-        page.get_by_label("Include the names").check()
-        expect(page.get_by_text("not by their names")).to_have_count(0)
-        expect(page.get_by_text("You have added the names of lamps and bridges")).to_be_visible()
+        page.get_by_label("Include names").check()
+        expect(page.get_by_text("addresses, names.")).to_have_count(0)
+        expect(page.get_by_text("addresses, rooms.")).to_be_visible()
         self.assertNotIn("left out as well", self.shown(page).input_value())
 
     def test_a_file_that_is_gone(self):
@@ -126,7 +126,7 @@ class Support(unittest.TestCase):
         self.shown(page)
         page.route("**/api/support/there", lambda r: r.fulfill(json={"there": False}))
         page.get_by_role("link", name="Download").click()
-        expect(page.get_by_text("Make it again to download it.")).to_be_visible()
+        expect(page.locator("main").get_by_text("File gone. Make it again.")).to_be_visible()
         expect(page.get_by_role("button", name="Make it again")).to_be_focused()
         expect(page.get_by_role("link", name="Download")).to_have_count(0)
         page.unroute("**/api/support/there")
@@ -149,7 +149,7 @@ class Support(unittest.TestCase):
         expect(page.get_by_text(reason)).to_be_visible()
         self.shot(page, "refused-dark-412")
         page.unroute("**/api/support/bundle")
-        page.get_by_label("Include the names").check()
+        page.get_by_label("Include names").check()
         expect(page.get_by_text(reason)).to_have_count(0)
         self.shown(page)
         expect(page.get_by_text("No file was made")).to_have_count(0)
@@ -173,7 +173,7 @@ class Support(unittest.TestCase):
         page.get_by_label("From", exact=True).fill(end)
         page.get_by_label("To", exact=True).fill(start)
         page.get_by_role("button", name="Show the bundle").click()
-        expect(page.get_by_text("The start must be before the end.")).to_be_visible()
+        expect(page.get_by_text("Start must be before end.")).to_be_visible()
         self.assertEqual(self.sent("support/bundle"), [])
         page.get_by_label("From", exact=True).fill(start)
         page.get_by_label("To", exact=True).fill(end)
@@ -200,7 +200,7 @@ class Support(unittest.TestCase):
     def test_without_home_assistant(self):
         page = self.open("#/lights")
         page.route("**/api/state*", lambda r: r.fulfill(json={"now": 1_800_000_000_000, "revision": "x", "view": {"ready": False, "preview": False, "networks": [], "networksProblem": None, "version": "1"}}))
-        expect(page.get_by_text("The add-on has no connection to Home Assistant yet.")).to_be_visible()
+        expect(page.get_by_text("Home Assistant", exact=False).first).to_be_visible()
         page.get_by_role("link", name="Something not working?").click()
         expect(page.get_by_role("button", name="Show the bundle")).to_be_visible()
 

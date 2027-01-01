@@ -155,14 +155,14 @@ export function twoLines(name, width, font) {
 const pair = counts => counts && counts[1] ? `${counts[0]} of ${counts[1]} answered` : null;
 const quality = line => QUALITY[line.quality];
 const forgot = line => !line.heardAt && !line.answered && Boolean(line.earlier);       // it heard the lamp once, but its counts don't say it
-const gone = line => line.restarted ? "Not heard since the bridge started" : "Not in its current counts";       // a bridge counts from 0 again when it starts
+const gone = line => line.restarted ? "Not heard since restart" : "Not counted now";       // a bridge counts from 0 again when it starts
 const result = line => line.old ? ["Old numbers", "none"] : forgot(line) && line.quality === null ? [gone(line), "none"] : quality(line);
 const lastHeard = (line, now) => age(line.heardAt || line.earlier, now);
 const times = line => line.asked ? `Asked ${count(line.asked, "time")}` : line.asked === 0 ? "Not asked" : "No numbers";
 // The verdict is about the last questions, so the number next to it is, too.
 const answers = (line, recent) => line.recent !== null ? `${line.recent}% of last ${recent}` : line.asked ? `${line.answered ?? 0} of ${line.asked}` : null;
 const lineText = (line, recent) => [result(line)[0], answers(line, recent) && `${answers(line, recent)} questions answered`, line.signal !== null && `${line.signal} dBm`].filter(Boolean).join(", ");
-const ROUTE = {direct: "The lamp hears this bridge directly.", relayed: "It answers only when other lamps may pass the question on."};
+const ROUTE = {direct: "Hears this bridge directly", relayed: "Only through other lamps"};
 
 // -- the drawing -------------------------------------------------------------------------------------------------------------
 
@@ -302,10 +302,10 @@ function picture(context, lamps, bridges, room) {
     nameAt(b.id, x, y + bridgeR + 16, lines[b.id]));
   });
   const kinds = [["bridges", "bridge"], ["lamps", "lamp"]].map(([kind, word]) => [waiting.filter(t => t.kind === kind).length, word]).filter(([n]) => n);
-  const title = on ? `Not on the ${sat ? "map" : "picture"} yet: ${kinds.map(([n, word]) => count(n, word)).join(", ")}` : `${waiting.some(l => forgot(l.lines[0])) ? "No answer in its counts" : "Never heard by this bridge"}: ${count(waiting.length, "lamp")}`;
+  const title = on ? `Not on the ${sat ? "map" : "picture"} yet: ${kinds.map(([n, word]) => count(n, word)).join(", ")}` : `${waiting.some(l => forgot(l.lines[0])) ? "No answer counted" : "Never heard by this bridge"}: ${count(waiting.length, "lamp")}`;
   if (sat) return onGround(context, {things, lines: [links, wires], small: [marks, words, hubs.filter((_, i) => drawn.has(bridges[i].id)), nodes.filter((_, i) => drawn.has(lamps[i].id)), pins],
     waiting: [...hubs.filter((_, i) => low.has(bridges[i].id)), ...nodes.filter((_, i) => low.has(lamps[i].id))], more, edit, width, title});
-  const svg = draw("svg", {class: `map ${open ? "picking" : ""} ${edit ? "edit" : ""}`, viewBox: `0 ${-head} ${width} ${(more ? below + more.height : at.height) + head}`, role: "group", "aria-label": "Network map. The same is in the table below."},
+  const svg = draw("svg", {class: `map ${open ? "picking" : ""} ${edit ? "edit" : ""}`, viewBox: `0 ${-head} ${width} ${(more ? below + more.height : at.height) + head}`, role: "group", "aria-label": "Network map. Table below."},
     edit && draw("rect", {class: "touch", x: 0, y: 0, width, height: at.height, onclick: tapPhoto(context, things)}),
     links, wires, marks, words, hubs, more && [draw("path", {class: "divide", d: `M8 ${below - 16}H${width - 8}`}), label(width / 2, below + 8, twoLines(title, width - 16, `700 14px ${FONT}`), "part-name")], nodes, pins);
   return on ? h("div", {class: "photo", style: {"max-width": `${width}px`}}, photo(view.map.picture), svg) : svg;
@@ -321,7 +321,7 @@ function onGround(context, {things, lines, small, waiting, more, edit, width, ti
     node.style.transformOrigin = `${x}px ${y}px`;
   }
   const kind = `map ${open ? "picking" : ""} ${edit ? "edit" : ""}`;
-  return h("div", {class: "photo"}, frame(width, draw("svg", {class: `${kind} over`, role: "group", "aria-label": "Lamps and bridges on the map. The same is in the table below."}, scene), scene),
+  return h("div", {class: "photo"}, frame(width, draw("svg", {class: `${kind} over`, role: "group", "aria-label": "Lamps and bridges. Table below."}, scene), scene),
     more && draw("svg", {class: `${kind} waiting`, viewBox: `0 18 ${width} ${16 + more.height}`, role: "group", "aria-label": title}, label(width / 2, 42, twoLines(title, width - 16, `700 14px ${FONT}`), "part-name"), waiting));
 }
 
@@ -347,7 +347,7 @@ function sign(x, y, name) {
 // Which bridge sends for the lamp: the same words as on its page. null: its bridge does not tell.
 function sentBy(lamp) {
   const {ways, pinned} = lamp, name = senderName(lamp), used = ways.find(w => w.id === lamp.used);
-  return name && `Sent by ${name}${ways.length < 2 ? "" : pinned ? ", because you chose it" : senderId(lamp) === used.device ? ". The add-on chose it" : `. That is set on ${used.bridge}`}.`;
+  return name && `Sent by ${name}${ways.length < 2 ? "" : pinned ? ", because you chose it" : senderId(lamp) === used.device ? ", chosen automatically" : `, set on ${used.bridge}`}.`;
 }
 
 function lampPanel(context, lamp, bridges) {
@@ -362,21 +362,21 @@ function lampPanel(context, lamp, bridges) {
   [told && sentBy(entry), changeNotes(entry)].map(what => what && h("p", null, what)),
   entry.sender?.note && h("p", {class: "caution"}, icon("warn"), entry.sender.note),
   told && !entry.sender.can && h("p", {class: "quiet"}, entry.sender.why),
-  pinned && pinned !== used && h("p", {class: "caution"}, icon("warn"), `${pinned.bridge} can't reach the lamp now. Until it can, commands go through ${used.bridge}.`),
-  lamp.changes && h("p", {class: "caution"}, icon("warn"), `The add-on changed the bridge for this lamp ${lamp.changes} times in the last 24 hours. If that is a problem, choose one bridge.`),
-  entry.askProblem && h("p", {class: "quiet"}, entry.askProblem === "number" ? "The add-on does not know this lamp's number, so nothing can be measured. Set it on the lamp's page." : ASK_PROBLEM[entry.askProblem]),
+  pinned && pinned !== used && h("p", {class: "caution"}, icon("warn"), `${pinned.bridge} can't reach it now. Meanwhile ${used.bridge} sends.`),
+  lamp.changes && h("p", {class: "caution"}, icon("warn"), `Changed its bridge ${lamp.changes} times in 24 hours.`),
+  entry.askProblem && h("p", {class: "quiet"}, entry.askProblem === "number" ? "Set its lamp number first." : ASK_PROBLEM[entry.askProblem]),
   lamp.unheard ? h("div", {class: "part"}, h("h3", null, name(lamp.place)), h("p", {class: "line"}, h("span", {class: "pill none"}, forgot(lines[0]) ? gone(lines[0]) : "Never heard")),
-    h("p", null, `${forgot(lines[0]) ? `Last heard ${lastHeard(lines[0], now)}. ${lines[0].restarted ? "Since then the bridge has started again, and it counts from 0." : "That is not in the bridge's current counts."}` : "As far as the add-on knows, this bridge has never heard this lamp."} ${lines[0].asked ? `It asked ${count(lines[0].asked, "time")} and got no answer.` : lines[0].asked === 0 ? "It has not asked it yet." : "It has no numbers for it."}`))
+    h("p", null, `${forgot(lines[0]) ? `Last heard ${lastHeard(lines[0], now)}. ` : ""}${times(lines[0])}${lines[0].asked ? ", no answer" : ""}`))
   : lines.map(l => h("div", {class: "part"}, h("h3", null, name(l.bridge)),
     h("p", {class: "line"}, h("span", {class: `pill ${result(l)[1]}`}, result(l)[0]), signalChip(l.signal)),
-    l.old && h("p", {class: "quiet"}, l.moved ? "These numbers are from before the bridge was moved." : bridges.find(b => b.id === l.bridge)?.online === false ? "The bridge is offline. This is what it said before." : "The bridge has not told new numbers for a while."),
+    l.old && h("p", {class: "quiet"}, l.moved ? "From before the move" : bridges.find(b => b.id === l.bridge)?.online === false ? "Bridge offline, old numbers" : "No new numbers lately"),
     rows([["All questions asked", l.asked === null || l.asked === undefined ? null : String(l.asked)], ["Of these answered", l.asked ? String(l.answered ?? 0) : null],
       l.recent !== null && [`Last ${view.map.recent} questions`, `${l.recent}% answered`],
-      ["Asked directly", pair(l.direct) || (l.direct ? "Not tried" : null)], ["Lamps may pass it on", pair(l.relayed) || (l.relayed ? "Not tried" : null)],
+      ["Asked directly", pair(l.direct) || (l.direct ? "Not tried" : null)], ["Maybe via other lamps", pair(l.relayed) || (l.relayed ? "Not tried" : null)],
       ["Signal of its answers", l.signal === null || l.signal === undefined ? null : l.spread ? `${l.spread[1]} dBm on average, ${l.spread[2]} dBm at best` : `${l.signal} dBm`], ["Reply time", l.replyMs && `${l.replyMs[1]} ms on average, ${l.replyMs[0]} to ${l.replyMs[2]} ms`],
-      ["Last heard", forgot(l) ? `${lastHeard(l, now)}, ${l.restarted ? "before the bridge started again" : "not in the bridge's current counts"}` : age(l.heardAt, now)]]),
+      ["Last heard", forgot(l) ? `${lastHeard(l, now)}, ${l.restarted ? "before the restart" : "not counted now"}` : age(l.heardAt, now)]]),
     l.route && h("p", {class: "quiet"}, ROUTE[l.route]),
-    l.quality === null && !l.old && h("p", {class: "quiet"}, `The map needs at least ${view.map.enough} questions before it says how good this is.`)))];
+    l.quality === null && !l.old && h("p", {class: "quiet"}, `Needs ${view.map.enough} questions for a color`)))];
 }
 
 const day = at => at ? new Date(at).toLocaleString("en-US", {dateStyle: "medium", timeStyle: "short"}) : null;
@@ -384,15 +384,15 @@ const day = at => at ? new Date(at).toLocaleString("en-US", {dateStyle: "medium"
 function bridgePanel({view, now}, bridge, lamps) {
   const best = lamps.filter(l => l.place === bridge.id && l.lines.some(w => w.bridge === bridge.id && !w.old && w.heardAt)).length;
   const heard = lamps.filter(l => l.lines.some(w => w.bridge === bridge.id && (w.heardAt || w.earlier))).length;
-  return [bridge.online === false && h("p", {class: "caution"}, icon("warn"), "This bridge is offline. Its lines show old numbers."),
+  return [bridge.online === false && h("p", {class: "caution"}, icon("warn"), "Offline, old numbers"),
     rows([["Heard so far", count(heard, "lamp")], bridge.online !== false && !only && ["Hears best", count(best, "lamp")],
       only && bridge.link && [`Link to ${bridge.link.to || "another bridge"}`, bridge.link.up === null ? null : bridge.link.up ? "Connected" : "Not connected"], only && bridge.link && ["Link signal", bridge.link.rssi === null ? null : `${bridge.link.rssi} dBm`], !bridge.bluetooth && ["Wi-Fi signal", bridge.wifi === null ? null : `${bridge.wifi} dBm`], ["Last report", age(bridge.reportAt, now)],
       !bridge.bluetooth && ["Board", bridge.model], !bridge.bluetooth && ["ESPHome version", bridge.esphome], !bridge.bluetooth && ["Firmware built on", day(bridge.built)]]),
-    bridge.link && !view.map.links.some(l => l.ends.some(e => e.bridge === bridge.id)) && h("p", {class: "quiet"}, "It has a link to another bridge, but does not say to which one. So the map has no line for it.")];
+    bridge.link && !view.map.links.some(l => l.ends.some(e => e.bridge === bridge.id)) && h("p", {class: "quiet"}, "Unknown linked bridge")];
 }
 
 const linkPanel = ({now}, link, bridges) => link.ends.map(e => h("div", {class: "part"}, h("h3", null, `${bridges.find(b => b.id === e.bridge)?.name} says`),
-  e.old && h("p", {class: "quiet"}, e.moved ? "This is from before a bridge was moved." : "This bridge is offline. This is what it said before."),
+  e.old && h("p", {class: "quiet"}, e.moved ? "From before a move" : "Bridge offline, old numbers"),
   rows([["Link", e.up === null || e.up === undefined ? null : e.up ? "Connected" : "Not connected"], ["Signal", e.rssi === null || e.rssi === undefined ? null : `${e.rssi} dBm`], ["Other bridge heard", age(e.heardAt, now)]])));
 
 function panel(context, lamps, bridges) {
@@ -423,7 +423,7 @@ async function measure({act, render}, lamps, times) {
   }
   run = null;
   render();
-  if (row >= GIVE_UP) toast(`Stopped, because ${row} questions in a row did not go out. Try again later.`);
+  if (row >= GIVE_UP) toast(`Stopped: ${row} questions in a row did not go out.`);
   else if (failed) toast(`${failed} of ${count(mine.at, "question")} did not go out.`);
 }
 
@@ -434,7 +434,7 @@ function measuring(context, lamps) {
     h("button", {type: "button", class: "outlined", k: "stop-measuring", onclick: () => { run.stop = true; render(); }}, "Stop")),
   h("progress", {max: run.of, value: run.at, "aria-label": "Questions asked"}));
   return h("button", {type: "button", class: "primary", k: "measure", disabled: !able.length, onclick: () => choose("Measure now",
-    [[1, "Ask each lamp once", minutes(1)], [view.map.enough, `Ask each lamp ${view.map.enough} times`, `${minutes(view.map.enough)}. Usually enough for a color.`]], undefined, times => measure(context, able, times))}, icon("refresh"), "Measure now");
+    [[1, "Ask each lamp once", minutes(1)], [view.map.enough, `Ask each lamp ${view.map.enough} times`, minutes(view.map.enough)]], undefined, times => measure(context, able, times))}, icon("refresh"), "Measure now");
 }
 
 // -- the page ----------------------------------------------------------------------------------------------------------------
@@ -443,8 +443,8 @@ function measuring(context, lamps) {
 function placeButton(context, sat) {
   const {source} = context.view.map.satellite, onPicture = () => startPhoto(context), onMap = () => { showMap("satellite"); startGround(context); };
   return h("div", {class: "links-row", k: "place-row"}, h("button", {type: "button", class: "tonal", k: "place", onclick: sat ? onMap : onPhoto(context.view) ? onPicture : () => choose("Place them on what?", [
-    [onMap, nameOf(source), source ? null : "From a map service on the internet, which you choose first."],
-    [onPicture, context.view.map.picture ? "My picture" : "A picture of my own", "A photo from above or a screenshot. It stays in the add-on."]], undefined, start => start())}, icon("pin"), "Place lamps and bridges"));
+    [onMap, nameOf(source), source ? null : "From the internet"],
+    [onPicture, context.view.map.picture ? "My picture" : "My own picture", "Stays in this app"]], undefined, start => start())}, icon("pin"), "Place lamps and bridges"));
 }
 
 const sample = (kind, text) => h("li", null, draw("svg", {viewBox: "0 0 44 14", "aria-hidden": "true"}, draw("line", {class: `wire ${kind}`, x1: 3, y1: 7, x2: 41, y2: 7}),
@@ -452,7 +452,7 @@ const sample = (kind, text) => h("li", null, draw("svg", {viewBox: "0 0 44 14", 
 
 function table(lamps, bridges, now, recent) {
   const name = id => bridges.find(b => b.id === id)?.name;
-  return h("div", {class: "table-box scroller", k: "map-table"}, h("table", null, h("caption", {class: "hidden"}, "What each bridge has measured of each lamp"),
+  return h("div", {class: "table-box scroller", k: "map-table"}, h("table", null, h("caption", {class: "hidden"}, "Measured per bridge and lamp"),
     h("thead", null, h("tr", null, ["Lamp and bridge", "Result", "Answered", "Signal", "Last heard"].map((t, i) => h("th", {scope: "col", class: i ? null : "stick"}, t)))),
     h("tbody", null, lamps.flatMap(l => l.lines.map(w => h("tr", null, h("th", {scope: "row", class: "stick"}, h("a", {href: `#/lamp/${encodeURIComponent(l.id)}`, k: `row-${l.id}-${w.bridge}`}, l.name), h("small", null, name(w.bridge))),
       h("td", {class: "words"}, l.unheard && !forgot(w) ? "Never heard" : result(w)[0]), h("td", null, answers(w, recent) || "–"), h("td", null, w.signal === null || w.signal === undefined ? "–" : `${w.signal} dBm`),
@@ -472,7 +472,7 @@ export function mapPage(context) {
     const link = view.map.links.find(l => l.ends.some(e => e.bridge === b.id)), other = link?.ends.find(e => e.bridge !== b.id).bridge;
     for (const one of [b, view.bridges.find(x => x.id === other)]) if (one && !bridges.includes(one)) bridges.push(one);
   }
-  if (!lamps.length && !bridges.length) return {top, body: h("p", {class: "empty"}, "No lamps and no bridges yet, so there is nothing to draw.")};
+  if (!lamps.length && !bridges.length) return {top, body: h("p", {class: "empty"}, "Nothing here yet")};
   const total = lamps.length, all = bridges, width = Math.min(document.documentElement.clientWidth, 1400) - 24;
   if (placing(view)) {
     return {top, wide: true, body: h("div", {class: "page wide"}, placingBar(context, thingsOf(view, lamps, bridges)), picture(context, lamps, bridges, width), photoCard(context))};
@@ -493,16 +493,12 @@ export function mapPage(context) {
   return {top, wide: true, foot: panel(context, lamps, bridges), body: h("div", {class: "page wide"},
     mapPicker(context), off ? sourceCard(context) : placeButton(context, sat),
     all.length > 1 && h("div", {class: "chips scroller", k: "map-bridges", role: "group", "aria-label": "Which bridge"}, pick(null, "All bridges"), all.map(b => pick(b.id, b.name))),
-    h("p", {class: "quiet"}, !total ? "No lamps yet, only bridges." : one ? `Only what ${one.name} measured itself. Tap a lamp or a line for the numbers.` : "Each line shows how well a bridge hears a lamp. Tap a lamp or a line for the numbers.",
-      total > lamps.length && ` ${count(total - lamps.length, "lamp")} of other bridges ${total - lamps.length === 1 ? "is" : "are"} not shown.`),
+    h("p", {class: "quiet"}, !total ? "No lamps yet" : "Tap a lamp or a line.", total > lamps.length && ` ${count(total - lamps.length, "lamp")} of other bridges not shown.`),
     !off && picture(context, lamps, bridges, width),
     measuring(context, lamps),
-    one && all.length > 1 && h("p", {class: "quiet"}, "Every bridge that has the lamp asks it. This view shows only the answers that this bridge heard."),
     sat ? !off && sourceCard(context) : photoCard(context),
     h("div", {class: "map-words"}, card(null, h("h2", null, "What the lines mean"), h("ul", {class: "legend"},
-      sample("good", `Good: 80% or more of the last ${view.map.recent} questions answered`), sample("fair", "Fair: 50% or more"), sample("poor", "Poor: less than 50%"), sample("none", "No answer"),
-      sample("unknown", `Not measured enough: fewer than ${view.map.enough} questions`), sample("good relayed", "Gaps: answers only through other lamps"), sample("old", "Gray: old numbers, or the bridge is offline"))),
-    card(null, h("h2", null, "What the map can't show"), h("p", null, "Lamps pass messages on to each other, but they don't say which lamp reaches which. So there are no lines between lamps."),
-      h("p", null, (onPhoto(view) || sat ? "Lamps and bridges stand where you put them." : `${one ? "" : "A lamp stands next to the bridge that hears it best. "}The diagram shows no distances and no rooms.`) + " The signal is that of the lamp's answers, and an answer may have been passed on by another lamp nearby."))),
+      sample("good", `Good: 80% or more of ${view.map.recent} answered`), sample("fair", "Fair: 50% or more"), sample("poor", "Poor: less than 50%"), sample("none", "No answer"),
+      sample("unknown", `Fewer than ${view.map.enough} questions`), sample("good relayed", "Gaps: through other lamps"), sample("old", "Gray: old numbers")))),
     total > 0 && card({class: "card map-list"}, h("h2", null, "All numbers"), table(lamps, bridges, now, view.map.recent)))};
 }

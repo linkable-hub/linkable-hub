@@ -28,11 +28,11 @@ export function bridgesPage(ctx) {
   const day = at => at ? new Date(at).toLocaleString("en-US", {dateStyle: "medium", timeStyle: "short"}) : null;
   const details = (b, id) => h("div", {class: "part", id},
     !b.bluetooth && rows([["Last report", age(b.reportAt, now)], b.firmware && !b.firmware.version && ["Firmware", null], ["Firmware built on", day(b.built)], ["ESPHome version", b.esphome], ["Board", b.model]]),
-    b.bluetooth && h("p", {class: "quiet"}, "The Bluetooth adapter of the computer that runs Home Assistant."),
+    b.bluetooth && h("p", {class: "quiet"}, "Bluetooth of the Home Assistant computer"),
     b.link && rows([["Linked to", b.link.to], ["Other bridge heard", age(b.link.heardAt, now)],
       ["Messages", b.link.sent === null && b.link.received === null ? null : `${b.link.sent?.toLocaleString("en-US") ?? "?"} sent, ${b.link.received?.toLocaleString("en-US") ?? "?"} received`]]),
-    b.link && !b.link.to && h("p", {class: "quiet"}, b.link.apart ? b.link.apart.sure ? `Linked to ${b.link.apart.names[0]}, which is not added here. Add it too, so that a lamp of both is listed once.`
-      : `Perhaps linked to ${b.link.apart.names.join(" or ")}, not added here. It cannot pair a lamp until you add ${b.link.apart.names.length === 1 ? "that one" : "them"}.` : "The bridge does not say which one. The add-on keeps their lamps apart."),
+    b.link && !b.link.to && h("p", {class: "quiet"}, b.link.apart ? b.link.apart.sure ? `Linked to ${b.link.apart.names[0]}, which is not added here.`
+      : `Perhaps linked to ${b.link.apart.names.join(" or ")}. Add ${b.link.apart.names.length === 1 ? "it" : "them"} before pairing.` : "Linked bridge not known"),
     modes(b) && modeLine(modes(b), ctx), updateLink(b), removeButton(b, ctx));
   const one = b => {
     const about = fold(b.id, `Details of ${b.name}`, render), [kind, state] = ONLINE(b), last = b.online === false && age(b.reportAt, now);
@@ -45,7 +45,7 @@ export function bridgesPage(ctx) {
           : chip("Link", b.link.up ? "good" : b.link.up === null ? "none" : "bad", b.link.up ? "Connected" : b.link.up === null ? "Not known yet" : "Not connected")),
         firmwareChip(b)),
       todo(b, view.install),
-      !b.actions && h("div", {class: "todo"}, icon("warn"), h("span", null, "Can't ask lamps here: its actions are not known."),
+      !b.actions && h("div", {class: "todo"}, icon("warn"), h("span", null, "Its actions are not known."),
         b.freeActions.length > 0 && h("button", {type: "button", class: "plain", k: `a-${b.id}`, onclick: () => choose(`Actions of ${b.name}`,
           b.freeActions.map(a => [a, `esphome.${a}_…`]), null, actions => act.bridge({bridge: b.id, actions}))}, "Choose")),
       about.shown && details(b, about.id));
@@ -56,7 +56,7 @@ export function bridgesPage(ctx) {
     h("nav", {class: "tiles", "aria-label": "More about the bridges"}, view.map && view.bridges.length > 0 && tile("#/map", "map", "map", "Network map"), tile("#/networks", "networks", "key", "Networks"),
       tile("#/support", "support", "ask", "Get help")),
     foundBridges(ctx),
-    view.bridges.length ? h("div", {class: "bridges"}, view.bridges.map(one)) : !view.found.length && h("p", {class: "empty"}, "Home Assistant has no LinkaBLE Hub bridge yet."),
+    view.bridges.length ? h("div", {class: "bridges"}, view.bridges.map(one)) : !view.found.length && h("p", {class: "empty"}, "No bridges in Home Assistant yet"),
     backupLinks(),
-    h("p", {class: "quiet total"}, `LinkaBLE Hub add-on ${view.version}`))};
+    h("p", {class: "quiet total"}, `LinkaBLE Hub ${view.version}`))};
 }

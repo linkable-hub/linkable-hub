@@ -57,7 +57,7 @@ class StartOver(unittest.TestCase):
                 expect(clear).to_be_disabled()
                 shot("1-backup")
                 if password:
-                    page.get_by_label("Protect the file with a password").check()
+                    page.get_by_label("Protect with a password").check()
                     page.get_by_label("Password, at least").fill("a good password")
                     page.get_by_role("button", name="Save the backup").click()
                     expect(page.get_by_text("The two passwords are not the same.")).to_be_visible()
@@ -71,12 +71,12 @@ class StartOver(unittest.TestCase):
                 download.value.save_as(file)
                 self.assertEqual("protected" in json.loads(file.read_text(encoding="utf-8")), password)
                 expect(clear).to_be_disabled()
-                page.get_by_label("I have the backup file").check()
-                expect(page.get_by_label("Keep the networks and their keys")).to_be_checked()
+                page.get_by_label("I have the backup").check()
+                expect(page.get_by_label("Keep networks and keys")).to_be_checked()
                 clear.click()
                 dialog = page.get_by_role("dialog")
-                expect(dialog.get_by_text("Back when you add your bridges")).to_be_visible()
-                expect(dialog.get_by_text("The networks and their keys stay.")).to_be_visible()
+                expect(dialog.get_by_text("All bridges, lights, numbers and places are forgotten.")).to_be_visible()
+                expect(dialog.get_by_text("the networks and keys")).to_have_count(0)
                 if os.environ.get("SHOTS"):
                     page.wait_for_timeout(700)
                     page.screenshot(path=pathlib.Path(os.environ["SHOTS"]) / f"2-confirm-{scheme}-{width}.png")
@@ -95,11 +95,11 @@ class StartOver(unittest.TestCase):
                 for tab in ("Lights", "Groups", "Effects", "Shows"):
                     page.get_by_role("navigation", name="Pages").get_by_role("link", name=tab).click()
                     expect(page.get_by_role("heading", level=1)).to_have_text(tab)
-                    expect(page.get_by_text("No bridge is added yet.")).to_be_visible()
+                    expect(page.get_by_text("No bridges yet")).to_be_visible()
                     expect(page.locator("main .card")).to_have_count(0)
                     if tab == "Lights":
                         shot("4-empty")
-                page.get_by_role("link", name="Add your bridges").click()
+                page.get_by_role("link", name="Add a bridge").click()
                 page.locator(".found .card").first.get_by_role("button").click()
                 expect(page.locator(".card.bridge")).to_have_count(1)
                 expect(page.get_by_role("button", name="Add all")).to_have_count(0)
@@ -113,12 +113,12 @@ class StartOver(unittest.TestCase):
                 if password:
                     page.get_by_label("Password").fill("wrong password")
                     page.get_by_role("button", name="Open").click()
-                    expect(page.get_by_text("The password is wrong, or the file was changed.")).to_be_visible()
+                    expect(page.get_by_text("Wrong password, or the file was changed")).to_be_visible()
                     self.problems = [p for p in self.problems if "400" not in p]                    # the browser notes the refusal
                     page.get_by_label("Password").fill("a good password")
                     page.get_by_role("button", name="Open").click()
                 expect(page.get_by_text("typed lamp number")).to_be_visible()
-                expect(page.get_by_text("The map service, turned on again.")).to_have_count(0)
+                expect(page.get_by_text("Map pictures from", exact=False)).to_have_count(0)
                 page.evaluate("document.getElementById('toast').className = ''")
                 shot("5-restore")
                 page.get_by_role("button", name="Restore", exact=True).click()
@@ -134,7 +134,7 @@ class StartOver(unittest.TestCase):
         name = first.get_by_role("heading").inner_text()
         first.get_by_role("button", name=f"Details of {name}").click()
         page.get_by_role("button", name="Remove from this page").first.click()
-        expect(page.get_by_role("dialog").get_by_text("Home Assistant, the bridge and the lamps stay as they are.")).to_be_visible()
+        expect(page.get_by_role("dialog").get_by_text("You can add it again.")).to_be_visible()
         expect(page.get_by_role("dialog").get_by_text("it gets no new key.")).to_be_visible()
         self.yes(page, "Remove")
         expect(page.locator(".found").get_by_role("heading", name=name)).to_be_visible()
@@ -155,8 +155,8 @@ class StartOver(unittest.TestCase):
         file = json.dumps({"format": "linkable-hub-backup", "version": 1, "created": "2026-01-31T12:00:00Z", "saved": saved, "networks": {"version": 4, "networks": [], "pending": None}, "picture": None})
         page = self.open("#/restore", width=360)
         page.locator("input[type=file]").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": file.encode()})
-        expect(page.get_by_text("The map service, turned on again. The page then asks basemap.nationalmap.gov, imagery.nationalmap.gov")).to_be_visible()
-        expect(page.get_by_text("1 choice of the light to use for a lamp")).to_be_visible()
+        expect(page.get_by_text("Map pictures from basemap.nationalmap.gov, imagery.nationalmap.gov")).to_be_visible()
+        expect(page.get_by_text("1 light chosen for a lamp")).to_be_visible()
         expect(page.get_by_text("chosen bridge")).to_have_count(0)
         self.looks_right(page, "6-map-service")
 
@@ -169,8 +169,8 @@ class StartOver(unittest.TestCase):
                         b["link"].update(to=None, apart={"names": some, "sure": sure})
                 route.fulfill(json=state)
             return lambda page: page.route("**/api/state*", answer)
-        for sure, some, text in ((True, ["South"], "Linked to South, which is not added here."), (False, ["East", "South"], "Perhaps linked to East or South, not added here. It cannot pair a lamp until you add them."),
-                                 (False, ["South"], "Perhaps linked to South, not added here. It cannot pair a lamp until you add that one.")):
+        for sure, some, text in ((True, ["South"], "Linked to South, which is not added here."), (False, ["East", "South"], "Perhaps linked to East or South. Add them before pairing."),
+                                 (False, ["South"], "Perhaps linked to South. Add it before pairing.")):
             page = self.open("#/bridges", prepare=prepare(sure, some))
             page.get_by_role("button", name="Details of").first.click()
             expect(page.get_by_text(text)).to_be_visible()
@@ -178,7 +178,7 @@ class StartOver(unittest.TestCase):
     def test_a_file_that_is_no_backup(self):
         page = self.open("#/restore")
         page.locator("input[type=file]").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": b'{"format": "linkable-hub-backup", "version": 1, "saved": '})
-        expect(page.get_by_text("This is not a backup of this add-on.")).to_be_visible()
+        expect(page.get_by_text("This is not a backup of this app")).to_be_visible()
         expect(page.get_by_role("button", name="Restore", exact=True)).to_have_count(0)
         expect(page.locator("input[type=file]")).to_be_enabled()
         self.problems = [p for p in self.problems if "400" not in p]

@@ -33,40 +33,40 @@ export function look(state, withColor) {
 
 // status: [short text, icon, class, sentence]
 export const STATUS = {
-  confirmed: ["Confirmed", "check", "good", "The lamp shows what you asked for."],
-  different: ["Lamp differs", "warn", "bad", "The lamp shows something else than you asked for."],
-  reported: ["Reported", "check", "", "This is what the lamp last reported."],
-  answered: ["Answered", "check", "", "The lamp answered. Its bridge does not say what."],
-  asking: ["Asking", "refresh", "", "Asking the lamp what it is doing."],
-  no_answer: ["No answer", "ask", "", "No answer was heard. The lamp may still work."],
-  unheard: ["Asked, not known", "ask", "", "Asked, but no bridge says that it listened. So this says nothing about the lamp."],
-  sent: ["Sent", "sent", "", "Sent. The lamp has not confirmed it."],
-  not_heard: ["Not heard yet", "ask", "", "Not heard since its bridge started again. What is shown is from before."],
-  unconfirmed: ["", null, "", "Home Assistant shows this. The lamp has not said it."],
-  unknown: ["", null, "", "Nothing is known about its state yet."],
+  confirmed: ["Confirmed", "check", "good", "The lamp confirmed this."],
+  different: ["Lamp differs", "warn", "bad", "The lamp shows something else."],
+  reported: ["Reported", "check", "", "Last reported by the lamp."],
+  answered: ["Answered", "check", "", "The lamp answered."],
+  asking: ["Asking", "refresh", "", "Asking the lamp…"],
+  no_answer: ["No answer", "ask", "", "No answer. The lamp may still work."],
+  unheard: ["Asked, not known", "ask", "", "Asked. Maybe no bridge listened."],
+  sent: ["Sent", "sent", "", "Sent, not confirmed."],
+  not_heard: ["Not heard yet", "ask", "", "Not heard since its bridge restarted."],
+  unconfirmed: ["", null, "", "Not confirmed by the lamp."],
+  unknown: ["", null, "", "Nothing known yet."],
 };
 // The bridge compares the lamp's answer with what it has for the lamp itself. That may come from Home Assistant or from before a restart, not from this page.
-const BY_BRIDGE = {confirmed: "The lamp shows what its bridge expects.", different: "The lamp shows something else than its bridge expects."};
+const BY_BRIDGE = {confirmed: "The lamp matches its bridge.", different: "The lamp differs from its bridge."};
 
 // One sentence about what is shown: [text, icon, class].
 export function sentence(lamp) {
-  if (lamp.reach !== "ok") return [lamp.ways?.length ? "No bridge can reach this lamp now." : REACH[lamp.reach][1], "warn", ""];
+  if (lamp.reach !== "ok") return [lamp.ways?.length ? "No bridge reaches it now." : REACH[lamp.reach][1], "warn", ""];
   if (lamp.effect) return null;
   const [, sign, kind, text] = STATUS[lamp.status];
-  return [lamp.status === "no_answer" && lamp.missed === 1 ? "One question got no answer. That is normal: ask again." : !lamp.askedHolds && BY_BRIDGE[lamp.status] || text, sign, kind];
+  return [lamp.status === "no_answer" && lamp.missed === 1 ? "No answer this time. Ask again." : !lamp.askedHolds && BY_BRIDGE[lamp.status] || text, sign, kind];
 }
 
 // Why nothing can be sent to a lamp: [short, sentence]
 export const REACH = {
-  offline: ["Bridge offline", "The bridge is offline, so this lamp cannot be reached."],
-  unavailable: ["Not available", "Home Assistant says this light is not available. Its bridge is online."],
-  missing: ["State not known", "Home Assistant has no state for this light right now."],
+  offline: ["Bridge offline", "Its bridge is offline."],
+  unavailable: ["Not available", "Unavailable, but its bridge is online."],
+  missing: ["State not known", "No state right now."],
 };
 
 export const ASK_PROBLEM = {
-  number: "To ask this lamp, the add-on needs its number. Set it under \"What this lamp is\".",
-  group: "This light stands for several lamps, and the add-on does not know which. Ask them one by one.",
-  actions: "The add-on does not know which actions belong to this bridge. Choose them under Bridges.",
+  number: "Set its number below first.",
+  group: "Several lamps: ask each.",
+  actions: "Choose the actions under Bridges.",
 };
 
 export function signal(rssi) {

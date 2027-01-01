@@ -42,10 +42,10 @@ TYPE_TEXT = {number: text for text, numbers in TYPE_CLASSES.items() for number i
 
 # key: (number for lamp_show_pick, name, description or None)
 SHOWS = {
-    "main": (0, "Main show", "The long one: gradients, running lights and more."),
-    "breathing": (1, "Breathing", "The lamps fade down and up."),
+    "main": (0, "Main show", "Long: gradients, running lights and more."),
+    "breathing": (1, "Breathing", "Lamps fade down and up."),
     "chases": (2, "Chases", "Running lights go from lamp to lamp."),
-    "laps": (3, "Laps", "Light goes round from the first lamp to the last."),
+    "laps": (3, "Laps", "Light goes around all lamps."),
     "gradients": (4, "Gradients", "Colors flow from lamp to lamp."),
     "dice": (5, "Dice roll", None),
     "colors": (6, "Colors", None),

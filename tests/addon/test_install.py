@@ -98,15 +98,15 @@ class Image(unittest.TestCase):
 
     def test_what_is_no_firmware_for_a_bridge(self):
         self.bad(b"", "empty")
-        self.bad(b"hello" * 1000, "not firmware")
-        self.bad(factory(NEW), "factory file")
-        self.bad(b"\xe9" + factory(NEW)[1:], "factory file")                       # chips whose boot loader is at the start
-        self.bad(NEW[:32] + b"\0" + NEW[33:], "not firmware")
-        self.bad(b"\xe8" + NEW[1:], "not firmware")
-        self.bad(NEW[:12] + b"\x63\0" + NEW[14:], "does not know the chip")
-        self.bad(bytes(image.MAX_BYTES + 1), "too large")
-        self.bad(firmware(node=""), "does not say which bridge")
-        self.bad(firmware(node="a b<script>"), "does not say which bridge")
+        self.bad(b"hello" * 1000, "not ESP32 bridge firmware")
+        self.bad(factory(NEW), "for the USB cable")
+        self.bad(b"\xe9" + factory(NEW)[1:], "for the USB cable")                       # chips whose boot loader is at the start
+        self.bad(NEW[:32] + b"\0" + NEW[33:], "not ESP32 bridge firmware")
+        self.bad(b"\xe8" + NEW[1:], "not ESP32 bridge firmware")
+        self.bad(NEW[:12] + b"\x63\0" + NEW[14:], "unknown chip")
+        self.bad(bytes(image.MAX_BYTES + 1), "Too large")
+        self.bad(firmware(node=""), "does not name its bridge")
+        self.bad(firmware(node="a b<script>"), "does not name its bridge")
 
     def test_cut_or_damaged(self):
         for length in (1, 23, 100, 287, 300, 5000, len(NEW) - 33, len(NEW) - 1):
@@ -165,24 +165,24 @@ class Upload(unittest.IsolatedAsyncioTestCase):
                         self.assertNotIn(SECRET_INSIDE, bridge.seen)
 
     async def test_keys_and_passwords(self):
-        await self.fails("did not take the key or password", FakeBridge(password=WORD), "wrong")
-        await self.fails("did not take the key or password", FakeBridge(password=WORD, md5=True), "wrong")
-        await self.fails("wants its OTA password", FakeBridge(password=WORD))
-        await self.fails("only takes encrypted updates", FakeBridge(key=KEY, required=True))
-        await self.fails("only takes encrypted updates", FakeBridge(key=KEY, required=True), WORD)
-        await self.fails("did not take the key or password", FakeBridge(key=KEY), base64.b64encode(KEY[::-1]).decode())
+        await self.fails("Wrong key or password", FakeBridge(password=WORD), "wrong")
+        await self.fails("Wrong key or password", FakeBridge(password=WORD, md5=True), "wrong")
+        await self.fails("needs its OTA password", FakeBridge(password=WORD))
+        await self.fails("needs its encryption key", FakeBridge(key=KEY, required=True))
+        await self.fails("needs its encryption key", FakeBridge(key=KEY, required=True), WORD)
+        await self.fails("Wrong key or password", FakeBridge(key=KEY), base64.b64encode(KEY[::-1]).decode())
 
     async def test_a_key_is_never_dropped(self):
         """Else whoever sits in between could take away the offer, and read the file."""
         bridge = FakeBridge()
-        await self.fails("does not offer encrypted", bridge, TEXT_KEY)
+        await self.fails("No encrypted updates", bridge, TEXT_KEY)
         self.assertEqual(len(bridge.seen), 6)                                       # the hello and what this side can do
 
     async def test_what_the_bridge_says(self):
-        for step, code, text in (("features", 0x95, "busy"), ("auth", 0x95, "busy"), ("prepare", 0x89, "not enough space"), ("prepare", 0x8A, "USB cable"), ("write", 0x83, "could not store"),
-                                 ("end", 0x84, "refused this firmware"), ("end", 0x8B, "damaged"), ("end", 0x8D, "signed"), ("prepare", 0x77, "does not know"), ("prepare", 0xFF, "something went wrong"), ("write", 0x80, "not valid firmware"),
-                                 ("prepare", 0x85, "start once more"), ("prepare", 0x8E, "kind of update"), ("end", 0x8F, "partition table"), ("end", 0x90, "half written"), ("end", 0x91, "boot loader"),
-                                 ("end", 0x92, "half written"), ("end", 0x93, "downgrade protection")):
+        for step, code, text in (("features", 0x95, "busy"), ("auth", 0x95, "busy"), ("prepare", 0x89, "too little space"), ("prepare", 0x8A, "USB cable"), ("write", 0x83, "could not store"),
+                                 ("end", 0x84, "refused this firmware"), ("end", 0x8B, "damaged"), ("end", 0x8D, "signature"), ("prepare", 0x77, "unknown answer"), ("prepare", 0xFF, "reports an error"), ("write", 0x80, "not valid firmware"),
+                                 ("prepare", 0x85, "restart first"), ("prepare", 0x8E, "kind of update"), ("end", 0x8F, "partition table"), ("end", 0x90, "half written"), ("end", 0x91, "boot loader"),
+                                 ("end", 0x92, "half written"), ("end", 0x93, "blocks downgrades")):
             for key in (None, KEY):
                 with self.subTest(step=step, code=code, key=bool(key)):
                     await self.fails(text, FakeBridge(fail={step: code}, key=key), key and TEXT_KEY)
@@ -195,7 +195,7 @@ class Upload(unittest.IsolatedAsyncioTestCase):
     async def test_nobody_there(self):
         with self.assertRaisesRegex(ota.OtaError, "takes no update there"):
             await ota.upload("127.0.0.1", base.unused_port(), NEW, None, print)
-        for quiet, text in ((mock.AsyncMock(side_effect=OSError), "cannot be reached"), (mock.AsyncMock(side_effect=asyncio.TimeoutError), "cannot be reached")):
+        for quiet, text in ((mock.AsyncMock(side_effect=OSError), "can't be reached"), (mock.AsyncMock(side_effect=asyncio.TimeoutError), "can't be reached")):
             with mock.patch.object(asyncio, "open_connection", quiet), self.assertRaisesRegex(ota.OtaError, text):
                 await ota.upload("127.0.0.1", 1, NEW, None, print)
         async def says_nothing(reader, writer):
@@ -381,14 +381,14 @@ class Installing(unittest.IsolatedAsyncioTestCase):
             await self.ends(hub, job, "installed")
 
     async def test_failed(self):
-        for text, secret, kind in (("did not take the key or password", "wrong", {"password": WORD}), ("broke", None, {"drop": 9000, "deflate": False}),
-                                   ("not enough space", None, {"fail": {"prepare": 0x89}})):
+        for text, secret, kind in (("Wrong key or password", "wrong", {"password": WORD}), ("broke", None, {"drop": 9000, "deflate": False}),
+                                   ("too little space", None, {"fail": {"prepare": 0x89}})):
             hub = home()
             async with FakeBridge(**kind) as bridge:
                 job = await self.begin(hub, bridge, secret)
                 await self.ends(hub, job, "failed")
                 self.assertIn(text, job.text)
-                self.assertIn("The bridge keeps the firmware it has.", job.text)
+                self.assertIn("Nothing was installed.", job.text)
                 self.assertIsNone(bridge.installed)
 
     async def test_lost_at_the_very_end(self):
@@ -401,12 +401,12 @@ class Installing(unittest.IsolatedAsyncioTestCase):
     async def test_only_for_this_bridge(self):
         hub = home()
         for name in ("ble-bridge-north", "ble-bridge-south2", "ble-bridge"):
-            with self.assertRaisesRegex(Problem, "for another bridge"):
+            with self.assertRaisesRegex(Problem, "is for .*, not for ble-bridge-south"):
                 hub.install.read(SOUTH, firmware(node=name))
             self.assertIsNone(hub.install.file)
-        with self.assertRaisesRegex(Problem, "for an ESP32-S3, and this bridge is an ESP32-C6"):
+        with self.assertRaisesRegex(Problem, "for an ESP32-S3, this bridge is an ESP32-C6"):
             hub.install.read(SOUTH, firmware(chip=9))
-        with self.assertRaisesRegex(Problem, "factory"):
+        with self.assertRaisesRegex(Problem, "USB cable"):
             hub.install.read(SOUTH, factory(NEW))
 
     async def test_another_device_at_the_address(self):
@@ -419,13 +419,13 @@ class Installing(unittest.IsolatedAsyncioTestCase):
                     await self.begin(hub, bridge)
                     await until(lambda: bridge.installed)
                 else:
-                    with self.assertRaisesRegex(Problem, "another device"):
+                    with self.assertRaisesRegex(Problem, "Another device"):
                         await self.begin(hub, bridge)
                     self.assertEqual(bridge.connections, 0)
             await hub.stop()
         hub = home(change)
         async with FakeBridge(mac="02000000000b") as bridge:             # the same name, and another board
-            with self.assertRaisesRegex(Problem, "another device"):
+            with self.assertRaisesRegex(Problem, "Another device"):
                 await self.begin(hub, bridge)
             with self.assertRaisesRegex(Problem, "Check the address first"):
                 hub.install.start(hub.install.file.ticket, None)
@@ -441,7 +441,7 @@ class Installing(unittest.IsolatedAsyncioTestCase):
             hub.install.start(file.ticket, None)
             job = hub.install.job
             await self.ends(hub, job, "failed")
-            self.assertIn("another device", job.text)
+            self.assertIn("Another device", job.text)
             self.assertEqual(bridge.connections, 0)
 
     async def test_no_answer_who_it_is(self):
@@ -452,7 +452,7 @@ class Installing(unittest.IsolatedAsyncioTestCase):
             file = hub.install.read(SOUTH, NEW)
             self.assertFalse(await hub.install.check(file.ticket, f"127.0.0.1:{bridge.port}"))
             hub.world.prefix.pop(SOUTH)
-            with self.assertRaisesRegex(Problem, "does not say which bridge"):
+            with self.assertRaisesRegex(Problem, "No bridge name"):
                 await hub.install.check(file.ticket, f"127.0.0.1:{bridge.port}")
 
     async def test_not_while_something_else_runs(self):
@@ -481,23 +481,23 @@ class Installing(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(hub.install.problem(SOUTH), "A light show is running. Stop it first." if refuses else None)
         hub = home()
         hub.install.job = install.Job(NORTH, "North", image.read(NEW), (None, None), "sending")
-        refused(hub, "being installed on North")
+        refused(hub, "North is being updated")
 
     async def test_the_others_wait(self):
         hub = home()
         hub.install.job = install.Job(NORTH, "North", image.read(NEW), (None, None), "sending")
         for job in (lambda: hub.pairing._check_bridge(NORTH), lambda: hub.rekey._check_bridge(NORTH), lambda: hub.install.check_show({"bridge": NORTH}), lambda: hub.install.check_show({"bridge": None})):
-            with self.assertRaisesRegex(Problem, "being installed"):
+            with self.assertRaisesRegex(Problem, "being updated"):
                 job()
-        with self.assertRaisesRegex(NotSaved, "being installed"):
+        with self.assertRaisesRegex(NotSaved, "being updated"):
             hub.start_over.remove(NORTH)
-        with self.assertRaisesRegex(Problem, "being installed"):
+        with self.assertRaisesRegex(Problem, "being updated"):
             await hub.offers._call(NORTH, "fastcon_pairing_mode")
         show = next(s for s in hub.shows.view(hubs.now_ms()) if s["usable"])
-        with self.assertRaisesRegex(Problem, "being installed"):
+        with self.assertRaisesRegex(Problem, "being updated"):
             await hub.play(show["id"])
         self.assertEqual(hub.sent, [])
-        self.assertIn("being installed", hub.start_over.problem())
+        self.assertIn("being updated", hub.start_over.problem())
         self.assertIsNone(hub.install.busy(SOUTH))
         hub.install.check_show({"bridge": SOUTH})
 
@@ -529,12 +529,12 @@ class Installing(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(install, "KEEP_S", 0.02):
             file = hub.install.read(SOUTH, NEW)
             await until(lambda: hub.install.file is None)
-        with self.assertRaisesRegex(Problem, "not open any more"):
+        with self.assertRaisesRegex(Problem, "file was closed"):
             await hub.install.check(file.ticket, "x")
         first = hub.install.read(SOUTH, NEW)
         hub.install.read(SOUTH, NEW)
         for ticket in (first.ticket, "", None, 5, "é"):
-            with self.assertRaisesRegex(Problem, "not open any more"):
+            with self.assertRaisesRegex(Problem, "file was closed"):
                 hub.install.start(ticket, None)
 
     async def test_the_add_on_ends_in_the_middle(self):
@@ -637,7 +637,7 @@ class Requests(unittest.IsolatedAsyncioTestCase):
                            ("update/start", {"ticket": "x", "secret": 5}), ("update/start", {"ticket": "x", "secret": "x" * 129}), ("update/forget", {"x": 1}), ("update/done", {"x": 1})):
             self.assertEqual((await self.post(client, path, data)).status, 400, (path, data if len(str(data)) < 99 else ""))
         answer = await self.post(client, "update/read", {"bridge": SOUTH, "file": "A" * (image.MAX_BYTES * 4 // 3 + 9000)})
-        self.assertEqual((answer.status, "too large" in (await answer.json())["error"]), (400, True))
+        self.assertEqual((answer.status, "Too large" in (await answer.json())["error"]), (400, True))
         self.assertIsNone(hub.install.file)
 
     async def test_only_from_the_page_itself(self):

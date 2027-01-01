@@ -116,12 +116,12 @@ def locked(text, password, kind=FORMAT, number=VERSION):
 # -- reading -----------------------------------------------------------------------------------------------------------
 
 def _bad():
-    return brmesh.ExportError("this file is damaged or was changed: it cannot be read")
+    return brmesh.ExportError("this file is damaged")
 
 
 def check_size(networks, entries):
     if networks > MAX_NETWORKS or entries > MAX_ENTRIES:
-        raise brmesh.ExportError(f"this file is too large: at most {MAX_NETWORKS} networks and {MAX_ENTRIES} lamps fit in")
+        raise brmesh.ExportError(f"too large: at most {MAX_NETWORKS} networks and {MAX_ENTRIES} lamps")
 
 
 def _need(good):
@@ -144,11 +144,11 @@ def parse(text, password=None):
     if data is None and read_object(text, BACKUP):
         raise brmesh.ExportError("this is a full backup. Open it under Bridges, Restore a backup")
     if data is None:
-        raise NotMine("not an export of this add-on")
+        raise NotMine("not an export of this app")
     number = data.get("version")
     _need(type(number) is int and number >= 1)
     if number > VERSION:
-        raise brmesh.ExportError("this file is from a newer version of the add-on. Update the add-on first")
+        raise brmesh.ExportError("this file is from a newer app version. Update the app first")
     if "protected" in data:
         data = read_object(unlock(data["protected"], password))
         _need(data is not None and data.get("version") == VERSION and "protected" not in data)
@@ -177,7 +177,7 @@ def unlock(box, password, kind=FORMAT, number=VERSION):
     except UnicodeDecodeError:
         raise _bad() from None
     except InvalidTag:
-        raise brmesh.ExportError("the password is wrong, or the file was changed") from None
+        raise brmesh.ExportError("wrong password, or the file was changed") from None
 
 
 def _whole(value, low, high):

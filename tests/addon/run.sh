@@ -31,6 +31,7 @@ timeout -k 5 120 python3 "$here/test_firmware.py"
 timeout -k 5 120 python3 "$here/test_support.py"
 timeout -k 5 120 python3 "$here/test_start_over.py"
 timeout -k 5 120 python3 "$here/test_install.py"
+timeout -k 5 60 python3 "$here/test_short_text.py"
 timeout -k 5 300 python3 "$here/test_rekey.py"  # takes about 2 minutes
 if [ "$BROWSER_TESTS" = skip ]; then
   echo "browser tests left out on purpose (BROWSER_TESTS=skip)"

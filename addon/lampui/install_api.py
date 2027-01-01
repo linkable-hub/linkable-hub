@@ -20,7 +20,7 @@ async def post_read(request):
     try:
         raw = await large(request, MAX_BODY)
     except web.HTTPRequestEntityTooLarge:
-        raise BadRequest(f"This file is too large for a bridge. At most {image.MAX_BYTES // 1024 // 1024} MB.") from None
+        raise BadRequest(f"Too large. At most {image.MAX_BYTES // 1024 // 1024} MB.") from None
     data = await asyncio.to_thread(fields, raw, "bridge", "file")
     if type(data["bridge"]) is not str or type(data["file"]) is not str or not data["file"].isascii():
         raise BadRequest("Unexpected fields.")
@@ -46,7 +46,7 @@ async def post_start(request):
     data = await body(request, "ticket", "secret")
     secret = data["secret"]
     if secret is not None and (type(secret) is not str or len(secret) > MAX_SECRET):
-        raise BadRequest("This is too long for a key or password.")
+        raise BadRequest("Too long for a key or password.")
     return web.json_response({"install": ready(request).install.start(data["ticket"], secret or None)})
 
 

@@ -614,7 +614,7 @@ class Web(unittest.IsolatedAsyncioTestCase):
         client = await self.client(hub)
         lamps = [f"light.many_{i}" for i in range(300)]
         answer = await self.post(client, "light", {"lamps": lamps, "change": {"on": True}})
-        self.assertEqual((answer.status, (await answer.json())["error"]), (400, "At most 256 lights at once. Choose fewer."))
+        self.assertEqual((answer.status, (await answer.json())["error"]), (400, "At most 256 lights at once."))
         self.assertEqual((await self.post(client, "light", {"lamps": lamps[:256], "change": {"on": True}})).status, 200)
         self.assertEqual((await self.post(client, "order", {"order": lamps})).status, 200)        # an order has all of them
 
@@ -702,7 +702,7 @@ class Web(unittest.IsolatedAsyncioTestCase):
                 answer = await self.post(client, "shows/stop", {})
             self.assertEqual(sorted(tried), ["ble_bridge_north_lamp_show_stop", "ble_bridge_south_lamp_show_stop", "turn_on"])
             self.assertEqual((answer.status, (await answer.json())["error"]),
-                             (503, f"Not everything stopped. No success with: {name}. Try again."))
+                             (503, f"Not stopped: {name}. Try again."))
 
     async def test_stop_ends_light_shows_too(self):
         """The bridges with the light shows made from recordings have an action of their own to stop one."""
@@ -727,7 +727,7 @@ class Web(unittest.IsolatedAsyncioTestCase):
         async def send(call):
             if "_south_" in call.service:
                 raise hubs.NotReady
-        with mock.patch.object(hub, "_send", send), self.assertRaisesRegex(hubs.PartlyDone, "No success with: BLE Bridge South. Try"):
+        with mock.patch.object(hub, "_send", send), self.assertRaisesRegex(hubs.PartlyDone, "Not stopped: BLE Bridge South. Try"):
             await hub.stop_shows()                                           # named once
         # The only thing there is to stop shows with.
         hub = make("north_light_show_stop")
@@ -766,13 +766,13 @@ class Web(unittest.IsolatedAsyncioTestCase):
 
     async def test_stop_with_a_bridge_that_is_offline(self):
         south, script = "ble_bridge_south_lamp_show_stop", "script"
-        away = "BLE Bridge South could not be reached; if it was running a show of its own, that may go on."
+        away = "BLE Bridge South could not be reached. Its own show may go on."
         self.assertEqual(await self.stop_with({}), (200, "Stopped."))
         self.assertEqual(await self.stop_with({}, [SOUTH]), (200, "Stopped."))                     # it took the call after all
         for trouble in ("fails", "hangs"):
             self.assertEqual(await self.stop_with({south: trouble}, [SOUTH]), (200, f"Stopped. {away}"))
         self.assertEqual(await self.stop_with({south: "fails", script: "fails"}, [SOUTH]),
-                         (503, f"Not everything stopped. No success with: script.garden_show_stop. Try again. {away}"))
+                         (503, f"Not stopped: script.garden_show_stop. Try again. {away}"))
         self.assertEqual((await self.stop_with({"esphome": "fails"}, [NORTH, SOUTH], script=False))[0], 503)    # nothing was reached
 
     async def test_stop_with_two_bridges_of_the_same_name(self):
@@ -783,15 +783,15 @@ class Web(unittest.IsolatedAsyncioTestCase):
         async def send(call):
             if call.service == "ble_bridge_north_lamp_show_stop":
                 raise hubs.NotReady
-        with mock.patch.object(hub, "_send", send), self.assertRaisesRegex(hubs.PartlyDone, "No success with: Bridge. Try"):
+        with mock.patch.object(hub, "_send", send), self.assertRaisesRegex(hubs.PartlyDone, "Not stopped: Bridge. Try"):
             await hub.stop_shows()
 
     async def test_stop_does_not_wait_for_a_slow_answer(self):
         self.assertEqual(await self.stop_with({"ble_bridge_south_lamp_show_stop": "hangs"}),
-                         (503, "No answer yet from: BLE Bridge South. If the lamps go on, try again."))
+                         (503, "No answer yet: BLE Bridge South. Still running? Try again."))
         self.assertEqual(await self.stop_with({"script": "fails", "ble_bridge_south_lamp_show_stop": "hangs"}),
-                         (503, "Not everything stopped. No success with: script.garden_show_stop. Try again. "
-                               "No answer yet from: BLE Bridge South. If the lamps go on, try again."))
+                         (503, "Not stopped: script.garden_show_stop. Try again. "
+                               "No answer yet: BLE Bridge South. Still running? Try again."))
         self.assertLessEqual(hubs.STOP_WAIT_S, 3)
 
     async def test_what_a_last_request_changes_is_saved_too(self):
@@ -833,7 +833,7 @@ class Web(unittest.IsolatedAsyncioTestCase):
         hub.sent.clear()
         rest.set()
         answer = await play
-        self.assertEqual((answer.status, (await answer.json())["error"]), (409, "Stop was pressed. The show was not started."))
+        self.assertEqual((answer.status, (await answer.json())["error"]), (409, "Stopped. The show was not started."))
         self.assertEqual(hub.sent, [])
         self.assertEqual((await self.post(client, "shows/play", {"show": "script.garden_show_breathing"})).status, 200)    # asked for afterwards
 
@@ -950,7 +950,7 @@ class Web(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(hub.store, "save", return_value=False):
             answer = await self.post(client, "order", {"order": ["light.porch"]})
         self.assertEqual(answer.status, 507)
-        self.assertIn("could not be saved", (await answer.json())["error"])
+        self.assertIn("Not saved yet", (await answer.json())["error"])
 
     async def test_shows_of_the_bridge(self):
         hub = preview()

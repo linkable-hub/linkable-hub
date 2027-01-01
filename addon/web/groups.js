@@ -29,7 +29,7 @@ function member(view, group, m) {
     badge(lamp, "compact"), about(lamp.name, stateText(lamp), mark && h("span", {class: `status ${kind}`}, icon(sign), h("span", {class: silent ? "" : "hidden"}, text)))));
 }
 const members = (view, group) => group.members ? h("ul", {class: "mates"}, group.members.map(m => member(view, group, m)))
-  : h("p", {class: "quiet"}, "Members not known yet. Newer bridge firmware tells them.");
+  : h("p", {class: "quiet"}, "Lamps not known yet. Newer bridge firmware tells them.");
 
 // In the list: how many lamps, and which, if their names fit into the rest of the line (style.css).
 const who = ({members}) => !members ? h("span", {class: "quiet"}, "Lamps not known yet")
@@ -45,8 +45,8 @@ export function groupsPage({view, act, render}) {
       onOff(g, act), about.button),
     about.shown && h("div", {class: "part", id: about.id}, members(view, g), g.area && g.areaOwn && h("p", {class: "quiet"}, `Area: ${g.area}`))));
   };
-  return {top: topBar("Groups", {actions: help("About groups", "One command reaches all lamps of a group. Tap its name for brightness and color.", "You make groups in the bridge's configuration (light_ids).")}),
-    body: groups.length ? h("ul", {class: "cards"}, groups.map(one)) : h("p", {class: "empty"}, "No groups yet. You make them in the bridge's configuration (light_ids).")};
+  return {top: topBar("Groups", {actions: help("About groups", "One command reaches all lamps of a group.", "Make groups in the bridge's ESPHome configuration (light_ids).")}),
+    body: groups.length ? h("ul", {class: "cards"}, groups.map(one)) : h("p", {class: "empty"}, "No groups yet. Make them in ESPHome (light_ids).")};
 }
 
 export function groupPage(ctx, group) {

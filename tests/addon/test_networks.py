@@ -643,7 +643,7 @@ class Pair(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(hub.networks, "_save", side_effect=NotSaved("no")):
             session = await self.reach("done")
             self.assertEqual(session["why"], "unsaved")
-            with self.assertRaisesRegex(pairing.Problem, "could not be saved yet"):
+            with self.assertRaisesRegex(pairing.Problem, "last pairing could not be saved"):
                 hub.pairing.search(NORTH, self.garden, 31)
         with self.assertRaisesRegex(pairing.Problem, "New lamp"):                # there is space again: the lamp and its number are known
             hub.pairing.search(NORTH, self.garden, 30)
@@ -956,7 +956,7 @@ class Pair(unittest.IsolatedAsyncioTestCase):
         await self.reach("done")
         self.assertEqual([l.number for l in hub.networks.get(self.session["network"]).lamps], [30])
         await self.stop()
-        with mock.patch.object(store_file, "MAX_NETWORKS", 2), self.assertRaisesRegex(NotSaved, "at most 2"):
+        with mock.patch.object(store_file, "MAX_NETWORKS", 2), self.assertRaisesRegex(NotSaved, "At most 2"):
             hub.pairing.search(NORTH, None, 31, "Third")
 
     async def test_no_search_without_the_saved_networks(self):

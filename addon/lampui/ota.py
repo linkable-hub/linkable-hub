@@ -30,24 +30,24 @@ OK, FLAGS, MD5_AUTH, SHA_AUTH, AUTH_OK = 0x00, 0x48, 0x01, 0x02, 0x41
 PREPARED, SUM_OK, RECEIVED, ENDED, BLOCK_OK = 0x42, 0x43, 0x44, 0x45, 0x47
 WINDOW = 12                                                 # bits: the bridge unpacks with 4 KB
 
-LOST = "The connection to the bridge broke."
-NO_SPACE = "The bridge has not enough space for this firmware."
+LOST = "The connection broke."
+NO_SPACE = "The bridge has too little space for this firmware."
 REFUSED = "The bridge could not store the firmware."
-WRONG = "The bridge did not take the key or password. Check it in the bridge's configuration."
+WRONG = "Wrong key or password. Check the bridge's configuration."
 DAMAGED = "The firmware arrived damaged."
-HALF = "The bridge says that a part of its flash is only half written, so it may not start again. Leave it plugged in, and look at its log in ESPHome."
+HALF = "Its flash is only half written: it may not start again. Leave it plugged in and read its log."
 ERRORS = {
-    0x80: "The bridge says that this is not valid firmware for it.", 0x81: REFUSED, 0x82: WRONG, 0x83: REFUSED, 0x84: "The bridge refused this firmware. It may be for another chip.",
-    0x85: "The bridge has to start once more before it takes an update. Unplug it, wait 10 seconds and plug it in. Then try again.",
-    0x86: REFUSED, 0x87: REFUSED, 0x88: NO_SPACE, 0x89: NO_SPACE, 0x8A: "The bridge has no room to keep a second firmware, so it can only be flashed with a USB cable.",
-    0x8B: DAMAGED, 0x8C: NO_SPACE, 0x8D: "The bridge only takes signed firmware, and did not accept the signature of this file.",
+    0x80: "This is not valid firmware for the bridge.", 0x81: REFUSED, 0x82: WRONG, 0x83: REFUSED, 0x84: "The bridge refused this firmware. Maybe for another chip?",
+    0x85: "The bridge must restart first. Unplug it for 10 seconds, then try again.",
+    0x86: REFUSED, 0x87: REFUSED, 0x88: NO_SPACE, 0x89: NO_SPACE, 0x8A: "No room for a second firmware. Use a USB cable.",
+    0x8B: DAMAGED, 0x8C: NO_SPACE, 0x8D: "The bridge did not accept this file's signature.",
     0x8E: "The bridge does not take this kind of update over Wi-Fi.",
     # These four are about parts of the flash that the add-on never sends.
     0x8F: "The bridge did not accept a new partition table.", 0x90: HALF, 0x91: "The bridge did not accept a new boot loader.", 0x92: HALF,
-    0x93: "The bridge has downgrade protection, and this file has an older project version than the one that runs.",
-    0x94: "This bridge only takes encrypted updates. Type its encryption key (key: under api: or ota: in its configuration).",
-    0x95: "The bridge is busy with another update. Wait a minute, then try again.",
-    0xFF: "The bridge says that something went wrong, but not what. Its log in ESPHome may tell.",
+    0x93: "This file is older than the running version, and the bridge blocks downgrades.",
+    0x94: "The bridge needs its encryption key (key: under api: or ota:).",
+    0x95: "The bridge is busy with another update. Try again in a minute.",
+    0xFF: "The bridge reports an error. See its log in ESPHome.",
 }
 
 
@@ -183,7 +183,7 @@ class Link:
     async def expect(self, *wanted):
         answer = (await self.take(1))[0]
         if answer not in wanted:
-            raise OtaError(ERRORS.get(answer, "The bridge gave an answer that the add-on does not know."))
+            raise OtaError(ERRORS.get(answer, "The bridge gave an unknown answer."))
         return answer
 
     async def secure(self, key, prologue):
@@ -216,9 +216,9 @@ async def upload(address, port, image, secret, progress):
     try:
         reader, writer = await _open(address, port, CONNECT_S)
     except ConnectionRefusedError:
-        raise OtaError("The bridge takes no update there. Its configuration may have no ota: with platform: esphome, or another port.") from None
+        raise OtaError("The bridge takes no update there. Check ota: and its port in ESPHome.") from None
     except (OSError, asyncio.TimeoutError):
-        raise OtaError("The bridge cannot be reached at this address.") from None
+        raise OtaError("The bridge can't be reached at this address.") from None
     try:
         await _upload(Link(reader, writer), image, secret, progress)
     finally:
@@ -230,7 +230,7 @@ async def _upload(link, image, secret, progress):
     await link.expect(OK)
     kind = (await link.take(1))[0]
     if kind not in (1, 2):
-        raise OtaError("This bridge wants updates in a way that the add-on does not know.")
+        raise OtaError("This bridge needs another way to update.")
     key = key_of(secret)
     mine = SHA256 | EXTENDED | DEFLATE | (NOISE if key else 0)
     await link.send(bytes([mine]))
@@ -241,7 +241,7 @@ async def _upload(link, image, secret, progress):
     if extended:
         theirs = (await link.take(1))[0]
     if key and not theirs & NOISE_THERE:             # never without it after all: somebody in between could have taken the offer away
-        raise OtaError("This bridge does not offer encrypted updates. Leave the key empty to send the firmware without encryption.")
+        raise OtaError("No encrypted updates here. Leave the key empty to send unencrypted.")
     if key:
         await link.secure(key, b"NoiseOTAInit" + MAGIC + bytes([OK, kind, mine, FLAGS, theirs]))
     await _log_in(link, secret)
@@ -278,7 +278,7 @@ async def _log_in(link, secret):
     if asked == AUTH_OK:
         return
     if not secret:
-        raise OtaError("This bridge wants its OTA password.")
+        raise OtaError("This bridge needs its OTA password.")
     make = hashlib.sha256 if asked == SHA_AUTH else hashlib.md5
     size = make().digest_size
     theirs, mine = await link.take(2 * size), secrets.token_hex(size).encode()

@@ -53,7 +53,7 @@ class Offers:
 
     async def set_mode(self, bridge, mode, minutes):
         if not self.able(bridge) or report(self.hub.there(), bridge) is None:
-            raise Problem("This bridge has no pairing mode, or it is offline.")
+            raise Problem("This bridge can't pair, or is offline.")
         if mode not in ("never", "ask", "auto") or minutes and mode != "auto":
             raise Problem("Choose a pairing mode.")
         await self._call(bridge, MODE, mode=mode, minutes=minutes)
@@ -63,7 +63,7 @@ class Offers:
         device_id = next((d for (b, d), h in self.handles.items() if b == bridge and h == handle), None)
         lamp = next((l for l in found["lamps"] if l[1] == device_id and l[4] in WAITING), None) if found else None
         if lamp is None:
-            raise Problem("This lamp is not waiting any more. Look again.")
+            raise Problem("This lamp is not waiting any more.")
         return lamp
 
     async def accept(self, bridge, handle, number, name):
@@ -71,7 +71,7 @@ class Offers:
         if self.hub.there().apart(bridge):
             raise Problem(APART)
         if number != own and number in self.hub.pairing.used_at(bridge):
-            raise Problem(f"Number {number} is in use on this bridge. Choose a free number.")
+            raise Problem(f"Number {number} is in use on this bridge. Choose another.")
         await self._call(bridge, ACCEPT, lamp=device_id, light_id=number, name=name)
 
     async def ignore(self, bridge, handle):

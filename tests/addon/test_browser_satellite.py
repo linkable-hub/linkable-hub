@@ -92,13 +92,13 @@ class Satellite(unittest.TestCase):
         self.home(source=None, places={})
         page = self.open(kind="no")
         page.get_by_role("button", name="Satellite or street map", exact=True).click()
-        expect(page.get_by_text("The map pictures come from U.S. Geological Survey. That service learns your internet address and where your home is, because the map opens there.")).to_be_visible()
+        expect(page.get_by_text("U.S. Geological Survey learns your internet address and where your home is.")).to_be_visible()
         page.wait_for_timeout(500)
         self.assertEqual((self.service.asked, [u for _, u, _ in self.requests if "leaflet" in u or "frame" in u]), ([], []))
         page.get_by_label("Address").fill(OWN["url"])
-        page.get_by_label("Whose pictures these are").fill(OWN["credit"])
-        page.get_by_label("Whose pictures these are").press("Tab")
-        expect(page.get_by_text("The map pictures come from tiles.example. That service learns")).to_be_visible()
+        page.get_by_label("Copyright line").fill(OWN["credit"])
+        page.get_by_label("Copyright line").press("Tab")
+        expect(page.get_by_text("tiles.example learns your internet address and where your home is.")).to_be_visible()
         page.get_by_role("button", name="Turn on").last.click()
         self.ready(page)
         expect(page.get_by_text("Made-up pictures")).to_be_visible()                          # whose pictures, on the map
@@ -218,16 +218,16 @@ class Satellite(unittest.TestCase):
         self.home(source=None, places={})
         page = self.open(kind="no", width=320)
         page.get_by_role("button", name="Satellite or street map").click()
-        expect(page.get_by_text("It also learns the address at which you open Home Assistant: its rules ask for that.")).to_have_count(1)      # the other service doesn't
+        expect(page.get_by_text("And the address of your Home Assistant.")).to_have_count(1)      # the other service doesn't
         for typed, count in (("https://tiles.example/{z}/{x}/{y}", 1), ("https://A.tile.openstreetmap.org/{z}/{x}/{y}.png", 2)):
             page.get_by_label("Address").fill(typed)
-            expect(page.get_by_text("It also learns the address at which you open Home Assistant: its rules ask for that.")).to_have_count(count)
+            expect(page.get_by_text("And the address of your Home Assistant.")).to_have_count(count)
         self.home(source={"preset": "osm"})
         page = self.open(width=320, how="flat")                                              # a field or the sea has one color
         page.wait_for_function("() => document.querySelector('.ground img')?.naturalWidth")
         expect(page.get_by_role("button", name="Street map")).to_be_visible()
         expect(page.get_by_role("heading", name="Street map")).to_be_visible()
-        expect(page.get_by_text("It also learns the address at which you open Home Assistant")).to_be_visible()
+        expect(page.get_by_text("And the address of your Home Assistant.")).to_be_visible()
         expect(page.get_by_text("has no picture of this area")).to_have_count(0)
         self.assertIsNone(page.locator("iframe").get_attribute("sandbox"))
         credit = page.get_by_role("link", name="\u00a9 OpenStreetMap contributors")
@@ -305,7 +305,7 @@ class Satellite(unittest.TestCase):
         page = self.open()
         expect(page.get_by_role("heading", name="Place your bridges")).to_be_visible()
         expect(page.locator(".waiting .node")).to_have_count(3)                                # the lamps come later
-        expect(page.get_by_text("Where your home is comes from your Home Assistant settings.")).to_be_visible()
+        expect(page.get_by_text("Move the map to your home")).to_have_count(0)                  # Home Assistant says where it is
         self.assertGreaterEqual(min(z for z, _, _ in self.service.asked), 19)                  # it starts at the home, close
         x, y = self.middle(page)
         for i, name in enumerate(("House bridge", "Garden shed bridge", "Garage")):
@@ -377,14 +377,14 @@ class Satellite(unittest.TestCase):
             page.mouse.down()
             page.mouse.move(box["x"] + 24, box["y"] + 74, steps=5)
             page.mouse.up()
-            return page.get_by_role("dialog", name="Did you move the bridge itself, or only correct the map?")
+            return page.get_by_role("dialog", name="Did the bridge itself move?")
         page.get_by_role("button", name="Place lamps").click()
         before = page.evaluate(DOTS)["Garden shed bridge"]
         drag().get_by_role("button", name="Cancel").click()
         expect(page.get_by_role("dialog")).to_have_count(0)
         page.wait_for_timeout(200)
         self.assertEqual((page.evaluate(DOTS)["Garden shed bridge"], self.sent("map/spot")), (before, []))
-        drag().get_by_role("button", name="I only corrected the map").click()
+        drag().get_by_role("button", name="Only the map").click()
         page.wait_for_timeout(300)
         page.get_by_role("button", name="Done").click()
         self.assertEqual(page.locator(".over .wire.old").count(), 0)
@@ -395,14 +395,14 @@ class Satellite(unittest.TestCase):
         self.assertEqual([d["moved"] for d in self.sent("map/spot")], [False, True])
         self.assertEqual(page.locator(".over .wire.old").count(), 7)
         self.node(page, "Pond").click()
-        expect(page.get_by_text("These numbers are from before the bridge was moved.")).to_be_visible()
+        expect(page.get_by_text("From before the move")).to_be_visible()
 
     def test_a_placed_bridge_and_the_arrow_keys(self):
         """One question, when the user goes on to something else, however long the pauses are. Escape keeps the new place."""
         self.home()
         page = self.open(width=1280, height=1000)
         page.get_by_role("button", name="Place lamps").click()
-        question = page.get_by_role("dialog", name="Did you move the bridge itself, or only correct the map?")
+        question = page.get_by_role("dialog", name="Did the bridge itself move?")
 
         def step():
             node = self.node(page, "Garden shed bridge")
@@ -425,16 +425,16 @@ class Satellite(unittest.TestCase):
         page.get_by_role("button", name="Done").click()
         expect(question).to_be_visible()
         page.keyboard.press("Escape")
-        expect(page.get_by_text("Saved as a correction of the map.")).to_be_visible()
+        expect(page.get_by_text("Saved as a correction.")).to_be_visible()
         self.assertAlmostEqual(page.evaluate(DOTS)["Garden shed bridge"][0], at, delta=1)
         self.assertEqual([d["moved"] for d in self.sent("map/spot")[count:]], [True, False])
 
     def test_too_far_away_to_place(self):
         self.home(places={}, zone=None)
         page = self.open()
-        expect(page.get_by_text("Home Assistant doesn't say where your home is.")).to_be_visible()
+        expect(page.get_by_text("Move the map to your home and zoom in.")).to_be_visible()
         page.mouse.click(*self.middle(page))
-        expect(page.get_by_text("Zoom in first, until you see your house.")).to_be_visible()
+        expect(page.get_by_text("Zoom in to your house first.")).to_be_visible()
         self.node(page, "House bridge").dispatch_event("keydown", {"key": "ArrowLeft"})
         page.wait_for_timeout(1500)
         self.assertEqual(self.sent("map/spot"), [])
@@ -447,11 +447,11 @@ class Satellite(unittest.TestCase):
         page.mouse.click(at[0] - 60, at[1] - 40)
         expect(page.get_by_text("1 of 3 placed.")).to_be_visible()
         self.assertEqual(self.middle(page), at)
-        expect(page.get_by_text("Home Assistant doesn't say where your home is.")).to_be_visible()
+        expect(page.get_by_text("Move the map to your home and zoom in.")).to_be_visible()
 
     def test_no_pictures(self):
         self.home()
-        for how, text in (("away", "No pictures come from tiles.example."), ("none", "tiles.example has no picture of this area."), ("flat", "tiles.example has no picture of this area.")):
+        for how, text in (("away", "No pictures from tiles.example."), ("none", "tiles.example has no picture of this area."), ("flat", "tiles.example has no picture of this area.")):
             with self.subTest(how):
                 page = self.open(how=how)
                 expect(page.get_by_text(text)).to_be_visible()
@@ -474,9 +474,9 @@ class Satellite(unittest.TestCase):
         page.get_by_role("dialog").get_by_role("button", name="Keep the places").click()
         expect(page.get_by_role("button", name="Turn on")).to_have_count(3)
         page.get_by_label("Address").fill("http" + OWN["url"][5:])
-        page.get_by_label("Whose pictures these are").fill("Me")
+        page.get_by_label("Copyright line").fill("Me")
         page.get_by_role("button", name="Turn on").last.click()
-        expect(page.get_by_text("The address has to start with https://.")).to_be_visible()
+        expect(page.get_by_text("The address must start with https://.")).to_be_visible()
         page.get_by_label("Address").fill(OWN["url"])
         page.get_by_role("button", name="Turn on").last.click()
         self.ready(page)

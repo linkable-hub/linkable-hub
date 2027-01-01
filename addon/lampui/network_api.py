@@ -23,10 +23,10 @@ def _saved(request, network_id):
     """All networks, after making sure that this one is there and that no search or pairing uses it."""
     hub = request.app[HUB]
     if hub.networks.get(network_id) is None:
-        raise BadRequest("This network is not there any more.")
+        raise BadRequest("This network is gone.")
     session = hub.pairing.session
     if session and session.state in ACTIVE and session.network == network_id:
-        raise BadRequest("A lamp is being searched or paired in this network. Try again when that is over.")
+        raise BadRequest("A lamp is being searched or paired here. Try again after that.")
     hub.networks.settle()
     return hub.networks
 
@@ -104,7 +104,7 @@ async def post_export(request):
     if len(networks) != len(wanted):
         raise BadRequest("The networks have changed. Look again.")
     if hub.networks.pending and hub.networks.pending.network in wanted:      # nobody knows yet whether its number is free
-        raise BadRequest("A lamp is being paired in one of these networks. Export when that is over.")
+        raise BadRequest("A lamp is being paired in one of them. Export after that.")
     if type(data["keys"]) is not bool:
         raise BadRequest("Unexpected fields.")
     if password is not None and (type(password) is not str or not exporting.MIN_PASSWORD <= len(password) <= exporting.MAX_PASSWORD):
@@ -116,7 +116,7 @@ async def post_export(request):
         text = await asyncio.to_thread(exporting.write, networks, names.get, data["keys"], password,
                                        [k for n in hub.networks.all() for k in n.keys])
     except exporting.TooLarge:
-        raise BadRequest("This is too large for one file. Export fewer networks at a time.") from None
+        raise BadRequest("Too large for one file. Choose fewer networks.") from None
     if data["keys"]:
         hub.networks.exported([n.id for n in networks if hub.networks.get(n.id) == n])       # else the file is an older one already
     LOG.info("exported %d networks, %s keys", len(networks), "with" if data["keys"] else "without")
@@ -271,7 +271,7 @@ async def post_rekey_secret(request):
     data = await body(request, "network")
     network = _saved(request, data["network"]).get(data["network"])
     if not network.flash or not network.key:
-        raise BadRequest("There is no new key to put into a configuration.")
+        raise BadRequest("There is no new key to save.")
     several = any(request.app[HUB].rekey.several(b, number) for b, number in network.flash.items())
     text = ("# The new mesh key for your ESP32 bridges. Whoever has it can control your lamps. Delete this file when you are done.\n"
             + ("# A bridge of yours has keys of other networks too. Look in ESPHome's secrets.yaml for the line with the OLD key of this network.\n"

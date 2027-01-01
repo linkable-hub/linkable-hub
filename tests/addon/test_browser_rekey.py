@@ -103,7 +103,7 @@ class Rekey(test_browser.Browser):
 
     def give(self, page):
         expect(self.button(page, "Give the new key")).to_be_disabled()
-        page.get_by_role("radio", name="I have done this and restarted Home Assistant").check()
+        page.get_by_role("radio", name="Excluded and restarted").check()
         self.button(page, "Give the new key").click()
 
     def button(self, page, name, exact=True):
@@ -114,13 +114,13 @@ class Rekey(test_browser.Browser):
 
     def begin_move(self, page, name):
         self.button(page, f"Move {name}").click()
-        if page.get_by_role("dialog").get_by_role("heading", name=f"Which bridge is close to {name}?").count():
+        if page.get_by_role("dialog").get_by_role("heading", name=f"Bridge close to {name}?").count():
             page.get_by_role("dialog").get_by_role("button", name="North bridge").click()
 
-    def move(self, page, name, number, shots=False, end="Go on"):
+    def move(self, page, name, number, shots=False, end="Continue"):
         self.begin_move(page, name)
         dialog = page.get_by_role("dialog")
-        expect(dialog).to_contain_text("Reset the lamp")
+        expect(dialog).to_contain_text("switch it off and on fast")
         if shots:
             self.look(page, "4-move")
         self.run_there(lambda: self.hub.reset(number))
@@ -149,7 +149,7 @@ class Rekey(test_browser.Browser):
                 self.home(lamps=[OAK, PORCH])
                 page = self.open(f"#/network/{self.id}", width=width, scheme=scheme)
                 page.get_by_role("link", name="Change the key").click()
-                expect(page.get_by_text("You have 2 lamps.")).to_be_visible()
+                expect(page.get_by_text("Reset and pair 2 lamps again: 5 minutes each.")).to_be_visible()
                 self.look(page, "1-start")
                 self.button(page, "Make a new key").click()
                 expect(page.get_by_role("heading", name="Save a copy first")).to_be_visible()
@@ -162,13 +162,13 @@ class Rekey(test_browser.Browser):
                 self.assertEqual((saved["key"], saved["key_change"]["key"]), (KEY, new))
                 expect(self.button(page, "Save it again")).to_be_visible()
                 self.look(page, "2-saved")
-                self.button(page, "Yes, I have the file").click()
+                self.button(page, "I have the file").click()
                 expect(page.get_by_role("checkbox", name=re.compile("^North bridge"))).to_be_checked()
                 page.get_by_role("checkbox", name=re.compile("^BLE Bridge South")).uncheck()
-                expect(page.get_by_text("Choose both, or the other one")).to_be_visible()
+                expect(page.get_by_text(re.compile("^Choose .*, too, or it loses moved lamps"))).to_be_visible()
                 page.get_by_role("checkbox", name=re.compile("^BLE Bridge South")).check()
                 self.button(page, "Show the lines").click()
-                expect(page.get_by_role("textbox", name="Keep the keys out of the history")).to_have_value(re.compile("- call_service"))
+                expect(page.get_by_role("textbox", name="Keep keys out of history")).to_have_value(re.compile("- call_service"))
                 self.look(page, "3-history")
                 self.button(page, "Close").click()
                 self.look(page, "3-bridges")
@@ -185,26 +185,26 @@ class Rekey(test_browser.Browser):
                 with page.expect_download():
                     self.confirm(page, "Save the file")
                 self.button(page, "Yes, I have it").click()
-                expect(page.get_by_text("Your file is older")).to_have_count(0)
+                expect(page.get_by_text("Your file is outdated")).to_have_count(0)
                 self.no_key(page)
                 self.move(page, "Porch", 3)
                 expect(page.get_by_role("heading", name="Last step here")).to_be_visible()
                 self.look(page, "8-last")
                 self.button(page, "Forget the old key").click()
                 self.confirm(page, "Forget it")
-                expect(page.get_by_role("heading", name="Your lamps have the new key")).to_be_visible()
+                expect(page.get_by_role("heading", name="Lamps have the key")).to_be_visible()
                 self.look(page, "9-configuration")
                 self.assertEqual([sorted(r.keys) for r in self.hub.rings.values()], [[2], [2]])
                 with page.expect_download() as file:
-                    self.button(page, "Save the file for ESPHome").click()
+                    self.button(page, "Save the file").click()
                 self.assertIn(f'\nfastcon_mesh_key: "{new}"\n', pathlib.Path(file.value.path()).read_text())
                 self.no_key(page)
                 page.get_by_role("link", name="Back").click()
-                expect(page.get_by_role("link", name="One step is left for the new key")).to_be_visible()
+                expect(page.get_by_role("link", name="New key: one step left")).to_be_visible()
                 self.look(page, "10-network")
-                page.get_by_role("link", name="One step is left for the new key").click()
+                page.get_by_role("link", name="New key: one step left").click()
                 for name in ("BLE Bridge South", "North bridge"):
-                    self.button(page, f"I have flashed {name}, or do not use it any more").click()
+                    self.button(page, f"{name} is flashed or unused").click()
                 expect(self.button(page, "Make a new key")).to_be_enabled()
                 page.context.close()
                 self.doCleanups()
@@ -219,25 +219,25 @@ class Rekey(test_browser.Browser):
                 page = self.open(f"#/rekey/{self.id}", width=width, scheme=scheme)
                 with mock.patch.object(pairing, "SPARE_S", 1 - pairing.JOIN_S), mock.patch.object(pairing, "GONE_S", 0.3):
                     self.move(page, "Oak", 1, end="Back to the list")
-                expect(self.lamp(page, "Oak")).to_contain_text("Not sure which key it has. Check it.")
+                expect(self.lamp(page, "Oak")).to_contain_text("Key not sure")
                 self.look(page, "unclear")
                 self.button(page, "Check Oak").click()
-                expect(self.lamp(page, "Oak")).to_contain_text("Asking the lamp. Look at it")
+                expect(self.lamp(page, "Oak")).to_contain_text("Watch the lamp.")
                 dialog = page.get_by_role("dialog")
                 expect(dialog).to_contain_text("Did Oak blink?")
                 self.look(page, "blinked")
                 dialog.get_by_role("button", name="I am not sure").click()
                 expect(page.get_by_text("Up to date", exact=True)).to_have_count(2)
-                expect(self.lamp(page, "Oak")).to_contain_text("Not sure which key it has. Check it.")
+                expect(self.lamp(page, "Oak")).to_contain_text("Key not sure")
                 self.button(page, "Check Oak").click()
-                dialog.get_by_role("button", name="No, it did not blink").click()
-                expect(dialog).to_contain_text("Now BLE Bridge South has told it")
+                dialog.get_by_role("button", name="No", exact=True).click()
+                expect(dialog).to_contain_text("Now BLE Bridge South told it to blink.")
                 self.look(page, "blinked-2")
-                dialog.get_by_role("button", name="No, it did not blink").click()
+                dialog.get_by_role("button", name="No", exact=True).click()
                 expect(self.lamp(page, "Oak")).to_contain_text("Tried, not moved yet")
                 self.button(page, "Check Oak").click()
-                dialog.get_by_role("button", name="Yes, I saw it blink").click()
-                expect(self.lamp(page, "Oak")).to_contain_text("On the new key. You saw it blink.")
+                dialog.get_by_role("button", name="Yes, it blinked").click()
+                expect(self.lamp(page, "Oak")).to_contain_text("On the new key: blinked")
                 self.assertEqual([s["blinked"] for s in self.sent("rekey/said")], [False, False, True])
                 page.context.close()
                 self.doCleanups()
@@ -251,9 +251,9 @@ class Rekey(test_browser.Browser):
         page.context.close()
         self.restart()
         page = self.open("#/networks")
-        expect(page.get_by_text("key is being changed")).to_be_visible()
+        expect(page.get_by_text("key change not finished")).to_be_visible()
         page.get_by_role("link", name="Garden").click()
-        page.get_by_role("link", name="The key is being changed 1 of 2 lamps on the new key").click()
+        page.get_by_role("link", name="Key change not finished 1 of 2 lamps on the new key").click()
         expect(self.lamp(page, "Oak")).to_contain_text("On the new key")
         other = page.context.new_page()
         other.goto(self.url + f"#/rekey/{self.id}")
@@ -262,8 +262,8 @@ class Rekey(test_browser.Browser):
         self.confirm(page, "Search for the lamp")
         expect(other.locator(".found")).to_be_visible()                      # both show the same
         other.goto(self.url + "#/pair")
-        expect(other.get_by_role("heading", name="Porch is getting another key")).to_be_visible()
-        other.get_by_role("link", name="Go on with it").click()
+        expect(other.get_by_role("heading", name="Porch is changing keys")).to_be_visible()
+        other.get_by_role("link", name="Continue").click()
         self.button(other, "Stop the search").click()
         self.button(page, "Back to the list").click()
         expect(self.button(page, "Move Porch")).to_be_enabled()
@@ -278,10 +278,10 @@ class Rekey(test_browser.Browser):
         expect(found).to_have_count(2)
         expect(found.filter(has_text="This is Porch, not Oak.")).to_be_disabled()
         self.look(page, "others")
-        found.filter(has_text="does not know this lamp").click()
-        expect(page.get_by_role("dialog")).to_contain_text("It could be a neighbor's lamp.")
+        found.filter(has_text="New here").click()
+        expect(page.get_by_role("dialog")).to_contain_text("Maybe a neighbor's.")
         self.confirm(page, "Yes, move it")
-        expect(page.get_by_text("This is not Oak: its ID is another one.")).to_be_visible()
+        expect(page.get_by_text("This is not Oak: another ID.")).to_be_visible()
         self.assertEqual(self.hub.lamps[50], None if 50 in self.hub.lamps and self.hub.lamps[50] is None else KEY)
         self.problems = [p for p in self.problems if "400" not in p]
 
@@ -290,8 +290,8 @@ class Rekey(test_browser.Browser):
             with self.subTest(width=width):
                 self.ready(bridges=[NORTH], lamps=[OAK, PORCH])
                 page = self.open(f"#/rekey/{self.id}", width=width, scheme=scheme)
-                expect(page.get_by_text("BLE Bridge South: no new key.")).to_be_visible()
-                self.button(page, "Give it the key too").click()
+                expect(page.get_by_text("BLE Bridge South: loses moved lamps.")).to_be_visible()
+                self.button(page, "Give it the key").click()
                 self.look(page, "missing")
                 self.give(page)
                 expect(page.get_by_text("Up to date", exact=True)).to_have_count(2)
@@ -305,19 +305,19 @@ class Rekey(test_browser.Browser):
                 self.move(page, "Porch", 3)
                 self.button(page, "Forget the old key").click()
                 self.confirm(page, "Forget it")
-                expect(page.get_by_role("heading", name="The bridges forget a key")).to_be_visible()
+                expect(page.get_by_role("heading", name="Forgetting the old key")).to_be_visible()
                 self.look(page, "forgetting")
                 self.button(page, "Leave out BLE Bridge South").click()
                 self.confirm(page, "Leave it out")
                 self.button(page, "Try again").click()
-                expect(page.get_by_text("BLE Bridge South: left out, or never given the new key.")).to_be_visible()
+                expect(page.get_by_text("BLE Bridge South: works only once flashed.")).to_be_visible()
                 page.context.close()
                 self.doCleanups()
                 self.setUp()
 
     def test_a_bridge_that_is_not_added(self):
         """The page names it before the bridges get the key and before the old one goes, and it can still be added in between."""
-        for lamps, text in (((OAK, test_rekey.store_file.replace(PORCH, bridge=SOUTH)), "but lamps of this network were paired there. Add it first."), ((OAK,), "Add it first if it has lamps of this network.")):
+        for lamps, text in (((OAK, test_rekey.store_file.replace(PORCH, bridge=SOUTH)), " and has lamps here: no new key."), ((OAK,), ": no new key. Any lamps here?")):
             for width, scheme in ((412, "dark"), (1400, "light")):
                 with self.subTest(text, width=width):
                     self.home(lamps)
@@ -328,9 +328,9 @@ class Rekey(test_browser.Browser):
                         self.copy()
                     self.run_there(begin)
                     page = self.open(f"#/rekey/{self.id}", width=width, scheme=scheme)
-                    says = page.locator("main").get_by_text(re.compile(f"^BLE Bridge South is not added, so it does not get the new key.*{re.escape(text)}$"))
+                    says = page.locator("main").get_by_text(re.compile(f"^BLE Bridge South is not added{re.escape(text)}$"))
                     expect(says).to_have_count(1)
-                    expect(page.get_by_role("link", name="To the bridges")).to_have_count(1)
+                    expect(page.get_by_role("link", name="Add a bridge")).to_have_count(1)
                     self.look(page, "not-added")
                     self.give(page)
                     expect(page.get_by_text("Up to date", exact=True)).to_have_count(1)
@@ -347,7 +347,7 @@ class Rekey(test_browser.Browser):
                     self.run_there(lambda: self.hub.start_over.add([SOUTH]))
                     page.reload()
                     expect(says).to_have_count(0)
-                    self.button(page, "Give it the key too").click()
+                    self.button(page, "Give it the key").click()
                     self.give(page)
                     expect(page.get_by_text("Up to date", exact=True)).to_have_count(2)
                     page.context.close()
@@ -366,13 +366,13 @@ class Rekey(test_browser.Browser):
             await self.hub.rekey.give(self.id, [NORTH])
         self.run_there(begin)
         page = self.open(f"#/rekey/{self.id}")
-        self.button(page, "Give the key to another bridge").click()
+        self.button(page, "Add another bridge").click()
         self.give(page)
         expect(page.get_by_text("Up to date", exact=True)).to_have_count(2)
-        expect(self.button(page, "Give the key to another bridge")).to_have_count(0)
+        expect(self.button(page, "Add another bridge")).to_have_count(0)
 
     def test_no_bridge_can(self):
-        for change, text in ((lambda raw: raw["esphome_services"].pop("ble_bridge_north_fastcon_set_light_kvno"), "Firmware cannot change keys"), (None, "Has four keys already")):
+        for change, text in ((lambda raw: raw["esphome_services"].pop("ble_bridge_north_fastcon_set_light_kvno"), "Update its firmware"), (None, "Has four keys already")):
             raw = test_rekey.fixture(south=False)
             if change:
                 change(raw)
@@ -381,7 +381,7 @@ class Rekey(test_browser.Browser):
                 self.run_there(lambda: (self.hub.rings[NORTH].keys.update({2: OTHER, 3: "11111111", 4: "22222222"}), self.hub.tell_ring(NORTH)))
             page = self.open(f"#/rekey/{self.id}", width=320)
             expect(page.get_by_text(f"North bridge: {text}")).to_be_visible()
-            expect(page.get_by_text("BLE Bridge South: Firmware cannot change keys")).to_be_visible()
+            expect(page.get_by_text("BLE Bridge South: Update its firmware")).to_be_visible()
             expect(self.button(page, "Make a new key")).to_be_disabled()
             self.look(page)
             page.context.close()
@@ -404,10 +404,10 @@ class Rekey(test_browser.Browser):
         self.move(page, "Oak", 1)
         self.button(page, "Forget the old key").click()
         self.confirm(page, "Forget it")
-        expect(page.get_by_text("A bridge of yours has keys of other networks too")).to_be_visible()
+        expect(page.get_by_text("No line? See the file.")).to_be_visible()
         self.look(page, "several")
         with page.expect_download() as file:
-            self.button(page, "Save the file for ESPHome").click()
+            self.button(page, "Save the file").click()
         self.assertIn("fastcon_mesh_key_new: ", pathlib.Path(file.value.path()).read_text())
         self.assertEqual(set(self.hub.rings[NORTH].keys.values()), {OTHER, self.hub.lamps[1]})
 
@@ -423,7 +423,7 @@ class Rekey(test_browser.Browser):
                     self.copy()
                 self.run_there(two)
                 page = self.open(f"#/rekey/{self.id}", width=width, scheme=scheme)
-                warning = page.get_by_text("North bridge: has a key the add-on cannot place: another network, or an older key of this one.")
+                warning = page.get_by_text("North bridge: unknown key. Import its network first, or lose lamps there.")
                 expect(warning).to_be_visible()
                 self.look(page, "strange-1")
                 self.give(page)
@@ -453,11 +453,11 @@ class Rekey(test_browser.Browser):
                 first = page
                 page.clock.install()
                 self.give(page)
-            expect(page.get_by_role("status").filter(has_text="the add-on waits up to three minutes")).to_be_visible(timeout=15000)
+            expect(page.get_by_role("status").filter(has_text="Up to 3 minutes. You can close this page.")).to_be_visible(timeout=15000)
             self.look(page, "waits")
         first.clock.run_for(70000)
         first.wait_for_timeout(300)
-        expect(first.get_by_text("The add-on did not answer.")).to_have_count(0)
+        expect(first.get_by_text("The app did not answer.")).to_have_count(0)
         self.run_there(lambda: self.hub.rekey.doubt.update({NORTH: float("-inf")}))
         for page in (first, page):
             for _ in range(10):
@@ -476,7 +476,7 @@ class Rekey(test_browser.Browser):
         self.give(page)
         expect(page.get_by_role("heading", name="Still working")).to_be_visible(timeout=15000)
         self.run_there(lambda: self.hub.steps.clear())                       # as after a restart
-        expect(page.get_by_text("Look at the page how far it got.")).to_be_visible()
+        expect(page.get_by_text("Check on the page how far it got.")).to_be_visible()
         expect(self.button(page, "Update it: North bridge")).to_be_disabled()      # the add-on still works
         self.run_there(lambda: self.hub.rekey.doubt.update({NORTH: float("-inf")}))
         expect(page.get_by_text("Up to date", exact=True)).to_be_visible(timeout=15000)
@@ -484,7 +484,7 @@ class Rekey(test_browser.Browser):
         for _ in range(2):                                                   # the first one never arrives
             self.button(page, "Go back").click()
             self.confirm(page, "Go back")
-            expect(page.get_by_text("The add-on did not answer.")).to_be_visible()
+            expect(page.get_by_text("The app did not answer.")).to_be_visible()
         expect(self.button(page, "Make a new key")).to_be_enabled(timeout=15000)
         self.problems = []
 
@@ -503,18 +503,18 @@ class Rekey(test_browser.Browser):
                 expect(page.get_by_role("heading", name="Still working")).to_be_visible(timeout=15000)
                 expect(self.button(page, "Move Oak")).to_be_disabled()
                 self.button(page, "Leave out BLE Bridge South").click()      # while it waits
-                expect(page.get_by_text("It may still have that key and give it to new lamps.")).to_be_visible()
+                expect(page.get_by_text("It may keep the new key: flash it before use.")).to_be_visible()
                 self.look(page, "doubt-out")
                 self.confirm(page, "Leave it out")
                 expect(page.get_by_text("Left out", exact=True)).to_be_visible()
                 expect(page.get_by_role("heading", name="Still working")).to_have_count(0)
-                expect(page.get_by_text("BLE Bridge South was left out. It may still have the new key").first).to_be_visible()
+                expect(page.get_by_text("BLE Bridge South may keep the new key: flash it before use.").first).to_be_visible()
                 self.look(page, "doubt-end")
                 self.move(page, "Oak", 1)
                 self.button(page, "Forget the old key").click()
-                expect(page.get_by_role("dialog").get_by_text("BLE Bridge South was left out. It may still have the new key")).to_be_visible()
+                expect(page.get_by_role("dialog").get_by_text("BLE Bridge South may keep the new key: flash it before use.")).to_be_visible()
                 self.confirm(page, "Forget it")
-                expect(page.get_by_text("BLE Bridge South: left out, or never given the new key.")).to_be_visible()
+                expect(page.get_by_text("BLE Bridge South: works only once flashed.")).to_be_visible()
                 self.problems = [p for p in self.problems if "400" not in p]
                 page.context.close()
                 self.doCleanups()
@@ -531,31 +531,31 @@ class Rekey(test_browser.Browser):
             self.copy()
         self.run_there(full)
         page = self.open(f"#/rekey/{self.id}", width=320)
-        expect(page.get_by_text("This only works if the new key is one of them.")).to_be_visible()
-        page.get_by_role("radio", name="I do not mind").check()
+        expect(page.get_by_text("maybe this one")).to_be_visible()
+        page.get_by_role("radio", name="Leave keys in history").check()
         self.button(page, "Give the new key").click()
-        expect(page.get_by_text("This bridge has four keys already").last).to_be_visible(timeout=15000)
+        expect(page.get_by_text("Has four keys already").last).to_be_visible(timeout=15000)
         self.assertEqual(self.hub.rings[NORTH].active, 1)
         self.problems = [p for p in self.problems if "400" not in p]
 
     def test_a_bridge_that_was_not_chosen(self):
         self.ready(bridges=[NORTH])
         page = self.open(f"#/rekey/{self.id}", width=320)
-        self.button(page, "Give it the key too").click()
+        self.button(page, "Give it the key").click()
         page.get_by_role("checkbox", name=re.compile("^BLE Bridge South")).uncheck()
-        expect(page.get_by_text("probably reaches lamps of this network")).to_be_visible()
-        page.get_by_role("radio", name="I have done this").check()
+        expect(page.get_by_text("BLE Bridge South: loses moved lamps.").last).to_be_visible()
+        page.get_by_role("radio", name="Excluded and restarted").check()
         expect(self.button(page, "Give the new key")).to_be_disabled()
 
     def test_a_lamp_answers_with_the_old_key(self):
         self.ready()
         self.run_there(lambda: self.hub.networks.set_change(self.id, lamps={1: "unclear"}))
         page = self.open(f"#/rekey/{self.id}")
-        expect(page.get_by_text("Some lamps may have the new key already.")).to_be_visible()
+        expect(page.get_by_text("Check each lamp first.")).to_be_visible()
         self.button(page, "Check Oak").click()
-        expect(page.get_by_text("Oak answered with the old key. It has not moved.")).to_be_visible(timeout=15000)
+        expect(page.get_by_text("Oak answered with the old key: not moved.")).to_be_visible(timeout=15000)
         expect(self.lamp(page, "Oak")).to_contain_text("Still on the old key")
-        expect(page.get_by_text("No lamp has moved, so this is simple")).to_be_visible()
+        expect(page.get_by_text("No lamp moved yet")).to_be_visible()
 
     def test_a_lamp_that_was_left_behind(self):
         self.ready(lamps=[OAK, PORCH])
@@ -563,20 +563,20 @@ class Rekey(test_browser.Browser):
         self.move(page, "Oak", 1)
         self.run_there(lambda: self.hub.rekey.finish(self.id, [3]))
         page.goto(self.url + f"#/network/{self.id}")
-        expect(page.get_by_text("It was left behind when the key changed.")).to_be_visible()
+        expect(page.get_by_text("Has the old key. Reset and pair it again.")).to_be_visible()
         self.look(page)
         self.button(page, "Put back: Porch").click()
-        expect(page.get_by_text("Porch is back on the list, but it still has the old key.")).to_be_visible()
+        expect(page.get_by_text("Porch is back, but still has the old key.")).to_be_visible()
 
     def test_give_up_by_name_with_the_keyboard(self):
         self.ready()
         page = self.open(f"#/rekey/{self.id}")
         self.move(page, "Oak", 1)
-        button = self.button(page, "Give up 2 lamps and forget the old key")
+        button = self.button(page, "Give up 2 lamps")
         button.focus()
         page.keyboard.press("Enter")
         dialog = page.get_by_role("dialog")
-        expect(dialog).to_contain_text("Porch, Gate: nobody can control them after this")
+        expect(dialog).to_contain_text("Porch, Gate: no control until reset and paired.")
         self.look(page, "give-up")
         expect(self.button(page, "Give up")).to_be_enabled()
         page.keyboard.press("Enter")                                         # Cancel has the focus
@@ -584,17 +584,17 @@ class Rekey(test_browser.Browser):
         self.assertEqual(self.sent("rekey/finish"), [])
         button.click()
         self.confirm(page, "Give up")
-        expect(dialog).to_contain_text("You cannot undo this here.")
+        expect(dialog).to_contain_text("Can't be undone.")
         self.assertEqual(self.sent("rekey/finish"), [])
         self.confirm(page, "Forget it")
-        expect(page.get_by_role("heading", name="Your lamps have the new key")).to_be_visible()
+        expect(page.get_by_role("heading", name="Lamps have the key")).to_be_visible()
         self.assertEqual([s["give_up"] for s in self.sent("rekey/finish")], [[3, 4]])
 
     def test_go_back(self):
         self.ready(lamps=[OAK, PORCH])
         page = self.open(f"#/rekey/{self.id}")
         self.move(page, "Oak", 1)
-        expect(page.get_by_text("1 lamp has moved. It needs to be reset and paired once more.")).to_be_visible()
+        expect(page.get_by_text("Reset and pair 1 lamp again.")).to_be_visible()
         self.button(page, "Go back").click()
         self.confirm(page, "Go back")
         expect(page.get_by_role("heading", name="1 of 2 lamps on the old key")).to_be_visible()
@@ -606,7 +606,7 @@ class Rekey(test_browser.Browser):
         expect(self.button(page, "Make a new key")).to_be_visible()
         self.assertEqual([r.keys for r in self.hub.rings.values()], [{1: KEY}, {1: KEY}])
         self.button(page, "Make a new key").click()
-        self.button(page, "Throw the new key away").click()
+        self.button(page, "Throw away new key").click()
         expect(self.button(page, "Make a new key")).to_be_visible()
 
     def test_a_file_from_the_middle(self):
@@ -619,19 +619,19 @@ class Rekey(test_browser.Browser):
         self.path.unlink()
         self.start(Networks(self.path), test_rekey.fixture())
         page = self.open("#/import", width=320)
-        page.get_by_label("Choose the file").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": text.encode()})
-        expect(page.get_by_text("The key was being changed when this file was made.")).to_be_visible()
+        page.get_by_label("Choose file").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": text.encode()})
+        expect(page.get_by_text("Key change not finished. Continue it after saving.")).to_be_visible()
         self.look(page)
         self.button(page, "Save").click()
         page.get_by_role("link", name="Show networks").click()
         page.get_by_role("link", name="Garden").click()
-        page.get_by_role("link", name="The key is being changed").click()
-        expect(page.get_by_text("The new key cannot be thrown away here")).to_be_visible()
-        expect(self.button(page, "Throw the new key away")).to_have_count(0)
+        page.get_by_role("link", name="Key change not finished").click()
+        expect(page.get_by_role("heading", name="From a file")).to_be_visible()
+        expect(self.button(page, "Throw away new key")).to_have_count(0)
         self.look(page, "imported")
         self.give(page)
-        expect(self.lamp(page, "Oak")).to_contain_text("The file says: on the new key. Check it.")
-        expect(self.lamp(page, "Porch")).to_contain_text("Not sure which key it has. Check it.")
+        expect(self.lamp(page, "Oak")).to_contain_text("New key, says the file")
+        expect(self.lamp(page, "Porch")).to_contain_text("Key not sure")
         self.look(page, "imported-list")
 
     def test_asked_and_not_known(self):
@@ -640,11 +640,11 @@ class Rekey(test_browser.Browser):
         self.run_there(lambda: self.hub.asking.update(dict.fromkeys(("light.l1_north", "light.l3_north"), hubs.now_ms() - 60_000)))
         for width, scheme in ((320, "dark"), (1400, "light")):
             page = self.open(width=width, scheme=scheme)
-            expect(page.get_by_text("2 lamps were asked, but no bridge says that it listened for the answer.")).to_be_visible()
+            expect(page.get_by_text("2 lamps asked, but maybe no bridge listened")).to_be_visible()
             expect(page.get_by_text("No answer")).to_have_count(0)
             self.look(page)
             page.goto(self.url + "#/lamp/light.l1_north")
-            expect(page.get_by_text("So this says nothing about the lamp.")).to_be_visible()
+            expect(page.get_by_text("Maybe no bridge listened.")).to_be_visible()
             page.context.close()
 
     def test_without_the_key(self):
@@ -654,9 +654,9 @@ class Rekey(test_browser.Browser):
         page = self.open(f"#/network/{self.id}")
         expect(page.get_by_role("link", name="Change the key")).to_have_count(0)
         page.goto(self.url + f"#/rekey/{self.id}")
-        expect(page.get_by_text("does not know the key of this network, so it cannot change it")).to_be_visible()
+        expect(page.get_by_text("No key saved yet")).to_be_visible()
         page.goto(self.url + "#/rekey/nobody")
-        expect(page.get_by_text(re.compile("not there any more"))).to_be_visible()
+        expect(page.get_by_text("This network is gone")).to_be_visible()
 
 
 for name in dir(test_browser.Browser):       # what the parent tests is tested there

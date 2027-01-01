@@ -7,6 +7,9 @@ The short version, for the app. Everything, with the bridge firmware: [the full 
 **New**
 - **Update a bridge from the app:** tap "Firmware … is available". You get the steps for ESPHome Device Builder, or install a firmware file over Wi-Fi. Not tried on a real bridge yet.
 
+**Better**
+- **Much less text:** every page now shows titles, buttons and what matters right now. The explanations are in the documentation.
+
 ## 0.2.0-beta.4
 
 **New**

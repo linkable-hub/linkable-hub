@@ -87,14 +87,14 @@ export function controls(ids, modes, shown, {act, hold}, {onOff} = {}) {
 export function severalPage({view, act, hold}) {
   const lamps = view.lamps.filter(l => list.picked.has(l.id));
   const top = topBar(count(lamps.length, "lamp"), {back: "#/lights"});
-  if (!lamps.length) return {top, body: h("p", {class: "empty"}, "No lamp is selected.")};
+  if (!lamps.length) return {top, body: h("p", {class: "empty"}, "No lamp selected")};
   const can = name => lamps.some(l => l.modes[name]);
   const warm = lamps.map(l => l.modes.warm).filter(Boolean);
   const modes = {brightness: can("brightness"), color: can("color"), white: can("white"),
     warm: !can("white") && warm.length ? [Math.max(...warm.map(w => w[0])), Math.min(...warm.map(w => w[1]))] : null};
   if (modes.warm && modes.warm[0] >= modes.warm[1]) modes.warm = null;
   return {top, body: h("div", {class: "page"},
-    card(null, h("p", null, lamps.map(l => l.name).join(", ")), h("p", {class: "quiet"}, "A lamp that cannot do something is left out."),
+    card(null, h("p", null, lamps.map(l => l.name).join(", ")),
       h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "area", onclick: () => pickArea({view, act}, lamps)}, "Set area"))),
     controls(lamps.map(l => l.id), modes, null, {act, hold}, {onOff: true}))};
 }
@@ -108,23 +108,23 @@ export function facts(lamp, view, act, at) {
   const differs = lamp.kind !== "group" && !lamp.bluetooth && lamp.typedNumber && lamp.toldNumber && lamp.typedNumber !== lamp.toldNumber;
   return {
     number: ["Lamp number", lamp.number ? [String(lamp.number), !lamp.bluetooth && h("small", null, lamp.typedNumber ? "typed by you" : "from the bridge"),
-      differs && h("small", {class: "fair"}, `The bridge says ${lamp.toldNumber}. Leave the field empty to use that.`)] : null,
+      differs && h("small", {class: "fair"}, `The bridge says ${lamp.toldNumber}. Clear yours to use that.`)] : null,
     !lamp.bluetooth && edit("Set lamp number", () => askNumber("Lamp number",
-      "The number the lamp has on the bridge, from 1 to 255. Newer bridge firmware tells it by itself; else you find it in the bridge's configuration (light_id). Only FastCon lamps have one. Leave it empty if you do not know it.",
+      "The light_id in ESPHome. Empty: unknown.",
       lamp.typedNumber, number => set({number})))],
     kind: ["Stands for", KINDS[lamp.kind || (lamp.number && "lamp")] || null, edit("Set what it stands for", () => choose("This light stands for",
       [[null, lamp.toldKind ? `As the bridge says: ${KINDS[lamp.toldKind].toLowerCase()}` : "Not known yet"], ["lamp", "One lamp"],
-        ["group", "Several lamps", "It is then listed under Groups."]], lamp.typedKind, kind => set({kind})))],
-    area: ["Area", areas.size > 1 ? [lamp.ways.map(w => h("small", null, `${w.area || "No area"} at ${w.bridge}`)), h("small", null, "Set one area to use it for all.")] : [lamp.area || "No area", lamp.area && !lamp.areaOwn && h("small", null, "from its device")],
+        ["group", "Several lamps", "Listed under Groups"]], lamp.typedKind, kind => set({kind})))],
+    area: ["Area", areas.size > 1 ? [lamp.ways.map(w => h("small", null, `${w.area || "No area"} at ${w.bridge}`)), h("small", null, "Set one for all.")] : [lamp.area || "No area", lamp.area && !lamp.areaOwn && h("small", null, "from its device")],
       edit("Set area", () => pickArea({view, act}, [lamp]))],
   };
 }
 
 // What ends a running effect. A light with effects of its own keeps them when only the brightness changes. For the others see DOCS.md, "Effects".
 export const effectNote = (lamp, act) => lamp.effect && [
-  h("p", {class: "quiet"}, lamp.effectBy === "light" ? "A new color ends the effect. A new brightness does not."
-    : "Started here; the lamp does not tell whether it still runs. A new color or off ends it, and a new brightness seems to as well."),
-  lamp.effect.changed && h("p", {class: "quiet"}, "Home Assistant shows something else since the start: the effect itself, or a new command."),
+  h("p", {class: "quiet"}, lamp.effectBy === "light" ? "A new color ends it."
+    : "Started here. May have ended."),
+  lamp.effect.changed && h("p", {class: "quiet"}, "Changed since."),
   h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "effect-stop", onclick: () => act.effectEnd([lamp.id])}, icon("stop"), "Stop effect"))];
 
 // What the light does now, how sure that is, and what can be asked. more: details, shown behind an arrow; open: shown at first.
@@ -163,7 +163,7 @@ async function changeSender({act, render}, lamp, bridge) {
     render();
     (next.seen ? say : toast)(text);      // the user may have gone to another page
   };
-  const wait = `Changing to ${next.to}. This takes a few seconds.`;
+  const wait = `Changing to ${next.to}…`;
   changing.set(lamp.id, next);
   say("");
   toast(wait);
@@ -189,7 +189,7 @@ export function pickSender(ctx, lamp) {
   if (changing.get(lamp.id)?.to) return;
   const {sender, ways} = lamp, several = ways.length > 1, current = several ? chosenBridge(lamp) : sender.now;
   const about = c => ways.some(w => w.device === c.id && w.reach !== "ok") ? "Offline now" : Number.isFinite(c.signal) ? `${signal(c.signal)[0]}, ${c.signal} dBm` : "Signal not known";
-  choose("Send commands from", [...several ? [[null, "Automatic", "The bridge that reaches the lamp best."]] : [], ...sender.choices.map(c => [c.id, c.name, about(c)])], current,
+  choose("Send commands from", [...several ? [[null, "Automatic", "Best bridge now"]] : [], ...sender.choices.map(c => [c.id, c.name, about(c)])], current,
     bridge => { if (several || bridge !== current) changeSender(ctx, lamp, bridge); });
 }
 
@@ -197,7 +197,7 @@ export function senderRow(lamp, ctx) {
   const {sender} = lamp;
   if (!sender) return ["Bridge", lamp.bridge];
   const now = senderName(lamp), name = sender.by ? now[0].toUpperCase() + now.slice(1) : now || lamp.bridge, small = [changeNotes(lamp), sender.note && h("small", {class: "fair"}, sender.note)];
-  if (!sender.can) return [now ? "Sent by" : "Bridge", [name, small, sender.why && h("small", null, `Who sends can't be chosen. ${sender.why}`)]];
+  if (!sender.can) return [now ? "Sent by" : "Bridge", [name, small, sender.why && h("small", null, sender.why)]];
   return ["Sent by", [h("button", {type: "button", class: "drop", k: "sender", "aria-haspopup": "dialog", "aria-label": `Sent by ${name}. Change`, "aria-disabled": changing.get(lamp.id)?.to && "true",
     onclick: () => pickSender(ctx, lamp)}, h("span", null, name), icon("down")), small]];
 }
@@ -206,23 +206,22 @@ export function lampPage(ctx, asked, back = "#/lights") {
   const {view, now, act, hold} = ctx;
   // Also under the ID of another light that is the same lamp: an old address, or one that was open while the two became one.
   const lamp = view.lamps.find(l => l.id === asked) || view.lamps.find(l => l.ways.some(w => w.id === asked)), id = lamp?.id, several = lamp?.ways.length > 0;
-  if (!lamp) return {top: topBar("Lamp", {back}), body: h("p", {class: "empty"}, "This lamp is not there any more.")};
+  if (!lamp) return {top: topBar("Lamp", {back}), body: h("p", {class: "empty"}, "This lamp is gone")};
 
   const said = (name, state, at) => state && [name, [look(state, true), h("small", null, age(at, now))]];
   const more = [rows([said("You asked", lamp.asked, lamp.asked?.at), said("Lamp said", lamp.said, lamp.said?.at),
     !(several && lamp.shownBy === "lamp") && said(several ? "Newest in Home Assistant" : "Home Assistant shows", lamp.shown, lamp.shownAt)]),
-  !lamp.asked && h("p", {class: "quiet"}, "Nothing was asked on this page yet.")];
+  !lamp.asked && h("p", {class: "quiet"}, "Nothing asked yet")];
 
   const {about, modes} = lamp, fact = facts(lamp, view, act);
   const can = [modes.brightness && "brightness", modes.color && "color", modes.white && "white", modes.warm && "cold to warm white"].filter(Boolean);
-  const told = [["Kind of lamp", about.typeText || about.type ? [about.typeText || "Not in the add-on's list", about.type && h("small", null, `type number ${about.type}`)] : null],
-    ["Firmware version", about.version], ["Can do (lamp)", about.caps, "what the lamp says it can do"], ["Stored group", about.group ? String(about.group) : about.group === 0 ? "None" : null],
-    ["Can do (Home Assistant)", modes.known ? can.length ? `On, off, ${can.join(", ")}` : "On, off" : null, "what Home Assistant can set"]];
+  const told = [["Kind of lamp", about.typeText || about.type ? [about.typeText || "Unknown kind", about.type && h("small", null, `type number ${about.type}`)] : null],
+    ["Firmware version", about.version], ["Can do (lamp)", about.caps, "the lamp"], ["Stored group", about.group ? String(about.group) : about.group === 0 ? "None" : null],
+    ["Can do (Home Assistant)", modes.known ? can.length ? `On, off, ${can.join(", ")}` : "On, off" : null, "Home Assistant"]];
   const open = told.filter(t => !t[1]).map(t => t[2] || t[0].toLowerCase());
   const what = card(null, h("h2", null, "What this lamp is"),
     rows([several ? lamp.number && ["Lamp number", String(lamp.number)] : fact.number, several ? null : fact.kind, fact.area, several ? null : senderRow(lamp, ctx), ...told.filter(t => t[1]).map(t => t.slice(0, 2))]),
-    open.length > 0 && h("p", {class: "quiet"}, `Not known yet: ${open.join(", ")}.`,
-      !lamp.bluetooth && !(about.type && about.version) && " Lamps tell their type and version only right after pairing, and the bridge forgets it when it restarts."),
+    open.length > 0 && h("p", {class: "quiet"}, `Not known yet: ${open.join(", ")}.`),
     !lamp.askProblem && !lamp.bluetooth && h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "info", onclick: () => act.info([id])}, several ? "Read from the bridges" : "Read from the bridge")),
     sameLinks({view, act}, lamp));
 

@@ -388,18 +388,18 @@ class Networks:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             _need(type(data) is dict and type(data.get("version")) is int and data["version"] >= 1)
             if data["version"] > VERSION:
-                self.locked = "The saved networks are from a newer version of this add-on. Update the add-on to use them."
+                self.locked = "The saved networks are from a newer app version. Update the app."
                 LOG.warning("saved networks have version %d, this add-on reads %d; they stay as they are", data["version"], VERSION)
                 return
             self._networks, self.pending = _read(data)
         except OSError as err:
             # It may be readable again after a restart, so it must not be written over.
-            self.locked = "The saved networks cannot be read right now. Restart the add-on."
+            self.locked = "The saved networks can't be read right now. Restart the app."
             LOG.warning("saved networks cannot be read: %s", type(err).__name__)
         except (ValueError, RecursionError) as err:      # the error itself may quote the file
             # The file stays where it is until the user has decided, so that a restart does not make this look like "no networks".
             LOG.warning("saved networks are damaged (%s); they stay as they are", type(err).__name__)
-            self.locked, self.damaged = "The file with the saved networks is damaged. Restore a backup of this add-on, or start over.", True
+            self.locked, self.damaged = "The saved networks are damaged. Restore a backup, or start over.", True
         try:
             os.chmod(self.path, 0o600)
         except OSError as err:                           # what was read is good all the same
@@ -413,7 +413,7 @@ class Networks:
             os.replace(self.path, self.path.with_suffix(f".unreadable-{int(time.time())}"))
         except OSError as err:
             LOG.warning("the damaged file cannot be renamed: %s", type(err).__name__)
-            raise NotSaved("The damaged file could not be put aside. Nothing was changed.") from None
+            raise NotSaved("The damaged file could not be moved. Nothing changed.") from None
         self.locked, self.damaged = None, False
         self.revision += 1
 
@@ -451,7 +451,7 @@ class Networks:
         keys = {k for n in self._networks.values() for k in n.keys}
         new = {n.id: n for n in networks if n.id not in self._networks and not keys & set(n.keys)}
         if len(self._networks) + len(new) > MAX_NETWORKS:
-            raise NotSaved(f"The add-on keeps at most {MAX_NETWORKS} networks.")
+            raise NotSaved(f"At most {MAX_NETWORKS} networks.")
         if new:
             self._save({**self._networks, **new}, None)
         return list(new.values())
@@ -469,7 +469,7 @@ class Networks:
     def _quiet(self):
         self.settle()
         if self.pending or any(n.change for n in self._networks.values()):
-            raise NotSaved("A lamp is being paired, or a key is being changed. Finish that first.")
+            raise NotSaved("A lamp is being paired or a key changed. Finish that first.")
 
     def _save(self, networks, pending):
         if self.locked:
@@ -481,13 +481,13 @@ class Networks:
             _read(json.loads(text))
         except ValueError:
             LOG.warning("networks were not saved: they could not be read again")
-            raise NotSaved("This could not be saved. Nothing was changed.") from None
+            raise NotSaved("Could not be saved. Nothing changed.") from None
         if self.path:
             try:
                 _write(self.path, text)
             except OSError as err:
                 LOG.warning("networks cannot be saved: %s", type(err).__name__)
-                raise NotSaved("This could not be saved. Nothing was changed.") from None
+                raise NotSaved("Could not be saved. Nothing changed.") from None
         self._networks, self.pending = networks, pending
         self.revision += 1
 
@@ -495,9 +495,9 @@ class Networks:
         """A new network. Returns its id. The same key twice would be the same network twice, so that is refused.
         wish: the id it had when it was exported; it gets that one again if it is free."""
         if self.by_key(key):
-            raise NotSaved(f"This network is already saved as {self.by_key(key).name}.")
+            raise NotSaved(f"Already saved as {self.by_key(key).name}.")
         if change and self.by_key(change.key):
-            raise NotSaved(f"This file is from the time when the key of {self.by_key(change.key).name} was changed. That is over here. Nothing was changed.")
+            raise NotSaved(f"This file is from before the key change of {self.by_key(change.key).name} ended. Nothing changed.")
         self.check_room()
         new = Network(wish if wish and wish not in self._networks else self._new_id(), name, key, _sorted(lamps), dict(groups or {}),
                       dict(unsure or {}), dict(removed or {}))
@@ -509,7 +509,7 @@ class Networks:
 
     def check_room(self):
         if len(self._networks) >= MAX_NETWORKS:
-            raise NotSaved(f"The add-on keeps at most {MAX_NETWORKS} networks.")
+            raise NotSaved(f"At most {MAX_NETWORKS} networks.")
 
     def _new_id(self):
         self.check_room()
@@ -524,13 +524,13 @@ class Networks:
         No number becomes free by this: only the user can say that, or a new pairing. Returns the numbers that stayed."""
         old = self._still(network_id)
         if old.change:
-            raise NotSaved(f"The key of {old.name} is being changed. Finish that or go back first. Then import again.")
+            raise NotSaved(f"The key of {old.name} is being changed. Finish that, then import.")
         if key and old.key and key != old.key:
             raise NotSaved("That network has another key.")
         if key and not old.key and self.by_key(key):
-            raise NotSaved(f"This network is already saved as {self.by_key(key).name}.")
+            raise NotSaved(f"Already saved as {self.by_key(key).name}.")
         if change and self.by_key(change.key):
-            raise NotSaved("The new key in this file belongs to another network here. Nothing was changed.")
+            raise NotSaved("The new key in this file belongs to another network. Nothing changed.")
         known = {d.number: d for d in differences(old, lamps, bridges)}
         stayed = [n for n in known if n not in take]
         put = {l.number: l for l in lamps if l.number not in stayed}
@@ -570,9 +570,9 @@ class Networks:
         self.settle()
         network = self.get(network_id)
         if network is None:
-            raise NotSaved("This network is not there any more.")
+            raise NotSaved("This network is gone.")
         if self.pending and self.pending.network == network_id:
-            raise NotSaved("A lamp is being paired in this network. Try again when that is over.")
+            raise NotSaved("A lamp is being paired here. Try again after that.")
         return network
 
     def _change(self, network, **what):
@@ -584,7 +584,7 @@ class Networks:
     def rename_lamp(self, network_id, number, name):
         network = self._still(network_id)
         if network.lamp(number) is None:
-            raise NotSaved("This lamp is not there any more.")
+            raise NotSaved("This lamp is gone.")
         self._change(network, lamps=tuple(replace(l, name=name) if l.number == number else l for l in network.lamps))
 
     def remove(self, network_id, numbers):
@@ -592,7 +592,7 @@ class Networks:
         network, numbers = self._still(network_id), set(numbers)
         gone = [l for l in network.lamps if l.number in numbers]
         if len(gone) != len(numbers):
-            raise NotSaved("One of these lamps is not there any more. Look again.")
+            raise NotSaved("One of these lamps is gone. Look again.")
         now = int(time.time() * 1000)
         self._change(network, lamps=tuple(l for l in network.lamps if l.number not in numbers),
                      removed={**network.removed, **{l.number: Removed(l, now) for l in gone}})
@@ -615,22 +615,22 @@ class Networks:
         """The same for numbers whose pairing had no clear end."""
         network = self._still(network_id)
         if not set(numbers) <= set(network.unsure):
-            raise NotSaved("One of these numbers is not in doubt any more. Look again.")
+            raise NotSaved("One of these numbers is not in doubt now. Look again.")
         self._change(network, unsure={n: u for n, u in network.unsure.items() if n not in numbers})
 
     def _removed_in(self, network_id, numbers):
         network = self._still(network_id)
         if network.change and network.change.ending:
-            raise NotSaved("The bridges are forgetting a key right now. Finish that first.")
+            raise NotSaved("The bridges are forgetting a key. Finish that first.")
         if not set(numbers) <= set(network.removed):
-            raise NotSaved("One of these numbers is not reserved any more. Look again.")
+            raise NotSaved("One of these numbers is free already. Look again.")
         return network
 
     def delete(self, network_id):
         """Forgets a network with its key."""
         change = self._still(network_id).change
         if change and (change.own or change.bridges):        # else it only came from a file, and that is still there
-            raise NotSaved("The key of this network is being changed. Finish that or go back first.")
+            raise NotSaved("The key is being changed. Finish that or go back first.")
         self._save({n: x for n, x in self._networks.items() if n != network_id}, self.pending)
 
     # -- a new key (rekey.py decides when) -----------------------------------------------------------------------------
@@ -639,9 +639,9 @@ class Networks:
         """Makes the new key. It is saved here before anybody else gets it."""
         network = self._still(network_id)
         if not network.key:
-            raise NotSaved("The add-on does not know the key of this network.")
+            raise NotSaved("The key of this network is not saved.")
         if network.change:
-            raise NotSaved("The key of this network is being changed already.")
+            raise NotSaved("The key is being changed already.")
         used = {k for n in self.all() for k in n.keys} | {bytes(4)}         # the bridge refuses 00000000
         while (key := secrets.token_bytes(4)) in used:
             pass
@@ -651,7 +651,7 @@ class Networks:
         """What rekey.py found out or did."""
         network = self._still(network_id)
         if network.change is None:
-            raise NotSaved("The key of this network is not being changed any more.")
+            raise NotSaved("The key is not being changed now.")
         self._change(network, change=replace(network.change, **what))
 
     def exported(self, ids):
@@ -665,7 +665,7 @@ class Networks:
         """The user has the file with both keys."""
         network = self._still(network_id)
         if network.change is None or not network.change.made:
-            raise NotSaved("There is a newer step than your file. Save the file again.")
+            raise NotSaved("Your file is outdated. Save it again.")
         self.set_change(network_id, backup=True, fresh=True, made=False)
 
     @staticmethod

@@ -263,7 +263,7 @@ class UserSays(unittest.TestCase):
         hub = home()
         with self.assertRaises(hubs.AskFirst) as asks:
             hub.say_same([(A, B)], False)
-        self.assertIn("Oak 1 (North bridge) and Oak 1 south (BLE Bridge South) are one lamp: the two bridges are linked", asks.exception.lines[0])
+        self.assertIn("Oak 1 (North bridge) and Oak 1 south (BLE Bridge South) seem to be one lamp: linked bridges", asks.exception.lines[0])
         self.assertEqual((hub.store["same"], len(entry(hub, A)["ways"])), ({}, 2))         # nothing happens without a yes
         agree(hub, [(A, B)], False)
         self.assertEqual((entry(hub, A)["ways"], entry(hub, B)["ways"]), ([], []))
@@ -1241,7 +1241,7 @@ class Web(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((entry(self.hub, A)["ways"], entry(self.hub, A)["number"]), ([], 1))
         status, answer = await self.post("lamp", lamp=B, number=None, kind=None)            # as the bridge says: that puts them together again
         self.assertEqual((status, answer["ask"]["title"]), (409, "The same lamp as Oak 1?"))
-        self.assertIn("With number 1, Oak 1 south (BLE Bridge South) is the same lamp as Oak 1 (North bridge): the two bridges are linked", answer["ask"]["lines"][0])
+        self.assertIn("With number 1, Oak 1 south (BLE Bridge South) is the same lamp as Oak 1 (North bridge): linked bridges", answer["ask"]["lines"][0])
         self.assertEqual(self.hub.store["numbers"][B], 5)
         self.assertEqual((await self.post("lamp", lamp=B, number=None, kind=None, confirm=[A, B]))[0], 200)
         self.assertEqual([(w["id"], w["number"], w["typedNumber"], w["toldNumber"]) for w in entry(self.hub, A)["ways"]], [(A, 1, 1, 1), (B, 1, None, 1)])
@@ -1264,7 +1264,7 @@ class Web(unittest.IsolatedAsyncioTestCase):
         strip = "light.west_strip"
         status, answer = await self.post("lamp", lamp=strip, number=77, kind=None)
         self.assertEqual((status, strip in self.hub.store["numbers"]), (409, False))
-        self.assertIn("both reach the same number in the same saved network", answer["ask"]["lines"][0])
+        self.assertIn("same network and number", answer["ask"]["lines"][0])
         self.assertEqual((await self.post("lamp", lamp=strip, number=77, kind=None, confirm=answer["ask"]["lights"]))[0], 200)
         self.assertEqual(len(entry(self.hub, strip)["ways"]), 2)
         self.assertEqual((await self.post("lamp", lamp="light.strip", number=78, kind=None))[0], 200)       # nothing to join
@@ -1406,8 +1406,8 @@ class Web(unittest.IsolatedAsyncioTestCase):
                 await self.hub.set_area([A], area)
             with self.assertRaises(hubs.PartlyDone) as two:
                 await self.hub.set_area([N, A], area)
-        self.assertEqual(str(one.exception), "Oak 1 has the new area at North bridge, but not at BLE Bridge South. Try again.")
-        self.assertEqual(str(two.exception), "Only 1 of 2 lamps were changed. Oak 1 has the new area at North bridge, but not at BLE Bridge South. Try again.")
+        self.assertEqual(str(one.exception), "Oak 1 has the new area at North bridge, not at BLE Bridge South. Try again.")
+        self.assertEqual(str(two.exception), "Changed 1 of 2 lamps. Oak 1 has the new area at North bridge, not at BLE Bridge South. Try again.")
 
     async def test_an_old_address_of_the_lamp(self):
         """Another window may still know it as the light of the other bridge."""

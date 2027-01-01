@@ -183,7 +183,7 @@ export function showText(title, lines, text) {
       let copied = false;
       try { await navigator.clipboard.writeText(text); copied = true; } catch { copied = document.execCommand("copy"); }
       node.close();
-      toast(copied ? "Copied." : "Your browser does not let this page copy. Select the text and copy it yourself.");
+      toast(copied ? "Copied." : "Not copied. Select the text yourself.");
     }}, "Copy")));
   box.setSelectionRange(0, 0);
   box.scrollTop = 0;

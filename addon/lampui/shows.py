@@ -202,7 +202,7 @@ class Shows:
                         _, name, text = world.SHOWS[key]
                     else:
                         name = known.get("name") or mine and mine["name"] or key
-                        name, text = f"{name}, {there.bridge_name(bridge)}" if several else name, "Afterwards the lamps get back what they showed before."
+                        name, text = f"{name}, {there.bridge_name(bridge)}" if several else name, "Afterwards the lamps return to before."
                     rows.append({
                         "id": f"pick:{key}" if kind == OWN and prefix == there.show_bridge() else f"{kind}:{bridge}:{key}", "key": key,
                         "script": None, "kind": kind, "bridge": bridge, "name": name, "text": text, "usable": key in startable,

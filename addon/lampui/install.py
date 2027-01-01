@@ -26,7 +26,7 @@ NAMES = re.compile(r"(?=.{1,253}\Z)[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,62})(?:\.[A-Za
 # Home networks only. Everything else, also this computer and the network between Home Assistant and its add-ons, is never contacted.
 HOME = [ipaddress.ip_network((first, bits)) for first, bits in ((10 << 24, 8), (172 << 24 | 16 << 16, 12), (192 << 24 | 168 << 16, 16), (0xFC << 120, 7))]
 OWN = [ipaddress.ip_network((172 << 24 | 30 << 16 | third << 8, 23)) for third in (32, 232)]
-KEEPS = "Nothing was installed. The bridge keeps the firmware it has."
+KEEPS = "Nothing was installed."
 
 
 def may_contact(address):
@@ -43,9 +43,9 @@ def split(text):
         ipaddress.ip_address(host)
     except ValueError:
         if not NAMES.fullmatch(host):
-            raise Problem("Type an IP address or a name, for example my-bridge.local.") from None
+            raise Problem("Type an IP address or a name, like my-bridge.local.") from None
     if not 0 < port < 65536:
-        raise Problem("The port is a number from 1 to 65535.")
+        raise Problem("The port is 1 to 65535.")
     return host, port
 
 
@@ -87,20 +87,20 @@ class Install:
 
     def busy(self, bridge):
         """For everything else that wants to work with this bridge: why not now, or None."""
-        return "New firmware is being installed on this bridge. Wait until that is done." if self.active(bridge) else None
+        return "This bridge is being updated. Wait for that." if self.active(bridge) else None
 
     def check_show(self, show):
         """A script does not say which bridge it uses. While the file is on its way none may start; while the bridge is away it would only miss its part."""
         if show["bridge"] and self.active(show["bridge"]) or not show["bridge"] and self.active() and self.job.state != "restarting":
-            raise Problem("New firmware is being installed on a bridge. Wait until that is done.")
+            raise Problem("A bridge is being updated. Wait for that.")
 
     def problem(self, bridge):
         """Why nothing can be installed on this bridge right now, or None."""
         hub, there = self.hub, self.hub.there()
         if bridge not in there.bridges or there.own_radio(bridge):
-            return "This bridge is not there any more. Look again."
+            return "This bridge is gone. Look again."
         if self.active():
-            return f"New firmware is being installed on {self.job.name}. Wait until that is done."
+            return f"{self.job.name} is being updated. Wait for that."
         changing = next((n for n in hub.networks.all() if n.change), None)
         if changing:
             return f"The key of {changing.name} is being changed. Finish that first."
@@ -169,10 +169,10 @@ class Install:
             raise Problem(str(err)) from None
         prefix = self.hub.there().prefix.get(bridge)
         if prefix and not self.fits(bridge, about.node, prefix):
-            raise Problem(f"This file is for another bridge: {about.node}. This one is {prefix.replace('_', '-')}.")
+            raise Problem(f"This file is for {about.node}, not for {prefix.replace('_', '-')}.")
         model = re.search(r"esp32-?(s2|s3|c2|c3|c5|c61|c6|h2|p4)(?![a-z0-9])", str(self._device(bridge).get("model") or ""), re.I)
         if model and f"ESP32-{model[1].upper()}" != about.chip:
-            raise Problem(f"This file is for an {about.chip}, and this bridge is an ESP32-{model[1].upper()}.")
+            raise Problem(f"This file is for an {about.chip}, this bridge is an ESP32-{model[1].upper()}.")
         self.file = File(bridge, about, data)
         asyncio.get_running_loop().call_later(KEEP_S, self._expire, self.file.ticket)
         return self.file
@@ -186,7 +186,7 @@ class Install:
 
     def _file(self, ticket):
         if not self.file or type(ticket) is not str or not secrets.compare_digest(ticket.encode(), self.file.ticket.encode()):
-            raise Problem("The file is not open any more. Choose it again.")
+            raise Problem("The file was closed. Choose it again.")
         return self.file
 
     async def check(self, ticket, address):
@@ -208,11 +208,11 @@ class Install:
             async with asyncio.timeout(10):
                 found = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
         except (OSError, asyncio.TimeoutError, UnicodeError):
-            raise Problem("No device with this name was found. Type the bridge's IP address. Your router lists it, and so does ESPHome.") from None
+            raise Problem("Not found. Type the bridge's IP address. Your router or ESPHome shows it.") from None
         addresses = [a for *_, (a, *_) in found]
         good = next((a for a in addresses if "%" not in a and self._may_contact(ipaddress.ip_address(a))), None)
         if good is None:
-            raise Problem("This address is not in your home network. The add-on only sends firmware there.")
+            raise Problem("This address is not in your home network.")
         return good
 
     _may_contact = staticmethod(may_contact)
@@ -223,15 +223,15 @@ class Install:
         """True: it said so. False: it did not answer, and Home Assistant's name for this bridge fits."""
         said = await self.who(address)
         if file.bridge not in self.hub.there().bridges:
-            raise Problem("This bridge is not there any more. Look again.")
+            raise Problem("This bridge is gone. Look again.")
         if said is None:
             if file.bridge not in self.hub.there().prefix:
-                raise Problem("The device at this address does not say which bridge it is. Check the address, and that the bridge is on.")
+                raise Problem("No bridge name at this address. Check it, and that the bridge is on.")
             return False
         name, hardware = said
         known = self._hardware(file.bridge)
         if not self.fits(file.bridge, file.about.node, name) or hardware and known and hardware not in known:
-            raise Problem("There is another device at this address. Check the address.")
+            raise Problem("Another device has this address. Check it.")
         return True
 
     def hidden(self):
@@ -277,7 +277,7 @@ class Install:
             raise
         except Exception as err:
             LOG.error("the install ended: %s", type(err).__name__)
-            self._end(job, "failed", "Something went wrong in the add-on. Look whether the bridge still works.")
+            self._end(job, "failed", "Something went wrong. Check that the bridge still works.")
         finally:
             file.data, secret = b"", None
             job.secret = ()

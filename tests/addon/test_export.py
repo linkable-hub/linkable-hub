@@ -149,7 +149,7 @@ class Reserved(test_networks.Pair):
         self.bridge(lamps=[Lamp(30, "Old", device_id=ID1, bridge=NORTH), Lamp(31, "Older")])
         self.hub.networks.remove(self.garden, [30, 31])
         for number, device_id in ((30, None), (30, ID2), (31, None), (31, ID2)):
-            self.assertRegex(self.problem(number, device_id), "the lamp that had it")
+            self.assertRegex(self.problem(number, device_id), "may still be used by")
         self.assertIsNone(self.problem(30, ID1))                             # the same lamp may have it again
         self.assertIn(30, self.hub.pairing.used_at(NORTH))
         other = self.hub.networks.get(self.hub.networks.add("Shed", KEY2))   # the bridge has given it away, whatever the network
@@ -187,7 +187,7 @@ class Reserved(test_networks.Pair):
         self.bridge()
         self.hub.networks.merge(self.garden, None, [], unsure={39: Unsure(None)})
         for device_id in (None, ID1):
-            self.assertRegex(self.problem(39, device_id), "no clear end")
+            self.assertRegex(self.problem(39, device_id), "half-paired lamp")
         self.hub.networks.free_doubt(self.garden, [39])
         self.assertIsNone(self.problem(39, ID1))
 
@@ -212,7 +212,7 @@ class Reserved(test_networks.Pair):
         networks.merge(self.garden, None, [], unsure={39: Unsure(ID2, SOUTH), 40: Unsure(ID2, SOUTH)}, bridges=self.hub.bridges())
         self.assertEqual(networks.get(self.garden).unsure, {39: Unsure(None, NORTH), 40: Unsure(None, SOUTH)})
         for number in (39, 40):
-            self.assertRegex(self.problem(number, ID2), "no clear end")
+            self.assertRegex(self.problem(number, ID2), "half-paired lamp")
 
     async def test_a_doubt_beside_a_lamp_keeps_its_bridge(self):
         for lamp, bridge, left in ((None, NORTH, {}), (AWAY, NORTH, {}), (SOUTH, SOUTH, {39: Unsure(ID1, NORTH)})):      # the last: two bridges may have given it away
@@ -525,7 +525,7 @@ class File(unittest.TestCase):
         with self.assertRaises(exporting.NeedsPassword):
             importers.read(text)
         for wrong in ("", "not the password", PASSWORD + " "):
-            with self.assertRaisesRegex(importers.brmesh.ExportError, "password is wrong"):
+            with self.assertRaisesRegex(importers.brmesh.ExportError, "wrong password"):
                 importers.read(text, wrong)
         composed, apart = "gar\u00e7on made up", "garc\u0327on made up"       # the same password from two keyboards
         self.assertEqual(len(importers.read(write(networks, password=composed), apart)), 3)
@@ -575,7 +575,7 @@ class File(unittest.TestCase):
                 importers.read(text)
             self.assertRegex(str(err.exception), "damaged")
             self.assertNotIn(KEY.hex(), str(err.exception))
-        with self.assertRaisesRegex(importers.brmesh.ExportError, "newer version"):
+        with self.assertRaisesRegex(importers.brmesh.ExportError, "newer app version"):
             importers.read(but(lambda d, n: d.update(version=2)))
         nested = '{"format": "linkable-hub-networks", "version": 1, "networks": ' + "[" * 200000 + "]" * 200000 + "}"
         with self.assertRaises(importers.brmesh.ExportError):
@@ -703,7 +703,7 @@ class Requests(test_addon.Web):
         read = {"text": text, "password": None}
         self.assertEqual(await (await self.post(client, "import/read", read)).json(), {"needsPassword": True})
         answer = await self.post(client, "import/read", {**read, "password": "not the password"})
-        self.assertEqual((answer.status, "password is wrong" in (await answer.json())["error"]), (400, True))
+        self.assertEqual((answer.status, "Wrong password" in (await answer.json())["error"]), (400, True))
         self.assertEqual((await self.post(client, "import/read", {**read, "password": 5})).status, 400)
         networks.rename_lamp(self.garden, 3, "Door")
         answer = await self.post(client, "import/read", {**read, "password": PASSWORD})
