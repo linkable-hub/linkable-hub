@@ -36,6 +36,11 @@ export function groundOf(id, saved) {
   return moved.has(id) ? moved.get(id) : saved || null;
 }
 export const placingGround = () => editing;
+export function startGround({view, render}) {
+  editing = Boolean(view.map.satellite.source);          // else the user chooses a map service first
+  render();
+  scrollTo(0, 0);
+}
 export function leaveGround() {          // Escape
   const was = editing;
   if (picked) picked = null; else if (editing) done();
@@ -316,7 +321,7 @@ export function movableGround(thing) {
 export function groundBar(render) {
   const one = next(), bridges = things.filter(t => t.kind === "bridges"), first = one?.kind === "bridges" && !one.spot, group = first ? bridges : things.filter(t => t.kind === "lamps");
   const {home: start} = context.view.map.satellite, placed = group.filter(t => t.spot).length, left = things.filter(t => !t.spot).length;
-  return h("div", {class: "card placing"}, h("h2", null, first ? "Place your bridges" : left ? "Place your lamps" : "Correct the places"),
+  return h("div", {class: "card placing"}, h("h2", null, first ? things.some(t => t.kind === "lamps" && !t.spot) ? "Place your bridges first" : "Place your bridges" : left ? "Place your lamps" : "Correct the places"),
     h("p", {role: "status"}, one ? `Tap where ${one.name} is.${one.spot ? "" : ` ${placed} of ${group.length} placed.`}` : left ? `${left} left without a place. Tap one below, then its place.` : "Everything has its place. Drag to correct it."),
     !start && left > 0 && h("p", {class: "quiet"}, "Home Assistant doesn't say where your home is. Move the map there and zoom in."),
     start && h("p", {class: "quiet"}, "Where your home is comes from your Home Assistant settings."),
@@ -343,9 +348,8 @@ export function sourceCard({view, act, render}) {
     : `The map pictures come from ${name}. That service learns your internet address and where your home is, because the map opens there.${named ? " It also learns the address at which you open Home Assistant: its rules ask for that." : ""}`;
   if (now && !tidy) {
     return card({class: "card photo-card"}, h("h2", null, now.drawn ? "Street map" : now.id === "own" ? "Map" : "Satellite map"), h("p", null, sees(now.name, now.near, now.named)),
-      h("p", {class: "quiet"}, "The places of your lamps stay in the add-on. They are not in exports, support bundles or logs, but in Home Assistant's backups of this add-on."),
-      h("div", {class: "links-row"}, !editing && h("button", {type: "button", class: "tonal", k: "place", onclick: () => { editing = true; render(); scrollTo(0, 0); }}, "Place lamps"),
-        h("button", {type: "button", class: "tonal", k: "source-other", onclick: () => { tidy = true; render(); }}, "Other map service"),
+      h("p", {class: "quiet"}, "The places of your lamps and bridges stay in the add-on. They are not in exports, support bundles or logs, but in Home Assistant's backups of this add-on."),
+      h("div", {class: "links-row"}, h("button", {type: "button", class: "tonal", k: "source-other", onclick: () => { tidy = true; render(); }}, "Other map service"),
         h("button", {type: "button", class: "tonal", k: "source-off", onclick: () => off(act, render, placed)}, "Turn off")));
   }
   const pick = ({id, name, about, named}) => h("div", {class: "part"}, h("h3", null, name), h("p", null, about), h("p", {class: "quiet"}, sees(name, false, named)),
@@ -353,7 +357,7 @@ export function sourceCard({view, act, render}) {
   const theirs = h("p", {class: "quiet"}), name = () => { let host = ""; try { host = new URL(own.url.trim()).hostname; } catch { /* not yet */ } theirs.textContent = sees(host || "that service", false, choices.some(c => c.hosts.includes(host))); };
   name();
   return card({class: "card photo-card"}, h("h2", null, "Satellite or street map"),
-    h("p", null, now ? "Choose where the pictures come from." : "See your lamps on a satellite picture or a street map that you can move and zoom. It needs a map service on the internet, so it is off until you choose one."),
+    h("p", null, now ? "Choose where the pictures come from." : "Put your lamps and bridges on a satellite picture or a street map that you can move and zoom. It needs a map service on the internet, so it is off until you choose one."),
     choices.map(pick),
     h("div", {class: "part"}, h("h3", null, "Another map service"), h("p", null, "Use one that you may use. Its own pages say so, and tell the address and the words to show."),
       h("label", {class: "field"}, "Address", h("input", {type: "text", maxlength: 600, k: "own-url", value: own.url, spellcheck: "false", autocomplete: "off", autocapitalize: "off",

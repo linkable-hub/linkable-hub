@@ -195,8 +195,11 @@ function hold(on, redraw) {
 }
 
 // A button that is replaced while a finger is on it never gets its click. So nothing is redrawn until the click had its chance.
+// The same while something scrolls: what is replaced under the finger no longer follows it, and has no momentum. A finger that scrolls says "pointercancel" though
+// it is still down, and "touchend" when it is not.
+const QUIET_MS = 200;                // no scrolling for so long: it has ended
 const touching = new Set();
-let release = 0;
+let release = 0, rolling = 0;
 function press(ms) {          // how long at most, so that a lost "up" cannot stop the page
   pressed = true;
   clearTimeout(release);
@@ -208,24 +211,63 @@ function letGo() {
   pressed = false;
   if (wanted) render();
 }
+const put = new Map();        // where render() itself has scrolled to: that is no one's finger
+addEventListener("scroll", e => {
+  const node = e.target === document ? document.scrollingElement : e.target, [left, top] = put.get(node) || [];
+  if (node.scrollLeft === left && node.scrollTop === top) return;
+  if (touching.size) press(10000);
+  clearTimeout(rolling);
+  rolling = setTimeout(stopped, QUIET_MS, false);
+}, {capture: true, passive: true});
+function stopped(quietly) {
+  clearTimeout(rolling);
+  rolling = 0;
+  if (wanted && !quietly) render();
+}
 const up = () => { if (pressed) press(300); };      // on a touch screen the click comes a little later
 addEventListener("pointerdown", e => { touching.add(e.pointerId); press(10000); }, true);
-for (const kind of ["pointerup", "pointercancel"]) addEventListener(kind, e => { touching.delete(e.pointerId); if (!touching.size) up(); }, true);
+const lifted = e => { touching.delete(e.pointerId); if (!touching.size) up(); };
+addEventListener("pointerup", lifted, true);
+addEventListener("pointercancel", e => { if (e.pointerType !== "touch") lifted(e); }, true);
+for (const kind of ["touchend", "touchcancel"]) addEventListener(kind, e => { if (!e.touches.length) { touching.clear(); up(); } }, true);
+addEventListener("keydown", () => stopped(true), true);
 addEventListener("keydown", e => { if (e.key === " " && e.target.closest?.("button, input[type=checkbox]")) press(10000); }, true);
 addEventListener("keyup", up, true);
 addEventListener("blur", letGo);
 addEventListener("click", () => {     // here it is; what it does may redraw at once
   pressed = false;
+  stopped(true);
   clearTimeout(release);
   release = setTimeout(letGo, 0);
 }, true);
 
+// The blocks of the page that are at the top of the window: the first of them that is still there stays where it is, whatever gets longer or shorter above it.
+const nameOf = block => block.dataset.k || block.querySelector("h2")?.textContent || block.className;
+const blocks = () => [...app.querySelectorAll("main > * > *")].filter(block => getComputedStyle(block).position !== "sticky").map(block => [nameOf(block), block.getBoundingClientRect()]);
+function atTheTop() {
+  const all = blocks(), from = app.querySelector(".tops")?.getBoundingClientRect().bottom || 0;
+  return [...all.filter(([, r]) => r.top >= from && r.top < innerHeight / 2), ...all.filter(([, r]) => r.top < from && r.bottom > from)]
+    .filter(([name]) => all.filter(([other]) => other === name).length === 1);
+}
+function stay(before) {
+  const now = blocks();
+  for (const [name, {top}] of before) {
+    const same = now.filter(([other]) => other === name);
+    if (same.length !== 1) continue;
+    const by = same[0][1].top - top;
+    if (Math.abs(by) >= 1) scrollBy(0, by);
+    return;
+  }
+}
+
 function render() {
-  if (held || pressed || document.querySelector("dialog[open]")) { wanted = true; return; }
+  if (held || pressed || rolling || document.querySelector("dialog[open]")) { wanted = true; return; }
   wanted = false;
   // Before the pages are drawn: the satellite map changes what is in it at once.
   const active = document.activeElement, focus = active?.dataset?.k;
   const caret = ["search", "text", "textarea", "password"].includes(active?.type) ? [active.selectionStart, active.selectionEnd] : null;
+  // The positions, too: the satellite map leaves the old page while the new one is made, and the browser scrolls up by its height.
+  const scrolled = [...app.querySelectorAll(".scroller")].map(n => [n.dataset.k, n.scrollLeft, n.scrollTop]), y = scrollY, before = y > 0 ? atTheTop() : [];
   const [page, id, tab] = route();
   const context = {view, now: clock + performance.now(), act, render, hold, go: hash => { location.hash = hash; }};
   const parts = !view ? {top: topBar(lost ? "No connection" : "Loading"), body: h("p", {class: "empty"}, lost ? "The add-on does not answer. Trying again." : "")}
@@ -236,18 +278,21 @@ function render() {
     view?.preview && h("p", {class: "banner"}, "Preview with saved data. Nothing is sent."),
     lost && view && h("p", {class: "banner bad"}, "The add-on does not answer. What you see may be old.")].filter(Boolean));
 
-  const scrolled = [...app.querySelectorAll(".scroller")].map(n => [n.dataset.k, n.scrollLeft, n.scrollTop]);
-  const y = scrollY;
   const nav = h("nav", {class: wide() ? "tabs" : "nav", "aria-label": "Pages"}, NAV.map(([href, sign, text]) =>
     h("a", {href, k: href, "aria-current": tab === href ? "page" : null}, h("span", {class: "blob"}, icon(sign)), text)));
   app.replaceChildren(h("div", {class: "tops"}, wide() && nav, parts.top), h("main", {class: parts.wide ? "wide" : ""}, parts.body),
     h("div", {class: "bottom"}, parts.foot, parts.bar || (!wide() && nav)));
+  put.clear();
   for (const [k, left, top] of scrolled) {
     const node = app.querySelector(`[data-k="${CSS.escape(k)}"]`);
-    if (node) [node.scrollLeft, node.scrollTop] = [left, top];
+    if (!node) continue;
+    [node.scrollLeft, node.scrollTop] = [left, top];
+    put.set(node, [node.scrollLeft, node.scrollTop]);
   }
   document.documentElement.style.setProperty("--bar-height", `${app.querySelector(".bottom").offsetHeight}px`);     // for the toast
   scrollTo(0, y);
+  stay(before);
+  put.set(document.scrollingElement, [scrollX, scrollY]);
   if (focus) {
     const node = app.querySelector(`[data-k="${CSS.escape(focus)}"]`);
     node?.focus({preventScroll: true});
@@ -269,6 +314,7 @@ addEventListener("hashchange", () => {
   forgetStartOver();
   forgetMap();
   held = pressed = false;
+  stopped(true);
   forgetColors();
   say("");
   render();

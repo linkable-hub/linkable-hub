@@ -40,6 +40,7 @@ elif "$browser" -c 'import playwright' 2>/dev/null; then
   timeout -k 5 600 "$browser" "$here/test_browser_rekey.py"
   timeout -k 5 450 "$browser" "$here/test_browser_satellite.py"
   timeout -k 5 300 "$browser" "$here/test_browser_start_over.py"
+  timeout -k 5 450 "$browser" "$here/test_browser_scroll.py"
 else
   [ -z "$CI" ] || { echo "the browser tests cannot run: no Playwright for Python"; exit 1; }
   echo "!!!! BROWSER TESTS NOT RUN: $browser has no Playwright. Set PLAYWRIGHT_PYTHON to a Python that has it. !!!!" >&2
