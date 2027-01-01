@@ -289,7 +289,8 @@ If you set up a bridge in ESPHome, its key is in the bridge already. **Get the k
 - Else there is a new network with the bridge's name and the lamps the add-on knows from its lights. A linked bridge with the same key adds its lamps to it.
 - The bridge has several keys: each gets its own network. A lamp whose key the bridge does not know is left out.
 
-A lamp that is saved already stays as it is. A number that is reserved or in doubt in that network is left out.
+A lamp that is saved already stays as it is. A number that is reserved or in doubt in a network of this bridge is left out.
+After a [key change](#change-the-key), a bridge that started with the old key again is refused: put the new key in ESPHome first.
 
 Nothing is sent to a lamp. The add-on asks only when you tap, and not while a key is being changed or this bridge pairs or is being updated.
 The button is gone once the key and the lamps are saved. It comes back when the bridge has new lamps or was flashed: the key may be another one then.

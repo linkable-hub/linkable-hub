@@ -9,6 +9,7 @@ import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
+from itertools import count
 
 import aiohttp
 
@@ -118,21 +119,27 @@ class BridgeKeys:
                 except (Problem, NotReady, aiohttp.ClientError, asyncio.TimeoutError):
                     pass
             self.check(bridge)                   # asking took a while
+            here = self.hub.there().bridges
+            told = {b: t for b, t in told.items() if b == bridge or b in here and not self.hub.install.busy(b)}
             return self._save(bridge, told, chosen)
 
     def _save(self, bridge, told, chosen):
-        hub, networks = self.hub, self.hub.networks
-        keys, placeholder = told[bridge]
+        """All of it in one go, or nothing."""
+        hub, networks, keys = self.hub, self.hub.networks, told[bridge][0]
         if not keys:
-            raise Problem("This bridge only has the placeholder key." if placeholder else "This bridge has no key.")
-        homes, question = self._homes(bridge, told, [k for k in keys if not networks.by_key(k.key)], chosen)
+            raise Problem("This bridge has no key of its own yet.")
+        near = self._near(bridge, told)
+        if old := next((n for n in networks.all() for b in near if b in n.flash and self._still_old(n, b, told[b][0])), None):
+            raise Problem(f"This bridge still has the old key of {old.name}. Put the new key in ESPHome first.")
+        homes, question = self._homes(bridge, near, told, [k for k in keys if not networks.by_key(k.key)], chosen)
         if question:
             return {"ask": question}
-
-        def apply(networks):
-            return [self._put(networks, bridge, told, key, homes.get(key.number), len(keys) > 1) for key in keys]
-        apply(networks.trial())                  # all of them or none
-        done = apply(networks)
+        # The network that each key has from now on, as it is before anything is added to it.
+        before = {k.key: n for t, _ in told.values() for k in t if (n := networks.by_key(k.key))}
+        before.update({k.key: networks.get(homes[k.number]) for k in keys if homes.get(k.number)})
+        trial, unclear, reserved = networks.trial(), set(), set()
+        done = [self._put(trial, before, bridge, told, key, len(keys) > 1, unclear, reserved) for key in keys]
+        networks.take_over(trial)
         for b, (some, _) in told.items():
             mine = [networks.by_key(k.key) for k in some]
             if mine and all(mine):
@@ -140,35 +147,63 @@ class BridgeKeys:
                 hub.store.dirty = True
         LOG.info("a bridge told its keys: %d networks were added, %d got their key, %d lamps were added", *(sum(d["what"] == w for d in done) for w in ("new", "filled")),
                  sum(d["lamps"] for d in done))
-        left = len(self._missing(bridge, [networks.by_key(k.key) for k in keys]))        # the bridge did not say which key these are on
-        return {"networks": done, "left": left + sum(d.pop("left") for d in done)}
+        unclear |= self._missing(bridge, [networks.by_key(k.key) for k in keys]) - reserved         # the bridge did not say which key these are on
+        return {"networks": done, "unclear": len(unclear), "reserved": len(reserved)}
 
-    def _put(self, networks, bridge, told, key, home, several):
-        saved, lamps = networks.by_key(key.key), self._lamps(told, key.key)
-        if there := saved or home and networks.get(home):
-            have = {l.number for l in there.lamps}                       # they stay as they are
-            kept = {*there.removed, *there.unsure} - have                # not free
-            new = [l for l in lamps if l.number not in have | kept]
-            if new or not saved:
+    @staticmethod
+    def _near(bridge, told):
+        """This bridge, and the linked one if it has the same keys."""
+        return {b for b, (keys, _) in told.items() if {k.key for k in keys} == {k.key for k in told[bridge][0]}}
+
+    def _still_old(self, network, bridge, keys):
+        """Whether the bridge has the key that this network had before its key was changed. Nobody keeps the old one, so this goes by what the bridge
+        should have. One that was left out of the change (None) may have both: then a key that nobody knows is the old one, as far as anybody can tell."""
+        return network.key not in {k.key for k in keys} or network.flash[bridge] is None and any(not self.hub.networks.by_key(k.key) for k in keys)
+
+    @staticmethod
+    def _one_key(told):
+        """Whether all lamps of a bridge are on the same key, also those it does not name. Besides the placeholder that is not certain."""
+        keys, placeholder = told
+        return len(keys) == 1 and not placeholder
+
+    def _put(self, networks, before, bridge, told, key, several, unclear, reserved):
+        """Saves one key with its lamps in networks. Adds the numbers of lamps that are left out to unclear and reserved."""
+        there, new = before.get(key.key), []
+        for lamp in self._lamps(told, key.key):
+            if there and there.lamp(lamp.number):
+                continue                                                 # it stays as it is
+            if there and (lamp.number in there.removed or lamp.number in there.unsure) or self._not_free(lamp, there):
+                reserved.add(lamp.number)
+            elif any(n and n.lamp(lamp.number) for k in told[lamp.bridge][0] if k.key != key.key and (n := before.get(k.key))):
+                unclear.add(lamp.number)                                 # saved with another key of this bridge
+            else:
+                new.append(lamp)
+        if there:
+            what = "saved" if there.key else "filled"
+            if new or not there.key:
                 networks.merge(there.id, key.key, new)
-            return {"name": there.name, "what": "saved" if saved else "filled", "lamps": len(new), "left": sum(l.number in kept for l in lamps)}
-        name = self._name(bridge, key.number if several else None)
-        networks.add(name, key.key, lamps)
-        return {"name": name, "what": "new", "lamps": len(lamps), "left": 0}
+            return {"name": there.name, "what": what, "lamps": len(new)}
+        name = self._name(networks, bridge, key.number if several else None)
+        networks.add(name, key.key, new)
+        return {"name": name, "what": "new", "lamps": len(new)}
 
-    def _homes(self, bridge, told, new, chosen):
+    def _not_free(self, lamp, home):
+        """Whether its number is reserved or in doubt in another network of its bridge."""
+        return any(lamp.number in n.removed or lamp.number in n.unsure for n in self.hub.networks.all() if n is not home and self._of(n, {lamp.bridge}))
+
+    def _homes(self, bridge, near, told, new, chosen):
         """({key number: ID of the saved network without a key that it belongs to, or None for a new one}, what to ask the user or None).
-        Sure is only: the network has a lamp that this bridge has paired, or a linked one with the same keys, and the bridge has one key or uses one
-        for all of these lamps."""
-        networks, keys = self.hub.networks, told[bridge][0]
-        near = {b for b, (some, _) in told.items() if {k.key for k in some} == {k.key for k in keys}}
+        Sure is only: the network has a lamp that this bridge has paired, or a linked one with the same keys (near), none of another bridge, and the
+        bridge has one key or uses one for all of these lamps."""
+        networks, keys, there = self.hub.networks, told[bridge][0], self.hub.there()
         empty = [n for n in networks.all() if not n.key]
         mine, fits = [n for n in empty if self._of(n, near)], {k.number: [] for k in new}
-        unclear = []
+        named, unclear = {k.key: {n for b in near for x in told[b][0] if x.key == k.key for n in x.lamps} for k in keys}, []
         for network in mine:
-            numbers = {n for n, x in self.hub.pairing.entries(network) if x.bridge in near}
-            on = [k for k in keys if k.lamps & numbers] if len(keys) > 1 else keys
-            if len(on) != 1 or not numbers <= on[0].lamps and len(keys) > 1:
+            entries, certain = self.hub.pairing.entries(network), all(self._one_key(told[b]) for b in near)
+            numbers, far = {n for n, x in entries if x.bridge in near}, {x.bridge for _, x in entries} & {*there.bridges, *there.found} - near
+            on = keys if certain else [k for k in keys if named[k.key] & numbers]
+            if far or len(on) != 1 or not certain and not numbers <= named[on[0].key]:
                 unclear.append(network)
             elif on[0].number in fits:
                 fits[on[0].number].append(network)
@@ -187,9 +222,13 @@ class BridgeKeys:
                 return homes, {"key": key.number, "several": len(new) > 1, "networks": [{"id": n.id, "name": n.name} for n in left]}
         return homes, None
 
-    def _name(self, bridge, number):
-        end = f", key {number}" if number else ""
-        return brmesh.clean_name(self.hub.there().bridge_name(bridge), None)[:MAX_NAME - len(end)].strip() + end
+    def _name(self, networks, bridge, number):
+        """The name of the bridge. With a number behind it if another network has that name."""
+        taken, name = {n.name.lower() for n in networks.all()}, brmesh.clean_name(self.hub.there().bridge_name(bridge), None)
+        for again in count(1):
+            end = (f" {again}" if again > 1 else "") + (f", key {number}" if number else "")
+            if (made := name[:MAX_NAME - len(end)].strip() + end).lower() not in taken:
+                return made
 
     def _lights(self, bridge):
         """{lamp number: its light, or None if only a group has it} of a bridge, as far as the add-on knows them."""
@@ -205,10 +244,10 @@ class BridgeKeys:
     def _lamps(self, told, key):
         """The lamps of these bridges that are on this key."""
         there, lamps = self.hub.there(), {}
-        for bridge, (keys, placeholder) in told.items():
+        for bridge, (keys, _) in told.items():
             mine = next((k for k in keys if k.key == key), None)
             for number, light in self._lights(bridge).items() if mine else ():
-                if number in mine.lamps or len(keys) == 1 and not placeholder:
+                if number in mine.lamps or self._one_key(told[bridge]):
                     kind = there._about([bridge], number, self.hub.store)["type"]
                     kind = kind if kind and 0 < kind <= 65535 else None
                     name = brmesh.clean_name(there.lamp_name(light), number) if light else f"Lamp {number}"

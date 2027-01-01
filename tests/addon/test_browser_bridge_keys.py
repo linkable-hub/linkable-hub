@@ -88,7 +88,7 @@ class BridgeKeys(unittest.TestCase):
         page.evaluate("""fetch('api/networks/bridge-key', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Lamp-Page': '1'},
             body: JSON.stringify({bridge: 'dev-north', chosen: {}})}).then(r => r.json()).then(a => window.again = a)""")
         page.wait_for_function("window.again")
-        self.assertEqual(page.evaluate("again"), {"networks": [{"name": "Garden", "what": "saved", "lamps": 0}], "left": 0})
+        self.assertEqual(page.evaluate("again"), {"networks": [{"name": "Garden", "what": "saved", "lamps": 0}], "unclear": 0, "reserved": 0})
 
     def test_a_removed_lamp_stays_away(self):
         page = self.begin({SOUTH: says((1, KEY, []))})
@@ -98,12 +98,12 @@ class BridgeKeys(unittest.TestCase):
             const n = (await (await fetch('api/state')).json()).view.networks[0]; await post('networks/remove', {network: n.id, numbers: [n.lamps[0].number]}); }""")
         page.evaluate("bridge => fetch('api/networks/bridge-key', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Lamp-Page': '1'}, body: JSON.stringify({bridge, chosen: {}})}).then(r => r.json()).then(a => window.again = a)", SOUTH)
         page.wait_for_function("window.again")
-        self.assertEqual(page.evaluate("[again.networks[0].what, again.networks[0].lamps, again.left]"), ["saved", 0, 1])      # the removed one stays away
+        self.assertEqual(page.evaluate("[again.networks[0].what, again.networks[0].lamps, again.unclear, again.reserved]"), ["saved", 0, 0, 1])      # the removed one stays away
 
     def test_a_new_network_instead(self):
         page = self.begin({NORTH: says((1, KEY, [1]), (2, OTHER, [2]))})
         page.get_by_role("button", name="Get the key from North bridge").click()
-        expect(page.get_by_text("Added: North bridge, key 1, 1 lamp. Added: North bridge, key 2, 1 lamp. Left out:")).to_be_visible()
+        expect(page.get_by_text("Added: North bridge, key 1, 1 lamp. Added: North bridge, key 2, 1 lamp. 3 lamps left out: key not clear", exact=True)).to_be_visible()
         self.looks_right(page, "4-two")
 
     def test_no_answer(self):
@@ -111,7 +111,7 @@ class BridgeKeys(unittest.TestCase):
         page.get_by_role("button", name="Get the key from North bridge").click()
         expect(page.get_by_text("Home Assistant did not take it. Try again.")).to_be_visible()
         page.get_by_role("button", name="Get the key from BLE Bridge South").click()
-        expect(page.get_by_text("This bridge only has the placeholder key.")).to_be_visible()
+        expect(page.get_by_text("This bridge has no key of its own yet.")).to_be_visible()
         expect(page.get_by_role("button", name="Get the key from")).to_have_count(2)
         self.problems = [p for p in self.problems if "400" not in p and "50" not in p]                # the browser notes each refusal
 
