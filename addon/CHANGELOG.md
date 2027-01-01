@@ -2,7 +2,7 @@
 
 The short version, for the app. Everything, with the bridge firmware: [the full changelog](https://github.com/linkable-hub/linkable-hub/blob/beta/CHANGELOG.md).
 
-## Next version
+## 0.2.0-beta.6
 
 **New**
 - **Add and remove lights and bridges:** + at the top of Lights and Bridges adds one, and each has "Remove" at the end of its page. The dialog says what happens, and a removed light can come back without a reset. Removing a lamp from a bridge was tested with made-up bridges only.
