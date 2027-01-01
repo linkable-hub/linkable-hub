@@ -16,6 +16,12 @@ Experimental features that live on unreleased branches are listed once they reac
   `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
 
 ### Added
+- **Add-on: add and remove lights. Removing from a lamp slot was tested with made-up bridges only.** + on the Lights page pairs or imports; "Remove light"
+  is on a light's page. A lamp in a bridge's lamp slot is removed there (`fastcon_slot_remove`): the bridge restarts, nothing is sent to the lamp, and its
+  number stays taken. A light of the ESPHome configuration only leaves the add-on. All lights of one lamp go together.
+- **Add-on: import and export the config,** instead of "Backup and start over" and the import and export on the Networks page. One file, one import page for
+  every kind of file, and an import adds its bridges, also those that appear later. The file has a new list of bridges; the format version stays 1, and older files
+  still work. "Reset app" empties the add-on. See [Config](addon/DOCS.md#config).
 - **Pause a light show. Not tried on real lamps yet.** The new actions `light_show_pause` and `light_show_resume` hold a show and let it go on.
   The bridge tells Home Assistant what plays and how long it takes, with the event `esphome.light_show`. See
   [Light shows](docs/SHOWS.md#for-apps-and-automations).
@@ -46,9 +52,8 @@ Experimental features that live on unreleased branches are listed once they reac
   your internet address and where your home is. Tested with made-up lamps only. See [its documentation](addon/DOCS.md#network-map).
 - **Add-on: compact bridge cards.** One card for each bridge with its lights and signals; the rest is behind an arrow. Network map, networks and help are three small
   buttons at the top.
-- **Add-on: add bridges, back up, start over. Not tried with a real Home Assistant yet.** After an update all your bridges are there as before. A bridge that comes later is
-  under "Bridges found" until you add it, and you can take one off the page. "Backup and start over" saves your settings, the picture and the networks in one file, empties the page and brings back
-  what you set. The file has your keys. Home Assistant, bridges and lamps stay as they are. See [its documentation](addon/DOCS.md#backup-and-start-over).
+- **Add-on: bridges found. Not tried with a real Home Assistant yet.** After an update all your bridges are there as before. A bridge that comes later is
+  under "Bridges found" until you add it, and you can remove one from the page. Home Assistant, bridges and lamps stay as they are.
 - **OpenStreetMap for the network map.** A street map of the whole world, next to the satellite pictures of the United States. It is off until you choose it.
   If you had typed OpenStreetMap's address yourself in an earlier beta, the map is off after the update: choose OpenStreetMap from the list.
 - **One button for the beta add-on.** The button on the beta's pages adds the beta to Home Assistant.

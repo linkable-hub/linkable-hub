@@ -2,6 +2,15 @@
 
 The short version, for the app. Everything, with the bridge firmware: [the full changelog](https://github.com/linkable-hub/linkable-hub/blob/beta/CHANGELOG.md).
 
+## Next version
+
+**New**
+- **Add and remove lights and bridges:** + at the top of Lights and Bridges adds one, and each has "Remove" at the end of its page. The dialog says what happens. Removing a lamp from a bridge was tested with made-up bridges only.
+- **Import and export your config:** one file with everything, at the end of the Bridges page. Importing it adds your bridges too. It also reads your older backups and exports, and files from BRMesh.
+
+**Better**
+- "Backup and start over" is gone. Use Export, Import and "Reset app" at the end of the Bridges page.
+
 ## 0.2.0-beta.5
 
 **New**
