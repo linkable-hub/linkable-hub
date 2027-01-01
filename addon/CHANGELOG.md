@@ -2,6 +2,16 @@
 
 The short version, for the app. Everything, with the bridge firmware: [the full changelog](https://github.com/linkable-hub/linkable-hub/blob/beta/CHANGELOG.md).
 
+## 0.2.0-beta.4
+
+**New**
+- **Pause a show,** and see how far it is and about how long it takes. Needs new bridge firmware, and has not been tried with real lamps yet.
+- **Place lamps and bridges:** the button is now above every network map, and works for bridges without lamps too.
+
+**Better**
+- Pause and Stop are in the row of the show that runs, not at the bottom of the page.
+- The network map and the other pages no longer jump while you scroll.
+
 ## 0.2.0-beta.3
 
 **New** (what needs new bridge firmware has hardly been tried on real bridges yet)

@@ -1146,7 +1146,7 @@ class World:
             self.oldest = None
 
     def _view(self, store, asking, now, running):
-        shows, lamps = self.shows(), [i for i in self.lamps if self.leader(i) == i]
+        lamps = [i for i in self.lamps if self.leader(i) == i]
         return {
             "lamps": [self._safely(lambda i=i: self.entry(i, store, asking, now, running), self._blank_lamp, i) for i in lamps],
             "questions": self.questions(store), "severalBridges": len({l["device_id"] for l in self.lamps.values()}) > 1,
@@ -1154,8 +1154,6 @@ class World:
             "allAreas": sorted(({"id": i, "name": name} for i, name in self.areas.items()), key=lambda a: a["name"].lower()),
             "reports": any(f"{p}_fastcon_lamp_report" in self.services for p in self.prefix.values()),
             "presets": effects.presets(), "speedMax": effects.SPEED_MAX,
-            "shows": [{k: v for k, v in s.items() if k != "script"} for s in shows],
-            "showsBy": None if not shows else "scripts" if shows[0]["script"] else "bridge",
             "canStop": bool(self.stop_script() or self.stop_actions() or self.show_scripts()),
             "order": self.order(store), "orderSaved": bool(store["order"]),
             "bridges": [self._safely(lambda b=b: self.bridge_view(b), self._blank_bridge, b) for b in self.bridges],

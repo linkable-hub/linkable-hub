@@ -140,6 +140,7 @@ struct Bridge {
   std::map<int, std::unique_ptr<Entity>> e;
   std::map<int, Lamp> *lamps;
   std::vector<Heard> air;
+  std::vector<ShowReport> told;
   explicit Bridge(std::map<int, Lamp> &l, bool delivery = false, uint32_t max_ms = 600000,
                   const std::function<void(FastconController &)> &before_shows = nullptr) : lamps(&l) {
     on_air = [this](const Bytes &f) { this->hear(decode(f)); };
@@ -149,6 +150,7 @@ struct Bridge {
     shows.set_controller(&c);
     shows.set_status_sensor(&status);
     shows.set_max_run_time(max_ms);
+    shows.add_on_show_callback([this](const ShowReport &r) { told.push_back(r); });
     std::vector<uint8_t> a, b;
     for (int i = 0; i < 6; i++) { shows.add_lamp(11 + i, 0, 43169); (i % 2 ? b : a).push_back(i); }
     shows.set_part(1, a); shows.set_part(2, b); shows.set_part(3, {0});
@@ -636,6 +638,78 @@ static void test_stop_and_limits() {
         "still waits, but no longer with the fast loop");
   radio_ok = true;
   CHECK(b.run_out(20000) && b.as_before(), "given back once the radio works");
+}
+
+static void test_pause() {
+  auto lamps = new_lamps();
+  Bridge b(lamps, false, 60000);
+  b.boot(); b.light_up();
+  b.told.clear();
+  b.shows.pause(); b.shows.resume();
+  CHECK(b.told.empty() && b.status.state == "off", "nothing to pause");
+  b.shows.start("calm");
+  CHECK(b.told.size() == 1 && b.told[0].state == "playing" && b.told[0].show == "calm" && b.told[0].name == "Calm", "told: playing");
+  CHECK(b.told[0].length_s >= 22 && b.told[0].length_s <= 25 && !b.told[0].until_stopped && b.told[0].elapsed_s == 0, "%u s", b.told[0].length_s);
+  b.run(6000);
+  b.shows.pause();
+  CHECK(b.shows.paused() && b.shows.running() && b.status.state == "paused: calm", "status: %s", b.status.state.c_str());
+  CHECK(b.told.back().state == "paused" && b.told.back().elapsed_s == 6, "told: %s %u", b.told.back().state.c_str(), b.told.back().elapsed_s);
+  CHECK(!HighFrequencyLoopRequester::is_high_frequency(), "the usual loop is enough");
+  b.run(3000);
+  b.air.clear();
+  b.run(20000);
+  CHECK(b.air.empty(), "silent in the pause");
+  // A command in the pause takes the lamp out, as during the show.
+  b.e[12]->set(rgb(0, 0, 1));
+  b.run(3000);
+  CHECK(lamps[12].last == BLUE6 && b.shows.paused(), "the user's command in the pause");
+  b.told.clear();
+  b.shows.resume();
+  CHECK(b.status.state == "playing: calm" && b.told.size() == 1 && b.told[0].state == "playing" && b.told[0].elapsed_s == 6, "goes on");
+  CHECK(HighFrequencyLoopRequester::is_high_frequency(), "with the fast loop");
+  b.run(10000);
+  CHECK(b.shows.running(), "the pause did not count");
+  CHECK(b.run_out(12000) && b.as_before({12}) && lamps[12].last == BLUE6, "ends, and the user's lamp stays");
+  CHECK(b.told.size() == 3 && b.told[1].state == "restoring" && b.told[2].state == "off" && b.told[2].show == "calm", "told: the end");
+  // Stop in the pause, also by a scene.
+  b.e[12]->set(rgb(1, 0, 0)); b.run(1000);
+  b.shows.start("long"); b.run(5000); b.shows.pause(); b.run(5000);
+  uint32_t t = g_now;
+  b.told.clear();
+  b.shows.stop();
+  b.run(50);
+  CHECK(b.told.size() == 1 && b.told[0].state == "restoring" && b.told[0].elapsed_s == 5, "told without the pause");
+  CHECK(HighFrequencyLoopRequester::is_high_frequency(), "the fast loop again, to give back");
+  CHECK(b.run_out(5000) && g_now - t < 2500 && b.as_before() && b.status.state == "off", "stop in the pause takes %u ms", g_now - t);
+  // A pause that nobody ends.
+  b.shows.start("long"); b.run(5000); b.shows.pause();
+  t = g_now;
+  b.run(55000);
+  CHECK(b.shows.paused(), "may last a while");
+  CHECK(b.run_out(10000) && g_now - t < 63000 && b.as_before(), "but not for ever: over after %u ms", g_now - t);
+  // Another show in the pause plays.
+  b.shows.start("long"); b.run(5000); b.shows.pause();
+  b.shows.start("fast");
+  CHECK(!b.shows.paused() && b.status.state == "playing: fast" && b.told.back().show == "fast", "the next one plays");
+  CHECK(b.run_out(15000) && b.as_before(), "and ends");
+}
+
+static void test_list() {
+  auto lamps = new_lamps();
+  Bridge b(lamps, false, 60000);
+  b.boot();
+  b.told.clear(); b.air.clear();
+  b.shows.announce();
+  b.run(500);
+  CHECK(b.told.size() == 4, "three good shows and what runs (%zu)", b.told.size());
+  CHECK(b.told[0].state == "listed" && b.told[0].show == "calm" && b.told[0].length_s >= 22 && b.told[0].length_s <= 25, "calm: %u s", b.told[0].length_s);
+  CHECK(b.told[2].show == "long" && b.told[2].length_s == 60 && !b.told[2].until_stopped, "no longer than max_run_time");
+  CHECK(b.told[3].state == "off" && b.told[3].show.empty() && b.air.empty(), "nothing runs, nothing is sent");
+  b.shows.start("calm", 10, {11, 12}); b.run(3000); b.shows.pause();
+  b.told.clear();
+  b.shows.announce();
+  b.run(500);
+  CHECK(b.told.size() == 4 && b.told[3].state == "paused" && b.told[3].elapsed_s == 3 && b.told[3].length_s == 10, "what runs, `seconds` counts");
 }
 
 static void test_refused() {
@@ -1155,6 +1229,8 @@ int main() {
   test_fast_loop();
   test_scene_and_settings();
   test_stop_and_limits();
+  test_pause();
+  test_list();
   test_refused();
   test_restart();
   test_unknown_state();

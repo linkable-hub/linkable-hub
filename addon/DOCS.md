@@ -33,7 +33,11 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
   page shows what the add-on started, until the add-on sends something else, at most for a day. It is saved, so a restart of the add-on changes nothing. If you
   end an effect some other way, for example in Home Assistant, the page goes on listing it and says that Home Assistant shows something else. A lamp that
   Home Assistant shows as off since the start stays off when you press Stop. A group may hold a lamp without a light of its own in Home Assistant: nobody knows how that one looked before, so check it after Stop.
-- **Shows:** played by the bridge across the lamps. Play and stop. If you have scripts for the shows, the add-on uses those.
+- **Shows:** played by the bridge across the lamps. Play, pause and stop, with the time it has played and about how long it takes. The bridge tells that. Pause needs the
+  firmware after 0.1.0. Shows from your own scripts can be paused too, while exactly one script and one bridge play and the show began together with the script.
+  If the script plays on more bridges and only one of them has that firmware, Pause holds only that one. The script has to wait until the
+  bridge says that the show is over, or it goes on without it. Without that firmware there is only Stop, and a length only after
+  a show has run once: how long it ran the last time. If you ended it in Home Assistant, that is too short. Stop ends every show that runs, on all bridges. If you have scripts for the shows, the add-on uses those.
 - **Bridges:** one compact card each: online or not, lights, signals, and what needs you. The arrow shows the rest, such as the board and the messages of the link.
   Under "what needs you" is also what waits for a new flash of the bridge: newer firmware, a new key, or a paired lamp that has no light yet. The hint
   about the lamp stays away as long as any light on any of your bridges has not told its lamp number, so you never see it if a bridge also has a MELK
@@ -179,13 +183,16 @@ bridge to see its board and version.
   shows the time. "Not in its current counts": it heard the lamp once, but its counts say nothing about it, and nobody knows why. "Never heard" means that the add-on has no record of it at all.
 - **One bridge:** pick it above the map. Then the map, the panel and the table show only what this bridge measured itself. Lamps that it never heard, as
   far as the add-on knows, or not since it started, are below the line. Lamps that only bridges without a link to it have are left out: it can't know them.
-- **The place of a lamp:** next to the bridge that hears it best. The map shows no distances and no rooms. An answer may have been passed on by another
+- **The place of a lamp in the diagram:** next to the bridge that hears it best. The map shows no distances and no rooms. An answer may have been passed on by another
   lamp, so its signal can be that of the other lamp.
+
+**Place lamps and bridges:** this button above the map puts them where they really are. The diagram has no places, so there it first asks: on a satellite or street map, or on
+a picture of your own. Then tap the place of each one. Bridges without lamps and without a link can be placed, too.
 
 **A picture of your property:** choose your own picture from above, such as a drone photo or a screenshot of a satellite map (PNG, JPEG or WebP). Then the
 lamps, bridges and lines are drawn on it. "Diagram" goes back to the plain map.
 
-- **Place lamps:** drag each lamp and bridge to its place, or tap it and then its place. With the keyboard: Tab to it, then the arrow keys; Shift makes
+- **Placing:** drag each lamp and bridge to its place, or tap it and then its place. With the keyboard: Tab to it, then the arrow keys; Shift makes
   the steps larger. What has no place yet stands below the picture, without lines. Names, and the words on a bridge link, are left out where they don't fit: tap the lamp or the link.
 - **Privacy:** the picture is kept only in the add-on's own folder (`/data/lampui/property.jpg`), so it is part of Home Assistant's backups of the add-on. It is not in
   exports, support bundles or logs, and no map service is asked for it. Your browser makes a new JPEG of it before it is sent, at most 2400 pixels wide or
@@ -216,7 +223,7 @@ service there. **The map pictures come from that service. It learns your interne
   https. An address in your home network is only for a map server of your own. The service must also let other web pages read its pictures (CORS). Many WMS servers don't; then the map says that no pictures come.
   If the address has a key of yours in it, that key is in the backups, too.
 - **Start:** the map opens at the home location of Home Assistant (Settings, System, General). The add-on has no location of its own. If there is none, move the map to your home.
-- **Placing:** first the bridges, then the lamps: zoom in and tap the place of each one. Drag to correct it. Lamps that are close together come apart when you zoom in.
+- **Placing:** "Place lamps and bridges" above the map. First the bridges, then the lamps: zoom in and tap the place of each one. Drag to correct it. Lamps that are close together come apart when you zoom in.
   The add-on never guesses a place. These places are separate from the ones on your own picture.
 - **Moving a bridge:** the add-on asks whether you moved the bridge itself or only correct the map. With the arrow keys it asks when you go on to something else. After a real move its
   earlier numbers are gray, until it hears the lamps again. Its totals still include the questions from before; restart the bridge to count anew.
@@ -533,7 +540,7 @@ Stop runs `script.garden_show_stop` (without a working one it ends the show scri
 ## What it may do
 
 It switches the bridges' lights, starts and stops the lamps' own effects from a fixed list, asks and identifies lamps, reads what the bridges know,
-tells a bridge to stop resending older commands and which of two linked bridges sends for a lamp, and plays or stops shows. It pairs the one lamp you have confirmed, and stops a pairing. By force (although the bridge knows its number with another key) only a
+tells a bridge to stop resending older commands and which of two linked bridges sends for a lamp, and plays, pauses or stops shows. It pairs the one lamp you have confirmed, and stops a pairing. By force (although the bridge knows its number with another key) only a
 lamp that you move to another key.
 While you change a key it tells a bridge the new key, which key a lamp has, and which key to forget. Only exactly the call that such a step needs is let through.
 In Home Assistant's registry it changes one thing: the area of a light it shows, to an area that exists. For a lamp that is a device of its own that is the area of

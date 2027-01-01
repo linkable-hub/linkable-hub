@@ -13,15 +13,23 @@ const moved = new Map();                  // lamp or bridge -> its new spot (nul
 const saving = new Map();                 // the same -> the timer that saves it
 
 // Which map: "yes" is the user's picture, "satellite" a map service (satellite.js), "no" the diagram. That is remembered on this device.
-const nameOf = source => source?.drawn ? "Street map" : source?.id === "own" ? "Map" : source ? "Satellite" : "Satellite or street map";
+export const nameOf = source => source?.drawn ? "Street map" : source?.id === "own" ? "Map" : source ? "Satellite" : "Satellite or street map";
 export const onSatellite = () => kind === "satellite";
-function show(what) { kind = what; remember("map-photo", what); }
+export function show(what) { kind = what; remember("map-photo", what); }
 export const onPhoto = view => Boolean(view.map.picture) && (kind === "yes" || editing);
 export const placing = view => editing && Boolean(view.map.picture);
 const same = (a, b) => a && b ? Math.abs(a.x - b.x) < 1e-3 && Math.abs(a.y - b.y) < 1e-3 : !a && !b;
 export function spotOf(id, saved) {
   if (moved.has(id) && same(moved.get(id), saved)) moved.delete(id);
   return moved.has(id) ? moved.get(id) : saved || null;
+}
+// Without a picture the user picks one first. Then the placing starts by itself (upload).
+export function startPhoto({view, render}) {
+  if (!view.map.picture) { document.querySelector("[data-k=photo-file]")?.click(); return; }
+  editing = true;
+  show("yes");
+  render();
+  scrollTo(0, 0);
 }
 export function leavePlacing() {          // Escape: first the lamp, then the placing
   const was = editing;
@@ -202,8 +210,7 @@ export function photoCard(context) {
     render();
   });
   return card({class: "card photo-card"}, h("h2", null, "Picture of your property"),
-    !there && h("p", null, "Use your own picture from above, such as a drone photo or a screenshot of a satellite map, and put your lamps on it."),
+    !there && h("p", null, "Use your own picture from above, such as a drone photo or a screenshot of a satellite map, and put your lamps and bridges on it."),
     h("p", {class: "quiet"}, "The picture stays in the add-on. Nothing is sent to the internet, and the place where a photo was taken is removed from it. It is not in exports or support bundles, but in Home Assistant's backups of this add-on."),
-    h("div", {class: "links-row"}, there && !editing && h("button", {type: "button", class: "tonal", k: "place", onclick: () => { editing = true; show("yes"); render(); scrollTo(0, 0); }}, "Place lamps"),
-      file(there ? "Replace picture" : "Choose a picture"), there && h("button", {type: "button", class: "tonal", k: "photo-remove", disabled: busy, onclick: remove}, "Remove picture")));
+    h("div", {class: "links-row"}, file(there ? "Replace picture" : "Choose a picture"), there && h("button", {type: "button", class: "tonal", k: "photo-remove", disabled: busy, onclick: remove}, "Remove picture")));
 }

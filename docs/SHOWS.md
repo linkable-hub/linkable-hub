@@ -49,7 +49,8 @@ refuses too. An empty list always means all lamps, so be careful with templates:
 and starts the show on all of them. The bridge can't tell the two apart.
 Check in the automation that the list isn't empty before it starts the show.
 
-`light_show_stop` ends it. The sensor "Light show" says `off`, `playing: chase`, `restoring`, or `refused: ` and why. A button
+`light_show_stop` ends it. `light_show_pause` holds the show and `light_show_resume` lets it go on. The sensor "Light show" says `off`,
+`playing: chase`, `paused: chase`, `restoring`, or `refused: ` and why. A button
 in your YAML can start and stop a show without Home Assistant, as in the example.
 
 | Comes with it | |
@@ -109,6 +110,10 @@ a light that comes and goes, one second each.
   second, 16 or more about two.
   If the bridge's Bluetooth takes no commands just then, it waits as long as that lasts and gives the lamps back afterwards;
   after 30 seconds it goes back to ESPHome's usual pace for that.
+- **Pause** works until the show fades out at its end and gives the lamps back. The lamps
+  hold what they show, and the show's clock stands still. A step that had just changed still reaches all lamps, for half a second. Your
+  own commands count as during the show: that lamp leaves it. Stop, a scene and another show do what they do otherwise. The pause doesn't
+  count towards `max_run_time`, but one that is longer than that ends the show, and the lamps get back what they showed.
 - **End:** every lamp gets back what the bridge last sent it. If the bridge doesn't know that, the lamp is switched off. An
   effect that runs in the lamp itself is not started again, and changes made in the BRMesh app are not known to the bridge.
 - **With a linked second bridge:** a lamp that you set through it (`lamp_set` of the link) leaves the show like any other. In a
@@ -223,13 +228,20 @@ Built in is the smaller one and does all that shows need today. The player doesn
 (`components/light_shows/show_format.h`) and trusts none of them, so an upload can be added later without changing it, or the
 shows people already have.
 
-## What a Shows tab in the add-on would need
+## For apps and automations
 
-Not built. For whoever does it:
+The package sends the event `esphome.light_show` when a show starts, pauses, goes on, stops or ends, also when a button started it. The
+[add-on](../addon/DOCS.md)'s page lives from it. All values are text:
 
-- **List:** the shows on the bridge, with ID, name, description and length, for example as a text sensor or
-  an event. Today the bridge only logs IDs and names, and the description isn't in the firmware.
-- **Start:** `light_show_start`, with `light_ids` for some of the lamps.
-- **Stop:** `light_show_stop`, always visible while a show runs.
-- **State:** the sensor "Light show". It has no time left and no step yet.
-- **Assign lamps:** order, `a`, `b` and `accent` are in the YAML today; changing them in the tab needs them stored on the bridge.
+| Field | |
+|---|---|
+| `state` | `playing`, `paused`, `restoring` (the lamps get back what they showed), `off`, or `listed` (see below) |
+| `show`, `name` | the ID for `light_show_start`, and the name from the file |
+| `elapsed_s` | how long it has played, without pauses |
+| `length_s` | how long it takes on the chosen lamps, at most `max_run_time` |
+| `until_stopped` | `true` for a show with `repeat: 0`; `length_s` is then when it ends at the latest |
+
+The action `light_show_list` sends one event with `listed` for each show on the bridge, with its length on all your lamps, and then
+what runs now. The bridge does the same a few seconds after Home Assistant connects.
+
+Not built: assigning lamps. Order, `a`, `b` and `accent` are in the YAML; to change them in the add-on, the bridge would have to store them.

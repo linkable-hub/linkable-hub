@@ -81,6 +81,38 @@ void LightShows::publish_(const std::string &status) {
     this->status_->publish_state(status);
 }
 
+void LightShows::tell_() {
+  ShowReport r = this->playing_;
+  r.state = !this->player_.running()                                  ? "off"
+            : this->player_.phase() == ShowPlayer::Phase::RESTORE ? "restoring"
+            : this->player_.paused()                              ? "paused"
+                                                                  : "playing";
+  r.elapsed_s = this->player_.elapsed(millis()) / 1000;
+  this->callbacks_.call(r);
+}
+
+void LightShows::announce_next_() {
+  if (millis() - this->announced_at_ < ANNOUNCE_GAP_MS)
+    return;
+  this->announced_at_ = millis();
+  if (static_cast<size_t>(this->announce_) >= this->shows_.size()) {
+    this->announce_ = -1;
+    this->tell_();
+    return;
+  }
+  const Entry &e = this->shows_[this->announce_++];
+  Show parsed;
+  if (parse_show(e.data, e.len, parsed) != nullptr)
+    return;
+  this->callbacks_.call(this->report_of_("listed", e, parsed, this->max_run_ms_, {}));
+}
+
+ShowReport LightShows::report_of_(const char *state, const Entry &e, const Show &show, uint32_t max_ms,
+                                  const std::vector<uint8_t> &chosen) const {
+  const uint32_t ms = this->player_.length_ms(show, chosen);
+  return {state, e.id, e.name, 0, ((ms == 0 ? max_ms : std::min(ms, max_ms)) + 500) / 1000, ms == 0};
+}
+
 bool LightShows::refuse_(const char *why) {
   ESP_LOGW(TAG, "Show not started: %s", why);
   if (!this->player_.running())
@@ -122,12 +154,33 @@ bool LightShows::start(const std::string &show, int32_t seconds, const std::vect
   if (seconds > 0 && static_cast<uint32_t>(seconds) < max_ms / 1000)
     max_ms = static_cast<uint32_t>(seconds) * 1000;
   this->player_.start(parsed, millis(), max_ms, random_uint32(), chosen);
+  this->playing_ = this->report_of_("playing", *entry, parsed, max_ms, chosen);
   this->begin_();
   this->store_(true);
   ESP_LOGI(TAG, "Show \"%s\" starts: %u of %u lamp(s), at most %u s", entry->name, (unsigned) playing,
            (unsigned) this->lamps_.size(), (unsigned) (max_ms / 1000));
   this->publish_(std::string("playing: ") + entry->id);
+  this->tell_();
   return true;
+}
+
+void LightShows::pause() {
+  if (!this->player_.pause(millis()))
+    return;
+  ESP_LOGI(TAG, "Show paused");
+  this->pause_at_ = millis();
+  this->fast_loop_.stop();  // nothing moves
+  this->publish_("paused: " + this->playing_.show);
+  this->tell_();
+}
+
+void LightShows::resume() {
+  if (!this->player_.resume(millis()))
+    return;
+  ESP_LOGI(TAG, "Show goes on");
+  this->fast_loop_.start();
+  this->publish_("playing: " + this->playing_.show);
+  this->tell_();
 }
 
 void LightShows::stop() {
@@ -144,11 +197,17 @@ void LightShows::begin_() {
 }
 
 void LightShows::loop() {
+  if (this->announce_ >= 0)
+    this->announce_next_();
   if (!this->active_)
     return;
   if (this->store_due_) {  // once for all lamps of a command, and at most once per lamp and show
     this->store_due_ = false;
     this->store_(true);
+  }
+  if (this->player_.paused() && millis() - this->pause_at_ >= this->max_run_ms_) {
+    ESP_LOGI(TAG, "Nobody let the show go on");
+    this->stop();
   }
   this->player_.tick(millis());
   const auto given_back = this->player_.take_given_back();
@@ -164,7 +223,9 @@ void LightShows::loop() {
   if (this->player_.phase() == ShowPlayer::Phase::RESTORE && !this->giving_back_) {
     this->giving_back_ = true;
     this->give_back_at_ = millis();
+    this->fast_loop_.start();  // it was off if the show was paused
     this->publish_("restoring");
+    this->tell_();
   }
   if (this->giving_back_ && millis() - this->give_back_at_ >= FAST_GIVE_BACK_MS)
     this->fast_loop_.stop();
@@ -183,9 +244,11 @@ void LightShows::ended_() {
   this->store_(false);
   ESP_LOGI(TAG, "Show over");
   this->publish_("off");
+  if (!this->active_)  // whoever saw "off" may have started the next show already
+    this->tell_();
   if (dropped)
     return;
-  // Whoever saw "off" may have started the next show already: what its lamps got back is no longer what they show.
+  // If the next show runs: what its lamps got back is no longer what they show.
   if (this->active_)
     back.erase(std::remove_if(back.begin(), back.end(), [this](uint8_t i) { return !this->player_.released(i); }),
                back.end());

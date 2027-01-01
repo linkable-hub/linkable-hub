@@ -28,7 +28,7 @@ JPEG = b"\xff\xd8" + b"\xff\xc0\x00\x0b\x08\x00\x10\x00\x20\x01\x01\x11\x00" + b
 MINE = {"order": ["light.oak_2", "light.oak_1"], "numbers": {"light.oak_1": 1, "light.oak_2": 2}, "kinds": {"light.all_oaks": "group"},
         "same": {"light.oak_1|light.step": "not"}, "pins": {"light.oak_1": 5}, "places": {"light.oak_1": {"x": .5, "y": .25}, NORTH: {"x": 0, "y": 1}},
         "ground": {"light.oak_1": {"lat": 10.5, "lon": 20}}, "moved": {NORTH: 7}, "imagery": {"source": {"preset": "osm"}}, "prefixes": {}}
-READS = re.compile(r"ble_bridge_(north|south)_fastcon_lamp_report")
+READS = re.compile(r"ble_bridge_(north|south)_(fastcon_lamp_report|light_show_list)")
 
 
 def home(settings=None):
@@ -697,7 +697,7 @@ class Over(unittest.IsolatedAsyncioTestCase):
         hub.start_over.add([NORTH, SOUTH])
         await until(lambda: hub.store["reports"])
         self.assertTrue(all(READS.fullmatch(c.service) for c in hub.sent[sent:]), hub.sent[sent:])       # only the question to the bridges
-        self.assertEqual(len(hub.sent) - sent, 2)
+        self.assertEqual(len(hub.sent) - sent, 3)
         back = hub.view()
         kept = ("id", "name", "area", "bridge", "members")
         self.assertEqual({tuple(map(str, (l[k] for k in kept))) for l in back["lamps"]}, {tuple(map(str, (l[k] for k in kept))) for l in before["lamps"]})
@@ -710,7 +710,7 @@ class Over(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hub.picture.data, JPEG)
         self.assertEqual([l["id"] for l in hub.view()["lamps"]], [l["id"] for l in before["lamps"]])
         self.assertEqual(hub.view()["order"], before["order"])
-        self.assertEqual(len(hub.sent) - sent, 2)
+        self.assertEqual(len(hub.sent) - sent, 3)
 
     async def test_the_networks_stay_if_asked(self):
         hub = home()

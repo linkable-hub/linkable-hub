@@ -1,4 +1,4 @@
-# Light shows on FastCon lamps (experimental, docs/SHOWS.md): the actions to start and stop one, and its state.
+# Light shows on FastCon lamps (experimental, docs/SHOWS.md): the actions to start, pause and stop one, and its state.
 # Include it after packages/fastcon.yaml and list your lamps in your own YAML:
 #   packages:
 #     fastcon: !include packages/fastcon.yaml
@@ -16,11 +16,34 @@ light_shows:
   id: light_shows_player
   # shows: [breathing, chase, roll_the_dice, my_shows/my_own.yaml]    # default: the three that come with it
   # max_run_time: 10min    # a show that nobody stops ends then
-  # "off", "playing: chase", "restoring" (the lamps get back what they showed), or "refused: ..."
+  # "off", "playing: chase", "paused: chase", "restoring" (the lamps get back what they showed), or "refused: ..."
   status:
     name: "Light show"
+  # One Home Assistant event when a show starts, pauses, goes on or ends. state: playing, paused, restoring or off. After
+  # Home Assistant connects and on light_show_list also one per show on this bridge (state: listed), then what runs now.
+  # Times in seconds: elapsed_s without pauses, length_s when it ends by itself, about. until_stopped: it repeats, and
+  # length_s is the longest it may run.
+  on_show:
+  - homeassistant.event:
+      event: esphome.light_show
+      data:
+        state: !lambda return show.state;
+        show: !lambda return show.show;
+        name: !lambda return show.name;
+        elapsed_s: !lambda return to_string(show.elapsed_s);
+        length_s: !lambda return to_string(show.length_s);
+        until_stopped: !lambda 'return std::string(show.until_stopped ? "true" : "false");'
+
+script:
+- id: light_shows_announce
+  mode: restart
+  then:
+  - delay: 5s    # events sent before Home Assistant subscribes to them are lost
+  - lambda: id(light_shows_player).announce();
 
 api:
+  on_client_connected:
+  - script.execute: light_shows_announce
   actions:
   # `show`: the file name without .yaml. `seconds`: end earlier than max_run_time, 0 = no.
   # `light_ids`: only these of your `lamps:`, in any order; [] = all. For a room or a group, list its lamps.
@@ -34,3 +57,14 @@ api:
   - action: light_show_stop
     then:
     - lambda: id(light_shows_player).stop();
+  # The lamps keep the picture they have, and the show goes on from there. Without light_show_resume it ends after max_run_time.
+  - action: light_show_pause
+    then:
+    - lambda: id(light_shows_player).pause();
+  - action: light_show_resume
+    then:
+    - lambda: id(light_shows_player).resume();
+  # Sends the shows of this bridge and what runs as events (on_show above). Nothing is sent to the lamps.
+  - action: light_show_list
+    then:
+    - lambda: id(light_shows_player).announce();

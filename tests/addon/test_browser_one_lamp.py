@@ -937,7 +937,7 @@ class NetworkMap(unittest.TestCase):
                 # A finger that drags does not scroll the page.
                 self.assertFalse(node.evaluate("n => n.dispatchEvent(new Event('touchmove', {cancelable: true, bubbles: true}))"))
                 page.get_by_role("button", name="Done").click()
-                expect(page.get_by_text("Not on the picture yet: 14")).to_be_visible()
+                expect(page.get_by_text("Not on the picture yet: 2 bridges, 12 lamps")).to_be_visible()
                 self.assertEqual(page.locator("svg.map .wire").count(), 1)            # only between things that have a place
                 page.reload()
                 self.near(page, "Bedroom", .25, .5)

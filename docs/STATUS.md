@@ -90,7 +90,7 @@ lamps near it what they are doing and passes the answers on, so Home Assistant s
 | Linking two bridges | works |
 | Showing the real state of lamps near the secondary (`readback:`) | works, for RGBW lamps with `state_from_replies: true` on their lights (RGBCW lamps are allowed too, not tried through a secondary yet). After a command, usually within seconds; changes made elsewhere, such as in the BRMesh app, show up at the next regular check (every 60 s by default, four lamps at a time) |
 | Lamp reports in Home Assistant, and `readback:` without a link | new, not tested on hardware yet |
-| Changing a lamp through the secondary | works as a separate action (`bridge_link_lamp_set`). The normal light controls only send from the primary for now |
+| Changing a lamp through the secondary | works: with the normal light, once you [choose the second bridge for that lamp](BRIDGE_LINK.md#lights-that-send-from-the-second-bridge), or with the action `bridge_link_lamp_set` |
 | Running for weeks, or without Wi-Fi | not tested enough yet |
 | More than two bridges, or one taking over for the other | not supported yet ([roadmap](ROADMAP.md)) |
 

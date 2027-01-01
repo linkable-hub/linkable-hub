@@ -7,7 +7,7 @@ import {lampsPage, list, wide} from "./lamps.js";
 import {groupPage, groupsPage} from "./groups.js";
 import {effectsPage} from "./effects.js";
 import {forgetColors, lampPage, severalPage} from "./lamp.js";
-import {leaveOrder, orderPage, showsPage} from "./shows.js";
+import {leaveOrder, orderPage, showsPage, tickShows} from "./shows.js";
 import {bridgesPage} from "./bridges.js";
 import {forgetImport, importPage, networksPage} from "./networks.js";
 import {exportPage, forgetExport} from "./export.js";
@@ -21,10 +21,13 @@ import {forgetSupport, supportLink, supportPage} from "./support.js";
 
 const app = document.getElementById("app");
 const POLL_MS = 2000;
+const START_MS = 6000;         // a bridge says within this time that a show has started
 let view = null, revision = "", clock = 0, lost = false, held = false, wanted = false, epoch = 0, queue = Promise.resolve(), busy = 0, pressed = false;
 let asked = 0, seen = 0;         // requests for the state are counted: the last one, and the one whose answer is shown
 const questions = new Map();  // requests on the way that may be answered with a question -> how many alike, and whether one was asked
 const plays = new Set();      // the shows that were asked for and did not start yet; Stop ends them
+const waits = new Map();      // shows that were sent, until the bridge says that they play; each for START_MS at most
+const player = show => show.startsWith("script.") ? "" : show.slice(0, show.lastIndexOf(":"));      // who plays it: one at a time
 const starts = new Map();     // the same for effects: with their lamps, because Stop is for some lamps only
 const withMembers = ids => ids.flatMap(id => [id, ...(view.lamps.find(l => l.id === id)?.members || []).map(m => m.id)]);
 
@@ -54,6 +57,7 @@ async function load() {
     clock = answer.now - performance.now();
     lost = false;
     if (answer.view) { view = answer.view; revision = answer.revision; }
+    for (const s of view?.shows || []) if (s.playing) waits.delete(s.id);
     settle(true);
     if (answer.view || first || Math.abs(clock - old) > 5000) render();
   } catch {
@@ -69,10 +73,11 @@ function post(path, data, done, atOnce, again, failed = toast) {
   const weight = ["lamp/sender", "way"].includes(path) ? 0 : 1;      // these wait for a bridge for seconds: neither commands nor the page wait for them
   busy += weight;
   const ends = new AbortController();
-  if (path === "shows/play") plays.add(ends);
+  if (path === "shows/play") { ends.show = data.show; plays.add(ends); }
   if (path === "shows/stop") {
     for (const play of plays) play.abort();
     plays.clear();
+    waits.clear();
   }
   if (path === "effects/start") starts.set(ends, withMembers(data.lamps));
   if (path === "effects/stop") {
@@ -148,10 +153,30 @@ const act = {
     toast("Stopping…");
     post("effects/stop", {lamps: ids}, answer => `Stop sent to ${count(answer.done, "light")}. ${answer.note}`.trim(), true);
   },
-  play: show => post("shows/play", {show}, () => "Show started."),
+  play: show => {
+    for (const other of waits.keys()) if (player(other) === player(show)) waits.delete(other);       // this one ends it
+    const sent = post("shows/play", {show}, () => {
+      const mine = {};
+      waits.set(show, mine);
+      setTimeout(async () => {
+        const away = document.hidden;             // then the page does not know what happened
+        if (waits.get(show) === mine && !away) await load();
+        if (waits.get(show) !== mine) return;
+        waits.delete(show);
+        if (!away && !show.startsWith("script.")) toast("The bridge did not say that the show started.");      // a script may be over already
+        render();
+      }, START_MS);
+      return "Sent.";
+    });
+    render();                 // it can be stopped from now on
+    return sent;
+  },
+  pause: show => post("shows/pause", {show}, null, true),
+  resume: show => post("shows/resume", {show}, null, true),
   stop: () => {
     toast("Stopping…");
     post("shows/stop", {}, answer => answer.text, true);     // never behind other requests
+    render();
   },
   order: order => post("order", {order}),
   call: (path, data, atOnce, again) => post(path, data, null, atOnce, again),     // resolves to the answer, or to null after telling what went wrong
@@ -195,8 +220,11 @@ function hold(on, redraw) {
 }
 
 // A button that is replaced while a finger is on it never gets its click. So nothing is redrawn until the click had its chance.
+// The same while something scrolls: what is replaced under the finger no longer follows it, and has no momentum. A finger that scrolls says "pointercancel" though
+// it is still down, and "touchend" when it is not.
+const QUIET_MS = 200;                // no scrolling for so long: it has ended
 const touching = new Set();
-let release = 0;
+let release = 0, rolling = 0;
 function press(ms) {          // how long at most, so that a lost "up" cannot stop the page
   pressed = true;
   clearTimeout(release);
@@ -208,26 +236,76 @@ function letGo() {
   pressed = false;
   if (wanted) render();
 }
+const put = new Map();        // where render() itself has scrolled to: that is no one's finger
+addEventListener("scroll", e => {
+  const node = e.target === document ? document.scrollingElement : e.target, [left, top] = put.get(node) || [];
+  if (node.scrollLeft === left && node.scrollTop === top) return;
+  if (touching.size) press(10000);
+  clearTimeout(rolling);
+  rolling = setTimeout(stopped, QUIET_MS, false);
+}, {capture: true, passive: true});
+function stopped(quietly) {
+  clearTimeout(rolling);
+  rolling = 0;
+  if (wanted && !quietly) render();
+}
 const up = () => { if (pressed) press(300); };      // on a touch screen the click comes a little later
 addEventListener("pointerdown", e => { touching.add(e.pointerId); press(10000); }, true);
-for (const kind of ["pointerup", "pointercancel"]) addEventListener(kind, e => { touching.delete(e.pointerId); if (!touching.size) up(); }, true);
+const lifted = e => { touching.delete(e.pointerId); if (!touching.size) up(); };
+addEventListener("pointerup", lifted, true);
+addEventListener("pointercancel", e => { if (e.pointerType !== "touch") lifted(e); }, true);
+for (const kind of ["touchend", "touchcancel"]) addEventListener(kind, e => { if (!e.touches.length) { touching.clear(); up(); } }, true);
+addEventListener("keydown", () => stopped(true), true);
 addEventListener("keydown", e => { if (e.key === " " && e.target.closest?.("button, input[type=checkbox]")) press(10000); }, true);
 addEventListener("keyup", up, true);
 addEventListener("blur", letGo);
-addEventListener("click", () => {     // here it is; what it does may redraw at once
+// What was tapped last stays where it is, and not the block below it: what opens belongs to it. For as long as an answer usually takes.
+const ANSWER_MS = 2000;
+let used = null;
+addEventListener("click", e => {      // here it is; what it does may redraw at once
+  used = {k: e.target.closest?.("[data-k]")?.dataset.k, at: performance.now()};
   pressed = false;
+  stopped(true);
   clearTimeout(release);
   release = setTimeout(letGo, 0);
 }, true);
 
+// The blocks of the page that are at the top of the window: the first of them that is still there stays where it is, whatever gets longer or shorter above it.
+const nameOf = block => block.dataset.k || block.querySelector("h2")?.textContent || block.className;
+const blocks = () => [...app.querySelectorAll("main > * > *")].filter(block => getComputedStyle(block).position !== "sticky").map(block => [nameOf(block), block.getBoundingClientRect()]);
+function atTheTop() {
+  const all = blocks(), from = app.querySelector(".tops")?.getBoundingClientRect().bottom || 0;
+  return [...all.filter(([, r]) => r.top >= from && r.top < innerHeight / 2), ...all.filter(([, r]) => r.top < from && r.bottom > from)]
+    .filter(([name]) => all.filter(([other]) => other === name).length === 1);
+}
+const control = k => k && app.querySelector(`[data-k="${CSS.escape(k)}"]`);
+function stay(before, mine) {
+  if (mine) {
+    const top = control(used.k)?.getBoundingClientRect().top;
+    if (top !== undefined && mine.bottom > 0 && mine.top < innerHeight && Math.abs(top - mine.top) >= 1) scrollBy(0, top - mine.top);
+    return;
+  }
+  const now = blocks();
+  for (const [name, {top}] of before) {
+    const same = now.filter(([other]) => other === name);
+    if (same.length !== 1) continue;
+    const by = same[0][1].top - top;
+    if (Math.abs(by) >= 1) scrollBy(0, by);
+    return;
+  }
+}
+
 function render() {
-  if (held || pressed || document.querySelector("dialog[open]")) { wanted = true; return; }
+  if (held || pressed || rolling || document.querySelector("dialog[open]")) { wanted = true; return; }
   wanted = false;
   // Before the pages are drawn: the satellite map changes what is in it at once.
   const active = document.activeElement, focus = active?.dataset?.k;
   const caret = ["search", "text", "textarea", "password"].includes(active?.type) ? [active.selectionStart, active.selectionEnd] : null;
+  // The positions, too: the satellite map leaves the old page while the new one is made, and the browser scrolls up by its height.
+  const scrolled = [...app.querySelectorAll(".scroller")].map(n => [n.dataset.k, n.scrollLeft, n.scrollTop]), y = scrollY, before = y > 0 ? atTheTop() : [];
+  const mine = used && performance.now() - used.at < ANSWER_MS ? control(used.k)?.getBoundingClientRect() || {} : null;
   const [page, id, tab] = route();
-  const context = {view, now: clock + performance.now(), act, render, hold, go: hash => { location.hash = hash; }};
+  const context = {view, now: clock + performance.now(), act, render, hold, starting: new Set([...[...plays].map(p => p.show), ...waits.keys()]), go: hash => { location.hash = hash; }};
   const parts = !view ? {top: topBar(lost ? "No connection" : "Loading"), body: h("p", {class: "empty"}, lost ? "The add-on does not answer. Trying again." : "")}
     : !view.ready && page !== supportPage ? {top: topBar("Waiting for Home Assistant"), body: h("div", {class: "page"},
       h("p", {class: "empty"}, "The add-on has no connection to Home Assistant yet. It keeps trying."), supportLink())}
@@ -236,18 +314,21 @@ function render() {
     view?.preview && h("p", {class: "banner"}, "Preview with saved data. Nothing is sent."),
     lost && view && h("p", {class: "banner bad"}, "The add-on does not answer. What you see may be old.")].filter(Boolean));
 
-  const scrolled = [...app.querySelectorAll(".scroller")].map(n => [n.dataset.k, n.scrollLeft, n.scrollTop]);
-  const y = scrollY;
   const nav = h("nav", {class: wide() ? "tabs" : "nav", "aria-label": "Pages"}, NAV.map(([href, sign, text]) =>
     h("a", {href, k: href, "aria-current": tab === href ? "page" : null}, h("span", {class: "blob"}, icon(sign)), text)));
   app.replaceChildren(h("div", {class: "tops"}, wide() && nav, parts.top), h("main", {class: parts.wide ? "wide" : ""}, parts.body),
     h("div", {class: "bottom"}, parts.foot, parts.bar || (!wide() && nav)));
+  put.clear();
   for (const [k, left, top] of scrolled) {
     const node = app.querySelector(`[data-k="${CSS.escape(k)}"]`);
-    if (node) [node.scrollLeft, node.scrollTop] = [left, top];
+    if (!node) continue;
+    [node.scrollLeft, node.scrollTop] = [left, top];
+    put.set(node, [node.scrollLeft, node.scrollTop]);
   }
   document.documentElement.style.setProperty("--bar-height", `${app.querySelector(".bottom").offsetHeight}px`);     // for the toast
   scrollTo(0, y);
+  stay(before, mine);
+  put.set(document.scrollingElement, [scrollX, scrollY]);
   if (focus) {
     const node = app.querySelector(`[data-k="${CSS.escape(focus)}"]`);
     node?.focus({preventScroll: true});
@@ -269,6 +350,8 @@ addEventListener("hashchange", () => {
   forgetStartOver();
   forgetMap();
   held = pressed = false;
+  used = null;
+  stopped(true);
   forgetColors();
   say("");
   render();
@@ -283,6 +366,7 @@ addEventListener("keydown", e => {
 });
 history.scrollRestoration = "manual";
 setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
+setInterval(() => tickShows(clock + performance.now()), 1000);
 setInterval(() => { if (view && !document.hidden) { theme(); render(); } }, 20000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { theme(); load(); } });
 render();

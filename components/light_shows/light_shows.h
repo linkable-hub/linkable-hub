@@ -7,9 +7,12 @@
 #include "esphome/core/defines.h"
 #ifdef USE_LIGHT_SHOWS
 
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 #include "show_player.h"
+#include "esphome/core/automation.h"
 #include "esphome/core/component.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/preferences.h"
@@ -18,6 +21,16 @@
 
 namespace esphome {
 namespace light_shows {
+
+// What on_show carries.
+struct ShowReport {
+  std::string state;  // playing, paused, restoring, off; listed: a show this bridge has, after announce()
+  std::string show;   // its ID; empty if none
+  std::string name;
+  uint32_t elapsed_s{0};     // since the start, without pauses
+  uint32_t length_s{0};      // when it ends by itself, about; max_run_time and `seconds` count
+  bool until_stopped{false};  // it repeats: only those two end it
+};
 
 class LightShows : public Component, public fastcon::ShowSource {
  public:
@@ -39,6 +52,8 @@ class LightShows : public Component, public fastcon::ShowSource {
     this->shows_.push_back({id, name, data, len});
   }
   void set_max_run_time(uint32_t ms) { this->max_run_ms_ = ms; }
+  // Called whenever a show starts, pauses, goes on or ends.
+  void add_on_show_callback(std::function<void(const ShowReport &)> &&cb) { this->callbacks_.add(std::move(cb)); }
   void set_status_sensor(text_sensor::TextSensor *s) { this->status_ = s; }
 
   // Starts a show by its ID; one that runs is replaced. `seconds`: end
@@ -47,7 +62,14 @@ class LightShows : public Component, public fastcon::ShowSource {
   bool start(const std::string &show, int32_t seconds = 0, const std::vector<int32_t> &light_ids = {});
   // Ends the show and gives the lamps back what they showed before.
   void stop();
+  // The lamps keep the picture they have until resume(). Nothing happens if no show runs or it is ending. A pause longer
+  // than max_run_time ends the show.
+  void pause();
+  void resume();
   bool running() const { return this->player_.running(); }
+  bool paused() const { return this->player_.paused(); }
+  // Tells every show this bridge has ("listed"), one at a time, then what runs now.
+  void announce() { this->announce_ = 0; }
 
   // fastcon::ShowSource
   bool next_frame(uint32_t now, std::vector<uint8_t> &frame) override;
@@ -73,6 +95,10 @@ class LightShows : public Component, public fastcon::ShowSource {
 
   bool refuse_(const char *why);
   void publish_(const std::string &status);
+  void tell_();
+  void announce_next_();
+  ShowReport report_of_(const char *state, const Entry &e, const Show &show, uint32_t max_ms,
+                        const std::vector<uint8_t> &chosen) const;
   void store_(bool running);
   void ended_();
   void begin_();
@@ -88,6 +114,12 @@ class LightShows : public Component, public fastcon::ShowSource {
   ShowPlayer player_;
   Frame frame_;
   uint32_t max_run_ms_{600000};
+  CallbackManager<void(const ShowReport &)> callbacks_;
+  ShowReport playing_;           // the show that runs or ran last
+  uint32_t pause_at_{0};
+  int announce_{-1};             // the next show to tell, -1 = none
+  uint32_t announced_at_{0};
+  static constexpr uint32_t ANNOUNCE_GAP_MS = 50;
   bool dropped_{false};          // over at once by a scene: the lamps got nothing back
   bool active_{false};           // the controller holds back questions for us
   bool after_restart_{false};    // giving back what the show before the restart had changed
@@ -100,6 +132,13 @@ class LightShows : public Component, public fastcon::ShowSource {
   // A frame can go out only when loop() runs: at ESPHome's usual 16 ms that is 12 or 13 commands a second, not 20.
   HighFrequencyLoopRequester fast_loop_;
   ESPPreferenceObject pref_;
+};
+
+class ShowTrigger : public Trigger<const ShowReport &> {
+ public:
+  explicit ShowTrigger(LightShows *parent) {
+    parent->add_on_show_callback([this](const ShowReport &r) { this->trigger(r); });
+  }
 };
 
 }  // namespace light_shows

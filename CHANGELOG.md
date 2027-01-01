@@ -16,6 +16,12 @@ Experimental features that live on unreleased branches are listed once they reac
   `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
 
 ### Added
+- **Pause a light show. Not tried on real lamps yet.** The new actions `light_show_pause` and `light_show_resume` hold a show and let it go on.
+  The bridge tells Home Assistant what plays and how long it takes, with the event `esphome.light_show`. See
+  [Light shows](docs/SHOWS.md#for-apps-and-automations).
+- **Add-on: pause, time and length of a show.** A running show has Pause and Stop in its row, and how far it is; the Stop bar at the bottom is
+  gone. Shows started with a button or an automation appear too, and so do the bridge's own light shows. This needs new firmware on
+  the bridge; with an older one there is Stop, and how long the show ran the last time.
 - **A bridge tells its firmware version. Not tried on a real bridge yet.** The FastCon and ELK-BLEDOM packages add a diagnostic sensor, "LinkaBLE firmware".
   The add-on says when there is newer firmware (not for versions that only changed the add-on), and when a new key or a paired lamp still
   waits for a new flash. The support bundle has the version, too. A bridge tells it after its next flash; without the packages, only if you
@@ -86,6 +92,10 @@ Experimental features that live on unreleased branches are listed once they reac
 
 ### Fixed
 - **Add-on: Home Assistant shows what is new when it offers an update.** It said "No changelog found".
+- **Add-on: pages no longer jump while you scroll.** With each update the satellite map pushed the page up by its own height, and a finger that was scrolling could lose its
+  hold. Now every page stays where it is, also when something above gets longer, and is updated when the scrolling has ended.
+- **Add-on: how to place lamps and bridges on the network map.** The button "Place lamps and bridges" is now above every kind of map, also the plain diagram. Before, it
+  was far below, and named only lamps. The list of what has no place yet counts both, and the map also shows bridges while there are no lamps at all.
 - **Add-on: a lamp's page no longer says "what was asked for" when nothing was asked there.** The bridge compares the lamp with its own last command, which can
   come from Home Assistant or from before a restart. The page now says "what its bridge expects" then.
 - **Add-on: a slow answer no longer holds up your next command.** Each command waited until the page had the new state, up to
