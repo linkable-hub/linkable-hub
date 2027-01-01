@@ -97,7 +97,10 @@ BRIDGE_ACTIONS = {
     "fastcon_send_from": {"light_id": _int(1, 255), "from": lambda v: type(v) is str and v in ("this", "other", "default")},
     "lamp_show_pick": {"show": _int(0, SHOWS_MAX), "hold_s": _int(0, 60)},
     "lamp_show_stop": {"hold_s": _int(0, 60)},
-    "light_show_stop": {},       # only stopping: light_show_start is not here
+    # Always on all lamps of the show and for as long as it takes.
+    "light_show_start": {"show": lambda v: type(v) is str and re.fullmatch(r"[a-z0-9_]{1,40}", v) is not None, "seconds": _int(0, 0), "light_ids": lambda v: type(v) is list and not v},
+    **{f"{kind}_{what}": {} for kind in ("light_show", "lamp_show") for what in ("pause", "resume", "list")},      # list: the bridge tells its shows and what runs
+    "light_show_stop": {},
     PAIR: {"light_id": _int(1, 255), "seconds": _int(10, 120), "device_id": _device_id, "force": lambda v: type(v) is bool},
     "fastcon_stop_pairing": {},
     "fastcon_clear_pairing": {},

@@ -7,7 +7,7 @@ import {lampsPage, list, wide} from "./lamps.js";
 import {groupPage, groupsPage} from "./groups.js";
 import {effectsPage} from "./effects.js";
 import {forgetColors, lampPage, severalPage} from "./lamp.js";
-import {leaveOrder, orderPage, showsPage} from "./shows.js";
+import {leaveOrder, orderPage, showsPage, tickShows} from "./shows.js";
 import {bridgesPage} from "./bridges.js";
 import {forgetImport, importPage, networksPage} from "./networks.js";
 import {exportPage, forgetExport} from "./export.js";
@@ -69,7 +69,7 @@ function post(path, data, done, atOnce, again, failed = toast) {
   const weight = ["lamp/sender", "way"].includes(path) ? 0 : 1;      // these wait for a bridge for seconds: neither commands nor the page wait for them
   busy += weight;
   const ends = new AbortController();
-  if (path === "shows/play") plays.add(ends);
+  if (path === "shows/play") { ends.show = data.show; plays.add(ends); }
   if (path === "shows/stop") {
     for (const play of plays) play.abort();
     plays.clear();
@@ -148,10 +148,17 @@ const act = {
     toast("Stopping…");
     post("effects/stop", {lamps: ids}, answer => `Stop sent to ${count(answer.done, "light")}. ${answer.note}`.trim(), true);
   },
-  play: show => post("shows/play", {show}, () => "Show started."),
+  play: show => {
+    const sent = post("shows/play", {show}, () => "Show started.");
+    render();                 // it can be stopped from now on
+    return sent;
+  },
+  pause: show => post("shows/pause", {show}, null, true),
+  resume: show => post("shows/resume", {show}, null, true),
   stop: () => {
     toast("Stopping…");
     post("shows/stop", {}, answer => answer.text, true);     // never behind other requests
+    render();
   },
   order: order => post("order", {order}),
   call: (path, data, atOnce, again) => post(path, data, null, atOnce, again),     // resolves to the answer, or to null after telling what went wrong
@@ -227,7 +234,7 @@ function render() {
   const active = document.activeElement, focus = active?.dataset?.k;
   const caret = ["search", "text", "textarea", "password"].includes(active?.type) ? [active.selectionStart, active.selectionEnd] : null;
   const [page, id, tab] = route();
-  const context = {view, now: clock + performance.now(), act, render, hold, go: hash => { location.hash = hash; }};
+  const context = {view, now: clock + performance.now(), act, render, hold, starting: new Set([...plays].map(p => p.show)), go: hash => { location.hash = hash; }};
   const parts = !view ? {top: topBar(lost ? "No connection" : "Loading"), body: h("p", {class: "empty"}, lost ? "The add-on does not answer. Trying again." : "")}
     : !view.ready && page !== supportPage ? {top: topBar("Waiting for Home Assistant"), body: h("div", {class: "page"},
       h("p", {class: "empty"}, "The add-on has no connection to Home Assistant yet. It keeps trying."), supportLink())}
@@ -283,6 +290,7 @@ addEventListener("keydown", e => {
 });
 history.scrollRestoration = "manual";
 setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
+setInterval(() => tickShows(clock + performance.now()), 1000);
 setInterval(() => { if (view && !document.hidden) { theme(); render(); } }, 20000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { theme(); load(); } });
 render();

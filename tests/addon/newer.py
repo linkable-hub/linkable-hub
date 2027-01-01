@@ -26,6 +26,11 @@ def entity(device, object_id, lights):
         "device_id": device, "name": object_id, "object_id": object_id, "group": str("," in lights).lower(), "light_ids": lights}}
 
 
+def show(device, show_id, name, seconds, until_stopped):
+    return {"type": "esphome.light_show", "ago_s": 5, "data": {"device_id": device, "state": "listed", "show": show_id, "name": name, "elapsed_s": "0",
+                                                               "length_s": str(seconds), "until_stopped": until_stopped}}
+
+
 def newer(raw):
     raw = copy.deepcopy(raw)
     del raw["settings"]["numbers"]["light.oak_10"]           # not typed any more: the bridge tells it
@@ -49,8 +54,10 @@ def newer(raw):
         raw["entities"].append({**sensor, "entity_id": f"sensor.{side}_firmware", "original_name": "LinkaBLE firmware", "device_id": bridge})
         raw["states"].append({**value, "entity_id": f"sensor.{side}_firmware", "state": says, "attributes": {"friendly_name": "LinkaBLE firmware"}})
     raw["esphome_services"].update({f"ble_bridge_{side}_fastcon_lamp_report": {} for side in ("north", "south")})
+    raw["esphome_services"].update({f"ble_bridge_north_light_show_{a}": {} for a in ("start", "stop", "pause", "resume", "list")})
     raw["events"] = [entity(SOUTH if i in ("light.step", "light.hedge") else NORTH, i.partition(".")[2], lights) for i, lights in LIGHTS.items()] + [
         e for e in raw["events"] if e["type"] == "esphome.fastcon_lamp_info"] + [
+        show(NORTH, "chase", "Chase", 600, "true"), show(NORTH, "roll_the_dice", "Roll the Dice", 64, "false")] + [
         report(NORTH, 1, "confirmed", on="true", brightness="255", red="255", green="0", blue="0", signal="-52", signal_best="-49", age_s="60"),
         report(SOUTH, 1, "no_answer"),
         report(NORTH, 2, "different", on="true", brightness="191", red="255", green="0", blue="0", signal="-71", signal_best="-66", age_s="120"),

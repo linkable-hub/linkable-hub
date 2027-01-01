@@ -86,7 +86,7 @@ class AllowList(unittest.TestCase):
         text = "".join(p.read_text(encoding="utf-8") for p in (HERE.parent.parent / "packages").glob("*.yaml"))
         names = set(re.findall(r"-\s*action:\s*([a-z0-9_]+)\s*$", text, re.M))
         # The fixture has the real names, of bridges whose firmware is older: without these.
-        newer = {"fastcon_lamp_report", "fastcon_timers_read", "fastcon_timer_set", "fastcon_timer_clear", "light_show_start", "light_show_stop",
+        newer = {"fastcon_lamp_report", "fastcon_timers_read", "fastcon_timer_set", "fastcon_timer_clear", *(f"light_show_{a}" for a in ("start", "stop", "pause", "resume", "list")),
                  "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore", "fastcon_offer_forget_ignored", "fastcon_send_from"}
         newer |= {f"fastcon_slot_{a}" for a in ("pair", "add", "rename", "set_type", "list", "remove")}
         self.assertEqual({s.partition("_north_")[2] or s.partition("_south_")[2] for s in FIXTURE["esphome_services"]} | newer,
@@ -97,7 +97,8 @@ class AllowList(unittest.TestCase):
         allowed = Allowed(frozenset(), frozenset({"ble_bridge"}), frozenset(), services)
         good = {"fastcon_query_state": {"light_ids": [1], "kind": 0}, "fastcon_lamp_info": {"light_ids": [1]},
                 "fastcon_link_stats": {"light_ids": [1]}, "fastcon_lamp_identify": {"light_ids": [1], "times": 1},
-                "lamp_show_pick": {"show": 1, "hold_s": 1}, "lamp_show_stop": {"hold_s": 1}, "light_show_stop": {}, "fastcon_lamp_report": {"light_ids": []},
+                "lamp_show_pick": {"show": 1, "hold_s": 1}, "lamp_show_stop": {"hold_s": 1}, "light_show_stop": {}, "light_show_start": {"show": "calm", "seconds": 0, "light_ids": []},
+                "light_show_pause": {}, "light_show_resume": {}, "light_show_list": {}, "fastcon_lamp_report": {"light_ids": []},
                 "fastcon_effect": {"light_ids": [1], "preset": "rg_color", "steps_hex": "", "speed": 50, "jump": False},
                 "fastcon_pair_device": {"light_id": 1, "seconds": 60, "device_id": "0" * 12, "force": False}, "fastcon_stop_pairing": {},
                 "fastcon_clear_pairing": {}, "fastcon_delivery_cancel": {"light_ids": [1]}, "fastcon_send_from": {"light_id": 1, "from": "other"},
@@ -112,6 +113,7 @@ class AllowList(unittest.TestCase):
         """Whoever makes the list longer has to change this test too."""
         self.assertEqual(set(BRIDGE_ACTIONS), {"fastcon_query_state", "fastcon_lamp_info", "fastcon_lamp_identify", "fastcon_link_stats",
                                                "fastcon_lamp_report", "fastcon_effect", "lamp_show_pick", "lamp_show_stop", "light_show_stop",
+                                               "lamp_show_pause", "lamp_show_resume", "lamp_show_list", "light_show_start", "light_show_pause", "light_show_resume", "light_show_list",
                                                "fastcon_pair_device", "fastcon_stop_pairing", "fastcon_clear_pairing", "fastcon_delivery_cancel", "fastcon_send_from",
                                                "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore"})
         self.assertEqual(set(LIGHT_FIELDS), {"brightness", "white", "color_temp_kelvin", "rgb_color"})
@@ -245,7 +247,7 @@ class View(unittest.TestCase):
         shows = {s["key"]: s for s in self.view["shows"]}
         self.assertEqual(set(shows), {"main", "breathing", "flashes", "sparkle", "roll_call"})
         self.assertEqual(shows["sparkle"]["text"], "Single lamps light up for a moment.")
-        self.assertEqual(shows["breathing"]["lastRun"], 30)
+        self.assertEqual(shows["breathing"]["length"], {"s": 30, "by": "last", "untilStopped": False})
         self.assertEqual((shows["breathing"]["name"], shows["breathing"]["text"]), ("Garden show: Breathing", None))    # its own words only
 
     def test_a_script_is_never_called_something_else(self):
@@ -716,8 +718,9 @@ class Web(unittest.IsolatedAsyncioTestCase):
         hub = make("south_light_show_stop", "south_light_show_start")
         self.assertEqual(await hub.stop_shows(), "Stopped.")
         self.assertEqual(ended(hub), [*old, ("ble_bridge_south_light_show_stop", {})])
-        with self.assertRaises(Refused):
-            await hub.call(Call("esphome", "ble_bridge_south_light_show_start", {}))
+        for data in ({}, {"show": "Calm!", "seconds": 0, "light_ids": []}, {"show": "calm", "seconds": 5, "light_ids": []}, {"show": "calm", "seconds": 0, "light_ids": [1]}):
+            with self.assertRaises(Refused):
+                await hub.call(Call("esphome", "ble_bridge_south_light_show_start", data))
         with self.assertRaises(Refused):
             await hub.call(Call("esphome", "ble_bridge_south_light_show_stop", {"hold_s": 0}))
 
@@ -1282,7 +1285,7 @@ class Rest(unittest.TestCase):
                 "bluetooth": {"light.own": "linkable_hub_bluetooth_garden_5"},
                 "running": {"light.a": {"preset": "r_jump", "speed": 5, "at": 5, "look": {"on": True, "brightness": 5, "color": None}}},
                 "same": {"light.a|light.b": "same", "light.a|light.c": "not"}, "pins": {"light.a": 5}, "chosen": {"light.b": 5},
-                "ground": {"light.a": {"lat": -40.5, "lon": 180}}, "moved": {"d": 5}, "imagery": {"source": {"preset": "usgs"}}}
+                "ground": {"light.a": {"lat": -40.5, "lon": 180}}, "moved": {"d": 5}, "imagery": {"source": {"preset": "usgs"}}, "lengths": {"d/main": 70}}
         store = Store()
         store.load(copy.deepcopy(good))
         self.assertEqual(store.data, good)                                       # nothing good is lost
@@ -1306,7 +1309,8 @@ class Rest(unittest.TestCase):
                "running": [None, {}, {**good["running"]["light.a"], "preset": "x"}, {**good["running"]["light.a"], "look": 5}],
                "same": [None, True, "maybe", {}], "pins": [None, -1, "now", True], "earlier": [None, -1, "now", {}], "places": [None, 5, {}, {"x": .5}, {"x": 1.1, "y": 0}, {"x": True, "y": 0}, {"x": .5, "y": .5, "z": 0}], "chosen": [None, -1, "now", {}],
                "ground": [None, {}, {"lat": 1}, {"lat": 86, "lon": 0}, {"lat": 0, "lon": 181}, {"lat": True, "lon": 0}, {"lat": "1", "lon": 0}, {"lat": float("nan"), "lon": 0}, {"lat": 0, "lon": 0, "z": 0}],
-               "moved": [None, -1, "now", {}], "imagery": [None, "usgs", {}, {"preset": "none"}, {"preset": []}, {"url": "https://a.example/", "credit": "x"}, {"url": 5, "credit": "x"}]}
+               "moved": [None, -1, "now", {}], "imagery": [None, "usgs", {}, {"preset": "none"}, {"preset": []}, {"url": "https://a.example/", "credit": "x"}, {"url": 5, "credit": "x"}],
+               "lengths": [None, 0, "70", 7.5, True]}
         for key, values in odd.items():
             for value in values:
                 entry, kept = next(iter(good[key].items()))

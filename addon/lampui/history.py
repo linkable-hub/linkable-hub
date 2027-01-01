@@ -49,7 +49,7 @@ VERSION = re.compile(r"\d{1,4}(?:\.\d{1,4}){1,2}(?:(?:-|\.)?(?:dev|b|rc|beta|alp
 SHOW_KEYS = (*worlds.SHOWS, "roll_call", "stop", "own")
 # Events that only this module wants from Home Assistant.
 EVENTS = ("esphome.fastcon_delivery", "esphome.bridge_link_result")
-QUIET = ("fastcon_link_stats", "fastcon_lamp_info", "fastcon_lamp_report")      # reads that the add-on makes by itself all the time
+QUIET = ("fastcon_link_stats", "fastcon_lamp_info", "fastcon_lamp_report", "light_show_list", "lamp_show_list")      # reads that the add-on makes by itself all the time
 # Words that may stand in a line of the add-on's own log. Everything else becomes "…".
 LOG_WORDS = {"closed", "with", "without", "searching", "joining", "found", "done", "failed", "stopped", "unknown", "call_service", "subscribe_events",
              "get_states", "get_services", "config/device_registry/list", "config/entity_registry/list", "config/area_registry/list",
@@ -368,7 +368,7 @@ class History:
             if action == "fastcon_effect":
                 self.add("effect", self.number(bridge), data["light_ids"], data["preset"], data["speed"], result, ms)
             elif result != "ok" or action not in QUIET:
-                self.add("act", self.number(bridge), action, data.get("light_ids") or ([data["light_id"]] if "light_id" in data else []), data.get("show"), result, ms)
+                self.add("act", self.number(bridge), action, data.get("light_ids") or ([data["light_id"]] if "light_id" in data else []), data["show"] if type(data.get("show")) is int else None, result, ms)
 
     @quietly
     def area_set(self, world, lamp, result, ms):

@@ -22,7 +22,7 @@ ADDED, REMOVED = "added", "removed"
 OWN_LIGHTS = "Your networks also make the lights of this computer's Bluetooth in Home Assistant, and those must stay. Keep the networks, or remove them one by one on the Networks page."
 UNSAVED = "The add-on could not write to its folder. Nothing was changed."
 HALF = "The add-on could not write all of its files. This page still has everything, but after a restart something may be missing. Save a backup now."
-BY_BRIDGE = ("stats", "info", "reports", "earlier", "entities")          # tables with keys that start with a bridge
+BY_BRIDGE = ("stats", "info", "reports", "earlier", "entities")          # tables with keys that start with a bridge ("lengths" has scripts too)
 
 
 class StartOver:
@@ -58,7 +58,7 @@ class StartOver:
             raise NotSaved("This bridge is not there any more. Look again.")
         self.fresh.update(bridges)
         self._decide(bridges, ADDED)
-        hub.told -= {hub.world.prefix.get(b) for b in bridges}           # it is asked again: what it told meanwhile was not kept
+        hub.told = {(p, action) for p, action in hub.told if p not in {hub.world.prefix.get(b) for b in bridges}}         # it is asked again: what it told meanwhile was not kept
         hub._later(hub.read_reports())
         return before - len(hub.store["numbers"])
 
@@ -150,7 +150,7 @@ class StartOver:
         store.data = {k: type(v)() for k, v in EMPTY.items()}
         store["bridges"].update(dict.fromkeys([*old["bridges"], *there.bridges, *there.found], REMOVED))
         self._all_or_nothing(old, () if keep_networks else (hub.networks.forget_all,), hub.picture.remove)
-        for memory in (hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles, self.restored):
+        for memory in (hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles, hub.shows.listed, hub.shows.runs, self.restored):
             memory.clear()
         hub.pairing.session = None                                       # an ended one, or check() had said no
         hub.see_again()

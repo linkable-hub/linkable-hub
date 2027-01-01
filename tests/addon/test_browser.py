@@ -137,10 +137,10 @@ class Browser(unittest.TestCase):
         """Every test starts with the same lamps."""
         self.serve(HERE / "fixture.json")
 
-    def serve(self, fixture):
+    def serve(self, fixture, prefix="garden"):
         port = free_port()
         server = subprocess.Popen([os.environ.get("ADDON_PYTHON", "python3"), "-m", "lampui", "--fixture", str(fixture),
-                                       "--show-prefix", "garden", "--port", str(port)], cwd=ADDON, stderr=subprocess.DEVNULL)
+                                       "--show-prefix", prefix, "--port", str(port)], cwd=ADDON, stderr=subprocess.DEVNULL)
         self.addCleanup(server.wait)
         self.addCleanup(server.terminate)
         for _ in range(100):
@@ -427,7 +427,7 @@ class Browser(unittest.TestCase):
         page.get_by_role("button", name="Play Garden show: Breathing").click()
         page.get_by_role("button", name="Play Garden show: Sparkle").click()
         with page.expect_response("**/api/shows/stop") as answer:
-            page.get_by_role("button", name="Stop", exact=True).click()
+            page.get_by_role("button", name="Stop Garden show: Breathing").click()      # it can be stopped although it did not start yet
         self.assertEqual(answer.value.status, 200)
         expect(page.get_by_role("status")).to_have_text("Stopped.")                     # now: it goes away after 5 s
         go()
@@ -444,8 +444,7 @@ class Browser(unittest.TestCase):
             toast = page.get_by_role("status")
             expect(toast).to_have_text("Show started.")
             expect(page.locator(".playing")).to_have_count(1)                           # drawn anew after the toast came
-            box, over = box_of(page.get_by_role("button", name="Stop", exact=True)), box_of(toast)
-            self.assertLessEqual(over["y"] + over["height"], box["y"])                  # the label stays readable
+            box, over = box_of(page.get_by_role("button", name="Stop Garden show: Breathing")), box_of(toast)
             spot = over["x"] + over["width"] / 2, over["y"] + over["height"] / 2
             self.assertNotEqual(page.evaluate("([x, y]) => document.elementFromPoint(x, y).id", spot), "toast")
             page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
@@ -467,8 +466,9 @@ class Browser(unittest.TestCase):
         page.get_by_role("button", name="Oak 10: On").click()
         page.get_by_role("link", name="Shows").click()
         page.get_by_role("button", name="Play Garden show: Breathing").click()
+        expect(page.locator(".playing")).to_contain_text("Starting…")
         with page.expect_response("**/api/shows/stop"):
-            page.get_by_role("button", name="Stop", exact=True).click()
+            page.get_by_role("button", name="Stop Garden show: Breathing").click()
         go()
         self.assertEqual([u.rpartition("/api/")[2] for m, u, _ in self.requests if m == "POST"], ["light", "shows/stop"])
         expect(page.locator(".playing")).to_have_count(0)
@@ -625,11 +625,41 @@ class Browser(unittest.TestCase):
     def test_shows(self):
         page = self.open("#/shows")
         page.get_by_role("button", name="Play Garden show: Breathing").click()
-        expect(page.locator(".show", has_text="Breathing")).to_contain_text("Playing")
-        stop = page.get_by_role("button", name="Stop", exact=True)
-        expect(stop).to_be_in_viewport()
-        stop.click()
+        show = page.locator(".show", has_text="Breathing")
+        expect(show).to_contain_text("Playing, 0:02 of about 0:30")                     # it counts
+        expect(show.get_by_role("progressbar")).to_have_count(1)
+        self.assertEqual(show.get_by_role("button").all_inner_texts(), ["Stop"])        # a script cannot be paused
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_have_count(0)    # the one for shows that nobody sees
+        show.get_by_role("button").click()
         expect(page.locator(".playing")).to_have_count(0)
+        self.assertEqual(show.get_by_role("button").all_inner_texts(), ["Play"])
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
+        expect(page.locator(".show", has_text="Sparkle")).not_to_contain_text("not known")
+
+    def test_pause_and_resume(self):
+        self.serve(self.newer, "")
+        for width in (320, 412, 1280):
+            page = self.open("#/shows", width=width)
+            show = page.locator(".show", has_text="Roll the Dice")
+            expect(show).to_contain_text("About 64 s")
+            expect(page.locator(".show", has_text="Chase").last).to_contain_text("Until you stop it, 10 min at most")
+            expect(page.locator(".show", has_text="Rainbows")).to_contain_text("Play")
+            self.assertNotIn("ength", page.locator("main").inner_text())
+            page.get_by_role("button", name="Play Roll the Dice").click()
+            expect(show).to_contain_text(re.compile("Playing, 0:0[1-4] of about 1:04"))
+            self.assertEqual(show.get_by_role("button").all_inner_texts(), ["Pause", "Stop"])
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+            page.get_by_role("button", name="Pause Roll the Dice").click()
+            expect(show).to_contain_text("Paused at 0:0")
+            self.assertEqual(show.get_by_role("button").all_inner_texts(), ["Resume", "Stop"])
+            held = show.inner_text()
+            page.wait_for_timeout(2500)
+            self.assertEqual(show.inner_text(), held)
+            page.get_by_role("button", name="Resume Roll the Dice").click()
+            expect(show.get_by_role("button", name="Pause")).to_be_visible()
+            page.get_by_role("button", name="Stop Roll the Dice").click()
+            expect(page.locator(".playing")).to_have_count(0)
+            page.context.close()
 
     def test_order(self):
         page = self.open("#/order")

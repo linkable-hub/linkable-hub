@@ -33,7 +33,9 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
   page shows what the add-on started, until the add-on sends something else, at most for a day. It is saved, so a restart of the add-on changes nothing. If you
   end an effect some other way, for example in Home Assistant, the page goes on listing it and says that Home Assistant shows something else. A lamp that
   Home Assistant shows as off since the start stays off when you press Stop. A group may hold a lamp without a light of its own in Home Assistant: nobody knows how that one looked before, so check it after Stop.
-- **Shows:** played by the bridge across the lamps. Play and stop. If you have scripts for the shows, the add-on uses those.
+- **Shows:** played by the bridge across the lamps. Play, pause and stop, with the time it has played and about how long it takes. The bridge tells that. Pause needs the
+  firmware after 0.1.0. Without it, or with your own scripts for the shows, there is only Stop, and a length only after a show has run to its end once.
+  Stop ends every show that runs. If you have scripts for the shows, the add-on uses those.
 - **Bridges:** one compact card each: online or not, lights, signals, and what needs you. The arrow shows the rest, such as the board and the messages of the link.
   Under "what needs you" is also what waits for a new flash of the bridge: newer firmware, a new key, or a paired lamp that has no light yet. The hint
   about the lamp stays away as long as any light on any of your bridges has not told its lamp number, so you never see it if a bridge also has a MELK
@@ -533,7 +535,7 @@ Stop runs `script.garden_show_stop` (without a working one it ends the show scri
 ## What it may do
 
 It switches the bridges' lights, starts and stops the lamps' own effects from a fixed list, asks and identifies lamps, reads what the bridges know,
-tells a bridge to stop resending older commands and which of two linked bridges sends for a lamp, and plays or stops shows. It pairs the one lamp you have confirmed, and stops a pairing. By force (although the bridge knows its number with another key) only a
+tells a bridge to stop resending older commands and which of two linked bridges sends for a lamp, and plays, pauses or stops shows. It pairs the one lamp you have confirmed, and stops a pairing. By force (although the bridge knows its number with another key) only a
 lamp that you move to another key.
 While you change a key it tells a bridge the new key, which key a lamp has, and which key to forget. Only exactly the call that such a step needs is let through.
 In Home Assistant's registry it changes one thing: the area of a light it shows, to an area that exists. For a lamp that is a device of its own that is the area of
