@@ -67,7 +67,8 @@ const freeDoubt = (act, network, number) => confirmFirst(`Free number ${number}?
   "Only if that lamp was reset or thrown away.",
   "Else two lamps react together.",
   "You cannot undo this."], "Free the number", async () => {
-  if (await act.call("networks/free", {network: network.id, numbers: [number], doubt: true})) toast(`Number ${number} is free.`);
+  const answer = await act.call("networks/free", {network: network.id, numbers: [number], doubt: true});
+  if (answer) toast(freed(network, number, answer.used[number]));
 });
 
 const askBlock = async (act, network, l) => {
@@ -78,7 +79,7 @@ const askBlock = async (act, network, l) => {
 const removedLinks = (act, network, l) => h("div", {class: "links"},
   h("button", {type: "button", class: "plain", k: `back-${network.id}-${l.number}`, "aria-label": `Put back: ${l.name}`, onclick: () => putBack(act, network, l)}, "Put back"),
   h("button", {type: "button", class: "plain", k: `free-${network.id}-${l.number}`, "aria-label": `Free number ${l.number}: ${l.name}`, onclick: () => free(act, network, l)}, "Free the number"),
-  h("button", {type: "button", class: "plain", k: `gone-${network.id}-${l.number}`, "aria-label": `Delete in ESPHome: ${l.name}`, onclick: () => askBlock(act, network, l)}, "Delete in ESPHome"));
+  h("button", {type: "button", class: "plain", k: `gone-${network.id}-${l.number}`, "aria-label": `What to delete in ESPHome: ${l.name}`, onclick: () => askBlock(act, network, l)}, "What to delete in ESPHome"));
 
 const about = l => [l.typeText || "Kind not known", l.groups.join(", ")].filter(Boolean).join(" · ");
 
@@ -107,7 +108,7 @@ export function networkPage({view, now, act, render, go}, id) {
   const some = n.lamps.filter(l => picked.numbers.has(l.number)), all = some.length === n.lamps.length;
   const clear = () => { picked.numbers.clear(); render(); };
   const drop = () => confirmFirst(`Remove the network “${n.name}”?`, [
-    n.key && "Its key is deleted. Export it first to keep it.",
+    n.key && "Its key is deleted for good. Export it first to keep it.",
     n.lamps.length > 0 && "Its lamps are not reset: they keep the key.",
     n.lamps.length + n.removed.length + n.unsure.length > 0 && "The app forgets which numbers are used."].filter(Boolean), n.lamps.length ? `Remove it with ${count(n.lamps.length, "lamp")}` : "Remove network", async () => {
     if (await act.call("networks/delete", {network: id, mark: n.mark})) { toast("Network removed."); go("#/networks"); }

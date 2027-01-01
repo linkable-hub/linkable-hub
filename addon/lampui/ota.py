@@ -35,7 +35,7 @@ NO_SPACE = "The bridge has too little space for this firmware."
 REFUSED = "The bridge could not store the firmware."
 WRONG = "Wrong key or password. Check the bridge's configuration."
 DAMAGED = "The firmware arrived damaged."
-HALF = "Its flash is only half written: it may not start again. Leave it plugged in and read its log."
+HALF = "The bridge's flash is only half written: it may not start again. Leave it plugged in and read its log."
 ERRORS = {
     0x80: "This is not valid firmware for the bridge.", 0x81: REFUSED, 0x82: WRONG, 0x83: REFUSED, 0x84: "The bridge refused this firmware. Maybe for another chip?",
     0x85: "The bridge must restart first. Unplug it for 10 seconds, then try again.",

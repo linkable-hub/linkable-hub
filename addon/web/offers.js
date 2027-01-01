@@ -56,7 +56,7 @@ export function offerCards(ctx) {
         Object.assign(form, {open: l.handle, name: `Lamp ${l.number || ""}`.trim(), number: String(l.number || "")});
         render(); }}, icon("add"), "Add"),
       h("button", {type: "button", class: "outlined", k: `ignore-${l.handle}`, disabled: form.busy || !o.able, onclick: () => confirmFirst("Ignore this lamp?",
-        ["To undo, run the bridge's action fastcon_offer_forget_ignored."], "Ignore",
+        ["It is never offered again. To undo, run the bridge's action fastcon_offer_forget_ignored."], "Ignore",
         () => send("offer/ignore", {bridge: o.bridge, lamp: l.handle}))}, "Ignore"));
   }));
 }

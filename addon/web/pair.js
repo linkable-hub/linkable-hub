@@ -66,7 +66,7 @@ export function pairPage(ctx) {
     card(null, h("div", {class: "head"}, icon(good ? "check" : s.state === "stopped" ? "stop" : "warn"), h("div", null, h("h2", null, title), h("p", null, where))), !good && h("p", null, text),
       good && rows([["Name", s.name], ["Lamp number", String(s.number)]]),
       s.why === "unsaved" && h("p", {class: "caution between"}, icon("warn"), `The app could not save it. Write down the number: ${s.number}.`),
-      s.state === "unknown" && h("p", {class: "between"}, `Reset the lamp and pair it again with number ${s.number}.`),
+      s.state === "unknown" && h("p", {class: "between"}, `To be sure, reset the lamp and pair it again with number ${s.number}.`),
       !good && again),
     good && card(null, h("h2", null, "One step is left"), h("p", null, "Add it in ESPHome, then flash the bridge."), s.why !== "unsaved" && h("button", {type: "button", class: "primary", k: "block", onclick: () => showBlock(act, s.network, s.number)}, "Lines for ESPHome")),
     good && h("button", {type: "button", class: "outlined", k: "again", disabled: form.busy, onclick: () => { form.number = ""; send("pair/stop", end); }}, "Pair another lamp"))};
@@ -76,7 +76,7 @@ export function pairPage(ctx) {
 function elsewhere(view, bridge, own, number) {
   const names = (bridge?.elsewhere[number] || []).filter(id => !own.includes(id)).map(id => view.networks.find(n => n.id === id)?.name).filter(Boolean);
   return names.length > 0 && h("p", {class: "caution between"}, icon("warn"),
-    `Number ${number} is also used in ${names.join(", ")}. If that is near, choose another.`);
+    `Number ${number} is also used in ${names.join(", ")}. If this bridge reaches that lamp, choose another number.`);
 }
 
 // How to reset a lamp, for those who need it.
@@ -107,7 +107,7 @@ function setup({view, render}, bridges, send) {
       line("Bridge", bridge ? bridge.name : able.length ? "Choose a bridge" : "No bridge can pair", () => choose("Bridge",
         able.map(b => [b.id, b.name]), form.bridge, id => { form.bridge = id; form.number = ""; render(); })),
       bridges.filter(b => b.problem && b.problem !== "busy").map(b => h("p", {class: "quiet"}, `${b.name}: ${PROBLEM[b.problem]}.`)),
-      line("Network", network ? network.name : form.network === NEW ? "A new network" : "Choose a network", () => pick("The bridge's network",
+      line("The bridge's network", network ? network.name : form.network === NEW ? "A new network" : "Choose a network", () => pick("The bridge's network",
         [...networks.map(n => [n.id, n.name]), [NEW, "A new network", "Its key is not saved here"]], form.network, "network")),
       form.network === NEW && h("label", {class: "field"}, "Name of the network", h("input", {type: "text", maxlength: 64, k: "new-name", value: form.newName, oninput: e => { form.newName = e.target.value; render(); }})),
       h("label", {class: "field"}, "Lamp number (1-255)", h("input", {type: "text", inputmode: "numeric", maxlength: 3, k: "number", value: form.number,

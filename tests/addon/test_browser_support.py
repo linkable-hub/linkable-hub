@@ -200,7 +200,7 @@ class Support(unittest.TestCase):
     def test_without_home_assistant(self):
         page = self.open("#/lights")
         page.route("**/api/state*", lambda r: r.fulfill(json={"now": 1_800_000_000_000, "revision": "x", "view": {"ready": False, "preview": False, "networks": [], "networksProblem": None, "version": "1"}}))
-        expect(page.get_by_text("Home Assistant", exact=False).first).to_be_visible()
+        expect(page.get_by_text("Waiting for Home Assistant", exact=True)).to_be_visible()
         page.get_by_role("link", name="Something not working?").click()
         expect(page.get_by_role("button", name="Show the bundle")).to_be_visible()
 

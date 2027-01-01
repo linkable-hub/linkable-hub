@@ -2192,7 +2192,7 @@ class Requests(Case):
             self.assertEqual([s["id"] for s in hub.steps[:-1]], ["x"] + [str(n) for n in range(10, 30)])     # one that works is never dropped
             await hub.stop()                                                 # and the add-on can end
             await asyncio.sleep(0.01)
-        self.assertEqual(hub.steps[-1]["error"], "The add-on was stopped.")
+        self.assertEqual(hub.steps[-1]["error"], "The app was stopped.")
 
     async def test_the_whole_way(self):
         hub = self.home(lamps=[OAK, PORCH])

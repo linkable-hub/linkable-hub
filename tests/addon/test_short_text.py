@@ -1,16 +1,30 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Chris Valentino
-"""The pages show controls and state, not a manual: no text in addon/web has more than MAX words. Long help belongs in addon/DOCS.md.
+"""The pages show controls and state, not a manual: no text in addon/web or addon/lampui has more than MAX words. Long help belongs in
+addon/DOCS.md.
 
-A text is one string of the source, with "a" + "b" taken together; what ${...} puts in counts as one word."""
+A text is one string of the source, with "a" + "b" taken together; what ${...} or {...} puts in counts as one word. So this does not see a long
+text that is split over several elements or strings, such as a list or two paragraphs. In Python it is every string but docstrings and log lines:
+what a page shows comes from errors, tables and constants alike."""
+import ast
 import pathlib
 import re
 import unittest
 
-WEB = pathlib.Path(__file__).resolve().parents[2] / "addon" / "web"
+ADDON = pathlib.Path(__file__).resolve().parents[2] / "addon"
+WEB, LAMPUI = ADDON / "web", ADDON / "lampui"
 MAX = 20
 # What may be longer, by its first words, and why.
-ALLOWED = {}
+ALLOWED = {
+    # no text of a page
+    "\nconst MOST = 8000000;": "a script for the browser",
+    # files that the user saves, with comments
+    "# The new mesh key for your ESP32 bridges.": "new-mesh-key.txt", "# A bridge of yours has keys of other networks too.": "new-mesh-key.txt",
+    "# Put this line into ESPHome's secrets.yaml,": "new-mesh-key.txt",
+    # the support bundle, for whoever reads it
+    "What is in here, and what is not": "support bundle", "The user has added the names of lamps": "support bundle",
+    "  Lamps that several bridges reach:": "support bundle", "  In this time:": "support bundle", "  The file would be too large:": "support bundle",
+}
 STOPS = "(,=:[!&|?{};+"           # after one of these a slash begins a regular expression
 
 
@@ -84,20 +98,62 @@ def strings(src):
     return out
 
 
+def python_strings(src):
+    """The same of a Python module, without docstrings and log lines; {...} is a \\0 in its text."""
+    out = []
+
+    def text(node):
+        """What a string expression says, or None if it is none."""
+        if isinstance(node, ast.Constant):
+            return node.value if isinstance(node.value, str) else None
+        if isinstance(node, ast.JoinedStr):
+            return "".join(v.value if isinstance(v, ast.Constant) else "\0" for v in node.values)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = text(node.left), text(node.right)
+            return None if left is None and right is None else ("\0" if left is None else left) + ("\0" if right is None else right)
+        return None
+
+    def others(node):
+        """What is inside a text and is no part of it: the code of {...} and of what a + adds."""
+        if isinstance(node, ast.BinOp):
+            return [x for part in (node.left, node.right) for x in (others(part) if text(part) is not None else [part])]
+        return [v for v in node.values if not isinstance(v, ast.Constant)] if isinstance(node, ast.JoinedStr) else []
+
+    def walk(node):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and getattr(node.func.value, "id", None) == "LOG":
+            return
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            return
+        found = text(node)
+        if found is not None:
+            out.append((node.lineno, found))
+        for child in others(node) if found is not None else ast.iter_child_nodes(node):
+            walk(child)
+
+    walk(ast.parse(src))
+    return out
+
+
+def texts():
+    """[(path, line, text)] of everything that may be on a page."""
+    for path in sorted(WEB.glob("*.js")):
+        if not path.name.startswith("leaflet"):
+            yield from ((path, *found) for found in strings(path.read_text(encoding="utf-8")))
+    for path in sorted(LAMPUI.rglob("*.py")):
+        yield from ((path, *found) for found in python_strings(path.read_text(encoding="utf-8")))
+
+
 class ShortText(unittest.TestCase):
     def test_no_long_text(self):
         seen, long = set(), []
-        for path in sorted(WEB.glob("*.js")):
-            if path.name.startswith("leaflet"):
+        for path, line, text in texts():
+            if words(text) <= MAX:
                 continue
-            for line, text in strings(path.read_text(encoding="utf-8")):
-                if words(text) <= MAX:
-                    continue
-                known = next((start for start in ALLOWED if text.startswith(start)), None)
-                if known:
-                    seen.add(known)
-                else:
-                    long.append(f"{path.name}:{line}: {words(text)} words: {text!r}")
+            known = next((start for start in ALLOWED if text.startswith(start)), None)
+            if known:
+                seen.add(known)
+            else:
+                long.append(f"{path.name}:{line}: {words(text)} words: {text!r}")
         self.assertEqual(long, [], "Shorten it, or put the explanation into addon/DOCS.md")
         self.assertEqual(set(ALLOWED) - seen, set(), "no longer needed in ALLOWED")
 
@@ -107,6 +163,18 @@ class ShortText(unittest.TestCase):
         self.assertEqual(sorted(text for _, text in strings(source)), sorted(["p", "one two three", "four \0 eight", "five six", "seven \0", "nine's"]))
         self.assertEqual(words("four \0 eight, 5 – Ok."), 4)
         self.assertGreater(sum(words(text) for path in WEB.glob("*.js") for _, text in strings(path.read_text(encoding="utf-8"))), 2000)
+
+    def test_it_finds_python_texts(self):
+        source = '''"""not this"""
+TABLE = {1: "one two " "three", 2: "four " + name + " five"}
+def f(x):
+    """nor this"""
+    LOG.warning("nor that %s", x)
+    raise NotSaved(f"six {x} seven" if x else "eight")'''
+        self.assertEqual([text for _, text in python_strings(source)], ["one two three", "four \0 five", "six \0 seven", "eight"])
+        found = [text for path in LAMPUI.glob("*.py") for _, text in python_strings(path.read_text(encoding="utf-8"))]
+        for text in ("Wrong key or password. Check the bridge's configuration.", "The saved networks are not damaged."):       # a constant, an error
+            self.assertIn(text, found)
 
 
 if __name__ == "__main__":

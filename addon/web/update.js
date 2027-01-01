@@ -29,7 +29,7 @@ function ended(job, b) {
     installed: ["check", "Installed", `${job.name} runs the new firmware${v}.`],
     other: ["warn", "Not installed", `${job.name} probably went back to its old firmware.`],
     unsure: ["ask", "The bridge is back", `Maybe with the new firmware: ${says ? `it says ${says}${says === job.before ? ", as before" : ""}` : "no version reported"}.`],
-    lost: ["warn", "The bridge is gone", `Unplug ${job.name} for 10 seconds. Still gone? Use a USB cable.`],
+    lost: ["warn", "The bridge did not come back", `Unplug ${job.name} for 10 seconds. Still gone? Use a USB cable.`],
     failed: ["warn", "Not installed", job.text],
   }[job.state];
 }
@@ -109,7 +109,7 @@ function fileCard(b, at, {act, render}) {
     h("label", {class: "field"}, "Address of the bridge", h("input", {type: "text", k: "address", autocomplete: "off", autocapitalize: "none", spellcheck: "false", maxlength: 260,
       value: mine.address ?? at.address, oninput: e => { mine.address = e.target.value; }})),
     h("label", {class: "field"}, "Encryption key or OTA password, if any", h("input", {type: "password", k: "secret", autocomplete: "off", maxlength: 128, value: mine.secret, oninput: e => { mine.secret = e.target.value; }})),
-    h("p", {class: "quiet between"}, "Without it, your Wi-Fi password and lamp keys are sent unencrypted."),
+    h("p", {class: "quiet between"}, "Without an encryption key, your Wi-Fi password and lamp keys are sent unencrypted."),
     h("button", {type: "button", class: "primary", k: "next", disabled: mine.busy || at.problem, onclick: next}, mine.busy === "check" ? "Looking for the bridge…" : mine.busy === "start" ? "Starting…" : "Continue"),
     at.problem && h("p", {class: "caution between", role: "alert"}, icon("warn"), h("span", null, at.problem)),
     pick("Choose another file"));

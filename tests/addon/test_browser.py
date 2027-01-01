@@ -1104,7 +1104,7 @@ class Browser(unittest.TestCase):
         write = page.get_by_text("Write down the number: 30.", exact=False)
         for why, times in (("wait", 0), ("unsaved", 1)):                # only if nobody else knows the number
             page.reload()
-            expect(page.get_by_text("Reset the lamp and pair it again with number 30.")).to_be_visible()
+            expect(page.get_by_text("To be sure, reset the lamp and pair it again with number 30.")).to_be_visible()
             expect(write).to_have_count(times)
         page.unroute_all(behavior="wait")
 
@@ -1117,7 +1117,7 @@ class Browser(unittest.TestCase):
             (expect(search).to_be_enabled if good else expect(search).to_be_disabled)()
 
     def test_a_damaged_file(self):
-        damaged = {"text": "The saved networks are damaged. Restore a backup, or start over.", "startOver": True}
+        damaged = {"text": "The saved networks are damaged. Start over, then restore your backup. Or restore this app in Home Assistant.", "startOver": True}
 
         def state(route):
             answer = route.fetch()
@@ -1129,7 +1129,7 @@ class Browser(unittest.TestCase):
             page = self.open(where, width=320)
             page.route("**/api/state*", state)
             page.reload()
-            expect(page.locator("main")).to_contain_text("Saved networks are damagedRestore a backup, or start over.")
+            expect(page.locator("main")).to_contain_text("Saved networks are damagedStart over, then restore your backup. Or restore this app in Home Assistant.")
             for name in ("Search", "Read", "Import", "Pair a lamp"):
                 self.assertEqual(page.locator("main").get_by_role("button", name=name, exact=True).count() + page.locator("main").get_by_role("link", name=name, exact=True).count(), 0)
             self.look(page)
@@ -1138,7 +1138,7 @@ class Browser(unittest.TestCase):
         page.route("**/api/networks/start-over", lambda route: route.fulfill(json={"done": 1}))
         page.get_by_role("button", name="Start over").click()
         dialog = page.get_by_role("dialog")
-        expect(dialog).to_contain_text("All networks, keys and lamps are forgotten.")
+        expect(dialog).to_contain_text("All networks, keys and lamps are forgotten here. The damaged file is kept.")
         self.look(page)
         dialog.get_by_role("button", name="Start over").click()
         expect(dialog).to_have_count(0)

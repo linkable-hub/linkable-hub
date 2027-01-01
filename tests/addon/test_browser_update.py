@@ -107,7 +107,7 @@ class Update(unittest.TestCase):
 
     def test_how_else_it_ends(self):
         for plan, secret, title, text in (({"end": "other"}, "", "Not installed", "probably went back to its old firmware"),
-                                          ({"end": "lost"}, "", "The bridge is gone", "Still gone? Use a USB cable."),
+                                          ({"end": "lost"}, "", "The bridge did not come back", "Still gone? Use a USB cable."),
                                           ({"password": "made-up"}, "wrong", "Not installed", "Wrong key or password")):
             with self.subTest(title=title, text=text):
                 self.home(**plan)

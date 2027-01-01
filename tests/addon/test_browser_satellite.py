@@ -482,6 +482,7 @@ class Satellite(unittest.TestCase):
         self.ready(page)
         self.assertEqual(len(page.evaluate(DOTS)), 17)
         page.get_by_role("button", name="Turn off").click()
+        expect(page.get_by_role("dialog")).to_contain_text("17 places on the map. You cannot undo this.")
         page.get_by_role("dialog").get_by_role("button", name="Forget the places, too").click()
         expect(page.get_by_role("button", name="Turn on")).to_have_count(3)
         self.assertEqual([(d["source"], d["forget"]) for d in self.sent("map/source") if not d["source"]], [(None, False), (None, True)])

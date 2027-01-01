@@ -933,6 +933,30 @@ class File(unittest.TestCase):
             exporting.parse(self.text)
 
 
+class Damaged(unittest.IsolatedAsyncioTestCase):
+    async def test_start_over_then_restore(self):
+        """The way the page names for a damaged file: a restore is refused until the user has started over, and works then."""
+        source = home()
+        mark, contents = source.start_over.contents()
+        found = backup.read(backup.write(*contents))
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "networks.json"
+            path.write_text("{broken")
+            hub = home()
+            with self.assertLogs("lampui", "WARNING"):
+                hub.networks = Networks(path)
+            self.assertEqual(hub.start_over.problem(), "The saved networks are damaged. Start over, then restore your backup. Or restore this app in Home Assistant.")
+            with self.assertRaisesRegex(NotSaved, "Start over, then restore"):
+                hub.start_over.restore(found)
+            self.assertEqual(path.read_text(), "{broken")
+            hub.networks.start_over()
+            self.assertIsNone(hub.start_over.problem())
+            hub.start_over.restore(found)
+            self.assertEqual([(n.name, n.key, n.lamps) for n in hub.networks.all()], [(n.name, n.key, n.lamps) for n in source.networks.all()])
+            self.assertEqual([n.key for n in Networks(path).all()], [n.key for n in source.networks.all()])      # on the disk, too
+            self.assertEqual([p.read_text() for p in pathlib.Path(folder).glob("*.unreadable-*")], ["{broken"])
+
+
 class Requests(base.Web):
     """The same over the page's requests. The tests of the other class are not run again."""
     async def test_a_round(self):

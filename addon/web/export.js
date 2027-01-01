@@ -52,15 +52,15 @@ export function exportPage(ctx) {
     confirmFirst("Export with the keys?", ["Whoever has this file can control your lamps.", locked ? "Without your password nobody can open it." : "It has no password."], "Export", send);
   };
   const choice = (keys, title, text) => h("label", {class: "tick"}, h("input", {type: "radio", name: "keys", k: `keys-${keys}`, checked: form.keys === keys,
-    onchange: () => { form.keys = keys; render(); }}), h("span", null, title, h("small", null, text)));
+    onchange: () => { form.keys = keys; render(); }}), h("span", null, title, text && h("small", null, text)));
   const field = (label, name) => h("label", {class: "field"}, label, h("input", {type: "password", maxlength: MAX, autocomplete: "new-password", k: name, value: form[name],
     oninput: e => { form[name] = e.target.value; }}));
   return {top, body: h("div", {class: "page"},
     card(null, h("h2", null, "Networks"), view.networks.map(n => h("label", {class: "tick"}, h("input", {type: "checkbox", k: `n-${n.id}`, checked: !form.off.has(n.id),
       onchange: e => { form.off[e.target.checked ? "delete" : "add"](n.id); render(); }}), h("span", null, n.name, h("small", null, count(n.lamps.length, "lamp")))))),
     card(null, h("h2", null, "Content"),
-      choice(true, "Everything, with the keys", "Whoever has this file can control your lamps."),
-      choice(false, "Without the keys", "For problem reports. Shows your lamps' names.")),
+      choice(true, "Everything, with the keys"),
+      choice(false, "Without the keys", "For problem reports. Shows names of lamps, groups and bridges.")),
     form.keys && card(null, h("label", {class: "tick"}, h("input", {type: "checkbox", k: "protect", checked: form.protect, onchange: e => { form.protect = e.target.checked; render(); }}),
       h("span", null, "Protect with a password")),
     form.protect && [field(`Password, at least ${MIN} characters`, "password"), field("The same password again", "again")]),

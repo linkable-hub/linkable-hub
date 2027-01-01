@@ -33,7 +33,7 @@ export const backupLinks = () => h("nav", {class: "links-row", "aria-label": "Ba
   h("a", {class: "tonal", href: "#/restore", k: "restore"}, icon("down"), "Restore a backup"));
 
 export const removeButton = (b, {act}) => h("button", {type: "button", class: "plain bad", k: `remove-${b.id}`, onclick: () => confirmFirst(`Remove ${b.name} from this page?`, [
-  "Its lights go, too, and it gets no new key.", "You can add it again."], "Remove",
+  "Its lights leave this page, too. Home Assistant keeps them.", "It gets no new key. You can add it again."], "Remove",
 () => act.call("bridges/remove", {bridge: b.id}).then(done => done && toast(`${b.name} is off the page.`)))}, "Remove from this page");
 
 // Lights, Groups, Effects and Shows while no bridge is added.
@@ -126,7 +126,7 @@ export function restorePage(ctx) {
     const has = [f.order && `Order of ${count(f.order, "light")}`, f.numbers && count(f.numbers, "typed lamp number"), f.kinds && `${count(f.kinds, "light")} marked as lamp or group`,
       f.same && count(f.same, "answer about the same lamp", "answers about the same lamp"), f.pins && count(f.pins, "light chosen for a lamp", "lights chosen for a lamp"),
       f.picture && "The picture of the property", f.places && `${count(f.places, "place")} on the picture`, f.ground && `${count(f.ground, "place")} on the map`,
-      f.source.length > 0 && `Map pictures from ${f.source.join(", ")}`, ...absent.map(n => `Network ${n.name} with its key, ${count(n.lamps, "lamp")}`)].filter(Boolean);
+      f.source.length > 0 && `Turns on map pictures from ${f.source.join(", ")}`, ...absent.map(n => `Network ${n.name} with its key, ${count(n.lamps, "lamp")}`)].filter(Boolean);
     const restore = async () => {
       const mine = file;
       mine.busy = true;

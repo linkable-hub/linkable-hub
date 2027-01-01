@@ -272,7 +272,8 @@ Other entities on the same device move along. The area of the bridge doesn't cou
 A network is a set of lamps that share one key. The add-on keeps several side by side, and two of them may use the same lamp numbers.
 They are in `/data/lampui/networks.json`, which only the add-on can read. The page shows whether a key is saved, never the key.
 A Home Assistant backup of the add-on contains the keys, so treat it like a password.
-If the file is damaged, the page says so and the add-on changes nothing until you restore a backup or start over.
+If the file is damaged, the page says so and the add-on changes nothing until you start over; then you can restore your backup. Or restore the
+add-on from a Home Assistant backup. Starting over forgets all networks, keys and lamps here, but keeps the damaged file in `/data/lampui`.
 
 An ESP32 bridge gets nothing from here by itself. It needs the key and a `light:` entry per lamp in its own configuration;
 "Lines for ESPHome" writes the entries. Only when you [change the key](#change-the-key) does the add-on give a bridge a key.
@@ -376,7 +377,7 @@ never look for them, ask first, or pair them automatically for a set time. **Cha
 neighbor's new lamp could be paired too. [All modes and limits](../docs/protocols/fastcon.md#pairing-modes).
 
 With "Ask first", a card at the top of Bridges says that a new lamp is offering itself. **Add** asks for a name and a number, then pairs it: switch the
-lamp off and on after you confirm. **Ignore** hides this lamp for good; only the bridge's action `fastcon_offer_forget_ignored` brings it back. The add-on does not add a lamp paired this way to its saved networks yet.
+lamp off and on after you confirm. This can take up to 3 minutes. **Ignore** hides this lamp for good; only the bridge's action `fastcon_offer_forget_ignored` brings it back. The add-on does not add a lamp paired this way to its saved networks yet.
 
 ## Change the key
 

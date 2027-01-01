@@ -120,7 +120,7 @@ export function supportPage(ctx) {
         mine.info.saved === false && "A restart clears it."].filter(Boolean).join(" ")),
       h("label", {class: "tick between"}, h("input", {type: "checkbox", k: "names", checked: now.names, onchange: e => { now.names = e.target.checked; forget(); render(); }}),
         h("span", null, "Include names")),
-      h("p", {class: "quiet between"}, `Left out: keys, passwords, addresses, ${now.names ? "rooms" : "names"}.`),
+      h("p", {class: "quiet between"}, `Left out: keys, passwords, addresses, ${now.names ? "rooms" : "names"}. Shows when lamps were switched.`),
       h("button", {type: "button", class: now.bundle ? "outlined copy" : "primary", k: "make", disabled: now.busy, onclick: () => make(ctx)}, now.busy ? "Collecting…" : now.bundle ? "Show it again" : "Show the bundle")),
     now.refused && card({class: "card", k: "result"}, h("h2", {k: "ready", tabindex: -1}, "No file was made"), h("p", {class: "caution between"}, icon("warn"), now.refused)),
     now.bundle && result(ctx))};

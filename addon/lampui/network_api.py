@@ -153,7 +153,7 @@ async def _step(request, job):
     def end(_):
         step["working"] = False
         if task.cancelled():
-            step["error"] = "The add-on was stopped."
+            step["error"] = "The app was stopped."
         elif task.exception():
             response = trouble(task.exception(), request.path)
             step["error"] = json.loads(response.text)["error"]

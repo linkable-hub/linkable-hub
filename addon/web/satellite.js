@@ -5,6 +5,7 @@
 // the area, but not the address under which Home Assistant is opened. Only a service that asks for that ("named": OpenStreetMap) gets it, without the page.
 import {h, choose, confirmFirst, iconButton, say, toast} from "./util.js";
 import {card} from "./parts.js";
+import {count} from "./text.js";
 import {carry} from "./property.js";
 
 const TILE = 256, WORLD = 40075016.685578488, LEVELS = 22;        // LEVELS as in imagery.py
@@ -382,5 +383,5 @@ function off(act, render, placed) {
     render();
   };
   if (!placed) { end(true); return; }
-  choose("Turn this map off?", [[false, "Keep the places"], [true, "Forget the places, too", `${placed} lamps and bridges`]], undefined, end);
+  choose("Turn this map off?", [[false, "Keep the places"], [true, "Forget the places, too", `${count(placed, "place")} on the map. You cannot undo this.`]], undefined, end);
 }

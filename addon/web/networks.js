@@ -14,9 +14,9 @@ export async function showBlock(act, network, number = null) {
 
 // Instead of the networks, when their file cannot be used.
 export const troubleCard = ({view, act}) => card({class: "card note"}, icon("warn"), h("div", null,
-  h("h2", null, view.networksProblem.startOver ? "Saved networks are damaged" : "Networks not available"), h("p", null, view.networksProblem.startOver ? "Restore a backup, or start over." : view.networksProblem.text),
+  h("h2", null, view.networksProblem.startOver ? "Saved networks are damaged" : "Networks not available"), h("p", null, view.networksProblem.startOver ? "Start over, then restore your backup. Or restore this app in Home Assistant." : view.networksProblem.text),
   view.networksProblem.startOver && h("button", {type: "button", class: "outlined between", k: "start-over", onclick: () => confirmFirst("Start over?", [
-    "All networks, keys and lamps are forgotten.",
+    "All networks, keys and lamps are forgotten here. The damaged file is kept.",
     "Give new lamps numbers no other lamp uses."],
   "Start over", () => act.call("networks/start-over", {}))}, "Start over")));
 
@@ -146,7 +146,7 @@ export function importPage(ctx) {
           if (file.size > MAX_TEXT) toast("Too large for an export.");
           else read(await file.text().catch(() => ""), ctx);
         }})),
-      h("p", {class: "quiet between"}, "BRMesh backup or LinkaBLE export"), h("p", {class: "quiet"}, "This file contains your lamp keys.")),
+      h("p", {class: "quiet between"}, "BRMesh backup or LinkaBLE export")),
     card({k: "qr"}, h("label", {class: "field"}, "Paste QR text", h("textarea", {rows: 4, k: "paste", spellcheck: "false", autocomplete: "off", autocapitalize: "off", value: now.text,
         oninput: e => { now.text = e.target.value; ctx.render(); }})),
       h("button", {type: "button", class: "primary", k: "read", disabled: now.busy || !now.text.trim(), onclick: () => read(now.text, ctx)}, now.busy ? "Reading…" : "Read")))};

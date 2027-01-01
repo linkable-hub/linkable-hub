@@ -17,7 +17,7 @@ const LAMP = {arrived: "good", said: "good", tried: "fair", unclear: "fair", not
 const BRIDGE = {ready: ["Up to date", "good"], done: ["Finished", "good"], out: ["Left out", "quiet"], behind: ["Not up to date", "fair"], lost: ["Lacks a key", "bad"],
   found: ["Not added", "bad"], gone: ["Gone from Home Assistant", "bad"], actions: ["Actions not known yet", "fair"], cannot: ["Update its firmware", "bad"], offline: ["Offline", "bad"],
   silent: ["Its keys are unknown", "fair"], full: ["Has four keys already", "bad"], number: ["Key numbers used up", "bad"]};
-const WHY = {removed: "off the list", unsure: "a number in doubt", light: "light in Home Assistant"};
+const WHY = {removed: "off the list", unsure: "a number in doubt", light: "not in this network"};
 
 const SLOW = {works: "You can close this page.", waits: "Up to 3 minutes. You can close this page."};
 
@@ -103,7 +103,7 @@ const newer = c => card(null, h("p", {class: "quiet"}, c.n.change.made ? "Is the
 const RECORDER = "recorder:\n  exclude:\n    event_types:\n      - call_service\n";
 const snippet = () => showText("Keep keys out of history", ["Add this to configuration.yaml, then restart. Remove it later.", "“recorder:” exists? Add only the rest."], RECORDER);
 
-const strange = some => some.length > 0 && h("p", {class: "caution between"}, icon("warn"), `${some.map(b => b.name).join(", ")}: a key the app doesn't know. Import its network first, or you lose its lamps.`);
+const strange = some => some.length > 0 && h("p", {class: "caution between"}, icon("warn"), `${some.map(b => b.name).join(", ")}: unknown key. From another network? Import that first, or this bridge may lose its lamps.`);
 
 // Bridges that the user has not added get no key.
 const notAdded = n => n.change.apart.map(b => b.sure ? `${b.name} has lamps here, but is not added. Add it, or it gets no new key.`
@@ -144,7 +144,7 @@ function lamps(c, s) {
   const text = {arrived: `On the ${side} key`, said: `On the ${side} key: blinked`, tried: "Tried, not moved yet", unclear: "Key not sure", noted: "New key, says the file", waiting: `Still on the ${n.change.back ? "new" : "old"} key`};
   const begin = (l, bridge) => confirmFirst(`Move ${l.name}`, [
     !n.change.back && "Delete it in the BRMesh app. Close the app.",
-    n.change.back ? "Reset it: switch it off and on fast, several times." : "Not in the app? Switch it off and on fast, several times.",
+    n.change.back ? "Reset it: switch it off and on fast, several times. Not every lamp resets this way." : "Not in the app? Switch it off and on fast, several times. Not every lamp resets this way.",
     `Leave it off, close to ${bridge.name}.`,
     "After the reset it works only once it is paired."].filter(Boolean), "Search for the lamp",
   () => c.send("move", "rekey/move", {number: l.number, bridge: bridge.id}));
@@ -281,7 +281,7 @@ function finish(c) {
 function turn(c) {
   const {n, send} = c, back = n.change.back, some = there(n), doubt = n.lamps.filter(l => ["tried", "unclear", "noted"].includes(n.change.lamps[l.number])).length;
   return card(null, h("h2", null, back ? "Use the new key" : "Use the old key"),
-    !back && h("p", {class: "quiet"}, some ? `Reset and pair ${count(some, "lamp")} again.${doubt ? ` Check ${count(doubt, "more lamp")}.` : ""}`
+    !back && h("p", {class: "quiet"}, some ? `Reset and pair ${count(some, "lamp")} again, without the BRMesh app.${doubt ? ` Check ${count(doubt, "more lamp")}.` : ""}`
       : n.change.touched ? "Check each lamp first." : "No lamp moved yet"),
     !back && n.change.touched && h("p", {class: "quiet"}, "Whoever knows the old key can use it."),
     h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "turn", disabled: c.off, onclick: () => confirmFirst(back ? "Use the new key?" : "Use the old key?",
@@ -303,9 +303,8 @@ function lastStep(c) {
     late.length > 0 && h("p", {class: "caution between"}, icon("warn"), `${late.map(b => b.name).join(", ")}: works only once flashed.`)),
   card({k: "steps"}, h("ol", {class: "points"},
     h("li", null, "Save the file. Keep it safe: it has your key."),
-    h("li", null, "In ESPHome, replace the old key under Secrets."),
-    several && h("li", null, "No such line? The file says what to do."),
-    h("li", null, "Delete the groups' stored_group lines."),
+    h("li", null, several ? "In ESPHome, under Secrets, replace only this network's old key. The file says how to find it." : "In ESPHome, replace the old key under Secrets."),
+    h("li", null, "Delete stored_group lines, if any."),
     h("li", null, "Flash the bridge."), h("li", null, "Delete the file. Export again.")),
   button(c, "secret", [icon("save"), "Save the file"], async () => {
     const answer = await send("secret", "rekey/secret");

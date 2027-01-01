@@ -393,6 +393,10 @@ class Networks(test_browser.Browser):
             self.setUp()
 
     def test_a_number_in_doubt(self):
+        """Freed, it may still be in use: the page says so, as the server told."""
+        def used(route):
+            answer = route.fetch()
+            route.fulfill(response=answer, json={**answer.json(), "used": {"9": {"why": "light", "names": []}}})
         for width, scheme in ((412, "dark"), (1400, "light"), (412, "light"), (1400, "dark"), (360, "light")):
             page = self.open("#/import", width=width, scheme=scheme)
             self.read(page, self.file("Garden", [(1, "Gate")], key_saved=True, reserved=[{"reason": "pairing_unclear", "number": 9}]))
@@ -411,7 +415,9 @@ class Networks(test_browser.Browser):
             self.look(page, "doubt")
             page.get_by_role("button", name="Free number 9").click()
             self.look(page, "doubt-free")
+            page.route("**/api/networks/free", used)
             self.confirm(page, "Free the number")
+            expect(page.get_by_text("Number 9 is freed. A light in Home Assistant still uses it.")).to_be_visible()
             expect(page.get_by_role("heading", name="Numbers in doubt")).to_have_count(0)
             page.context.close()
             self.doCleanups()
