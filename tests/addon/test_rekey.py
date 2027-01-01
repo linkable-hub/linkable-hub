@@ -306,6 +306,79 @@ class Case(unittest.IsolatedAsyncioTestCase):
         return state
 
 
+class NotAdded(Case):
+    """A bridge that Home Assistant has and the user has not added (start_over.py) gets no new key, and nobody may miss that."""
+    async def test_it_is_told(self):
+        step = store_file.replace(PORCH, bridge=SOUTH)
+        for lamps, sure in (((OAK, step), True), ((OAK, GATE), False)):
+            hub = self.home(lamps)
+            hub.start_over.remove(SOUTH)
+            hub.networks.new_key(self.id)
+            self.copy()
+            self.assertEqual(self.page["apart"], [{"name": "BLE Bridge South", "sure": sure}])
+            self.assertEqual(self.page["missing"], [{"id": NORTH, "name": hub.bridge_name(NORTH)}])      # also for a lamp of South alone: North is its partner
+            with self.assertRaisesRegex(pairing.Problem, "not added"):
+                await hub.rekey.give(self.id, [NORTH, SOUTH])
+            hub.networks.set_change(self.id, bridges={})
+            await hub.rekey.give(self.id, [NORTH])
+            with self.assertRaisesRegex(pairing.Problem, "linked to one that is not added"):       # says what helps
+                await self.move(1)
+            hub.networks.set_change(self.id, lamps={l.number: "said" for l in lamps})
+            self.assertEqual(self.page["apart"], [{"name": "BLE Bridge South", "sure": sure}])
+            self.assertEqual(await hub.rekey.finish(self.id, []), {})
+            self.assertEqual(self.network.flash, {NORTH: 2, **({SOUTH: None} if sure else {})})     # its configuration has the old key
+            await hub.stop()
+
+    async def test_a_bridge_that_is_busy(self):
+        """That it scans for somebody else comes first: the key change waits for that."""
+        hub = self.home()
+        hub.start_over.remove(SOUTH)
+        self.assertEqual(hub.pairing.bridge_problem(NORTH), "apart")
+        hub._set(hub.world.sensors[NORTH]["FastCon pairing"], "on|heard=9/3/1/0/0/0/0/0/0/0;")
+        self.assertEqual(hub.pairing.bridge_problem(NORTH), "busy")
+        with self.assertRaisesRegex(pairing.Problem, "busy|searching"):
+            hub.rekey._check_bridge(NORTH)
+
+    async def test_only_its_partner_reaches_the_lamp(self):
+        """A removed bridge is known, so its lamp is not taken for one that nobody knows the bridge of."""
+        hub = self.home((store_file.replace(PORCH, bridge=SOUTH),))
+        other = hub.networks.add("Shed", bytes.fromhex(OTHER), [store_file.replace(OAK, bridge=SOUTH)])
+        hub.start_over.remove(SOUTH)
+        self.assertEqual(hub.rekey.reach(self.network), {NORTH})
+        self.assertEqual(hub.rekey._paired(self.network, NORTH), {1})
+        self.assertEqual(hub.rekey._paired(hub.networks.get(other), NORTH), {3})
+        for sensors in hub.world.sensors.values():                                                # now without the link
+            sensors.pop("Bridge link", None)
+        hub.world.linked.clear()
+        hub.world.lamps["light.x"] = {"entity_id": "light.x", "device_id": NORTH, "unique_id": "x"}
+        hub.store["numbers"]["light.x"] = 3
+        self.assertEqual(hub.rekey.reach(self.network), set())
+
+    async def test_added_while_the_key_is_changed(self):
+        hub = self.home((OAK,))
+        hub.start_over.remove(SOUTH)
+        hub.networks.new_key(self.id)
+        self.copy()
+        await hub.rekey.give(self.id, [NORTH])
+        hub.start_over.add([SOUTH])
+        self.assertEqual((self.page["apart"], [b["name"] for b in self.page["missing"]]), ([], ["BLE Bridge South"]))
+        for bridge in (SOUTH, NORTH):
+            with self.assertRaisesRegex(NotSaved, "The key of Garden is being changed"):
+                hub.start_over.remove(bridge)
+        await hub.rekey.give(self.id, [SOUTH])
+        self.assertEqual([b["status"] for b in self.page["bridges"]], ["ready", "ready"])
+
+    async def test_not_this_computers_bluetooth(self):
+        """It has no key of its own: it takes that of the saved network."""
+        raw = fixture()
+        raw["devices"].append({"id": "dev-own", "name": "Own lights"})
+        raw["entities"].append({"entity_id": "light.own", "platform": "mqtt", "device_id": "dev-own", "unique_id": "linkable_hub_bluetooth_a1b2c3d4_30", "original_name": "Shed"})
+        hub = self.home(raw=raw)
+        hub.start_over.remove("dev-own")
+        hub.networks.new_key(self.id)
+        self.assertEqual((set(hub.world.found), self.page["apart"]), ({"dev-own"}, []))
+
+
 class Whole(Case):
     async def test_from_the_first_to_the_last_step(self):
         """With a restart after every step."""

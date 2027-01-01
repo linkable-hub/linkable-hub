@@ -225,6 +225,37 @@ for f in *.yaml; do
   echo "== $f"
   config "$f" || { cat "$tmp/out.txt"; exit 1; }
 done
+echo "== the version of LinkaBLE Hub: once for both protocols, and gone if you say so"
+sensors() { config "$1" || { cat "$tmp/out.txt" >&2; exit 1; }; grep -c "name: LinkaBLE firmware" "$tmp/out.txt" || true; }
+[ "$(sensors all-packages.yaml)" = 1 ] || { echo "not one version sensor for both protocols" >&2; exit 1; }
+for f in fastcon-basic elk-bledom-basic; do
+  [ "$(sensors $f.yaml)" = 1 ] || { echo "no version sensor in $f.yaml" >&2; exit 1; }
+  { cat $f.yaml; echo "linkable_firmware: !remove"; } > no-version.yaml
+  [ "$(sensors no-version.yaml)" = 0 ] || { echo "$f.yaml: linkable_firmware: !remove leaves the version sensor" >&2; exit 1; }
+done
+{ cat fastcon-basic.yaml; echo 'linkable_firmware: {name: Mine}'; } > no-version.yaml
+if config no-version.yaml; then echo "the version sensor's name must be refused: the add-on looks for it" >&2; exit 1; fi
+grep -q 'the add-on finds this sensor by its name' "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
+rm no-version.yaml
+echo "== the short configs: README.md, docs/BETA.md, scripts/addon_import.py"
+short() {  # from here instead of GitHub
+  grep -q 'source: github://linkable-hub/linkable-hub@' "$1" || { echo "$1: no source" >&2; exit 1; }
+  sed -i 's#source: github://.*#source: {type: local, path: ../components}#; /^ *refresh:/d' "$1"
+  [ "$(sensors "$1")" = 1 ] || { echo "$1: no version sensor" >&2; exit 1; }
+}
+block() { awk -v want="$2" '/^ *```yaml$/ {on = 1; text = ""; next} /^ *```$/ {if (on && text ~ want) printf "%s", text; on = 0} on {text = text $0 "\n"}' "$1"; }
+{ echo 'esphome: {name: short}'; block "$here/README.md" 'mesh_key: !secret'; } > short.yaml
+short short.yaml
+{ sed '/^external_components:/,/^linkable_firmware:/d' short.yaml; block "$here/docs/BETA.md" '@beta' | sed 's/^   //'; } > short.yaml.beta
+mv short.yaml.beta short.yaml; short short.yaml
+printf '%s\n' 'mesh_key: "00000001"' 'ota_password: "12345678"' 'api_encryption_key: "'"$(printf "%032d" 1 | base64)"'"' > short-secrets.txt
+cat secrets.yaml >> short-secrets.txt; mkdir short; awk -F: '!seen[$1]++' short-secrets.txt > short/secrets.yaml
+echo '{"version": 2, "mesh_key": "00000001", "lights": [{"light_id": 1, "name": "Porch", "kind": "rgbw", "type_code": 43169, "supports_cwww": false, "color_interlock": true}],
+  "controllers": [{"name": "Front", "light_ids": null}], "groups": [], "scenes": [], "settings": {}}' > short/state.json
+python3 -I "$here/scripts/addon_import.py" short/state.json > short/c.yaml 2> "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
+cp -r "$tmp/components" components   # short/c.yaml is one folder deeper
+short short/c.yaml
+rm -r short short.yaml short-secrets.txt components
 echo "== group light, and your own on_client_connected beside the package's: what reaches the firmware"
 { sed -e '/^light:/q' -e '/^api:/a\  on_client_connected:\n  - logger.log: "Mine too"' fastcon-basic.yaml; cat <<'Y'; } > groups.yaml
 - platform: fastcon
@@ -253,10 +284,11 @@ fastcon:
 Y
 (ulimit -v 16000000; timeout -k 5 300 "$E" compile --only-generate groups.yaml > "$tmp/out.txt" 2>&1) || { cat "$tmp/out.txt"; exit 1; }
 main=$(find "$tmp/examples/.esphome" -name main.cpp)
+version=$(sed -n 's/^#define FASTCON_VERSION "\(.*\)"$/\1/p' "$here/components/fastcon/version.h")
 for want in 'set_light_ids({1, 104})' 'set_light_ids({2, 4})' 'set_type_code(43169)' 'set_type_code(0)' \
             'set_type_code(43168)' 'set_group_selects(5)' 'set_stored_group(7)' 'Mine too' \
             'set_confirm(true)' 'set_delivery_timing(1000, 32000, 60000, 180000, 600000)' \
-            'fastcon_controller->announce()'; do
+            'fastcon_controller->announce()' "FirmwareVersion(\"$version\")"; do
   grep -qF "$want" "$main" || { echo "not in main.cpp: $want" >&2; exit 1; }
 done
 # The package's own script.execute; 2026.10.1 writes it as an action object, 2026.12.2 as a call
@@ -304,6 +336,17 @@ for want in 'ESPHOME_DEVICE_COUNT 4' 'ESPHOME_ENTITY_LIGHT_COUNT 6' 'USE_FASTCON
 done
 # The lamps get their lights after the ones in the YAML have taken their light IDs: the last thing before App.setup().
 grep -B2 'App.setup()' "$main" | grep -q -- '->begin();' || { echo "begin() is not last" >&2; exit 1; }
+echo "== a device for each lamp: the lines in fastcon-basic.yaml, uncommented"
+sed -E 's/^( *)# (devices:|- id: garden_lamp|  name: "Garden light"|  relation: via|device_id: garden_lamp)/\1\2/; s/^  name: "Garden light" .*/  name: None/' fastcon-basic.yaml > own.yaml
+[ -n "$relation" ] || sed -i '/^    relation: via/d' own.yaml
+(ulimit -v 16000000; timeout -k 5 300 "$E" compile --only-generate own.yaml > "$tmp/out.txt" 2>&1) || { cat "$tmp/out.txt"; exit 1; }
+main=$(find "$tmp/examples/.esphome" -name main.cpp | xargs grep -l 'garden_lamp')
+for want in 'garden_lamp->set_name("Garden light")' '->set_device_(garden_lamp)'; do
+  grep -qF -- "$want" "$main" || { echo "not in main.cpp: $want" >&2; exit 1; }
+done
+# The light itself has no name. ESPHome 2026.12 writes configure_light(..., ESPHOME_PSTR("")), older ones register_light(..., "").
+grep -qE '_light\(light_lightstate_id, (ESPHOME_PSTR\()?""' "$main" || { echo "the light has a name of its own" >&2; exit 1; }
+rm own.yaml
 echo "== the older name melk: the same firmware as with elk_bledom"
 own='
 bridge_link: {secondary_address: 02:00:00:00:00:01}

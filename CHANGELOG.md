@@ -16,6 +16,10 @@ Experimental features that live on unreleased branches are listed once they reac
   `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
 
 ### Added
+- **A bridge tells its firmware version. Not tried on a real bridge yet.** The FastCon and ELK-BLEDOM packages add a diagnostic sensor, "LinkaBLE firmware".
+  The add-on says when there is newer firmware (not for versions that only changed the add-on), and when a new key or a paired lamp still
+  waits for a new flash. The support bundle has the version, too. A bridge tells it after its next flash; without the packages, only if you
+  add `linkable_firmware:`, as in the short config in the README. To leave it out: `linkable_firmware: !remove`.
 - **New lamps without reflashing (`lamp_slots:`, off by default). Not tried on a real lamp or ESP32 yet.** The firmware
   keeps room for up to 32 lamps, 20 in the package `packages/fastcon_lamp_slots.yaml`. Pair a lamp, and its light shows up in
   Home Assistant after one automatic restart of the bridge. Actions add, rename, list and remove lamps. Needs ESPHome 2026.10 or
@@ -32,6 +36,11 @@ Experimental features that live on unreleased branches are listed once they reac
   your internet address and where your home is. Tested with made-up lamps only. See [its documentation](addon/DOCS.md#network-map).
 - **Add-on: compact bridge cards.** One card for each bridge with its lights and signals; the rest is behind an arrow. Network map, networks and help are three small
   buttons at the top.
+- **Add-on: add bridges, back up, start over. Not tried with a real Home Assistant yet.** After an update all your bridges are there as before. A bridge that comes later is
+  under "Bridges found" until you add it, and you can take one off the page. "Backup and start over" saves your settings, the picture and the networks in one file, empties the page and brings back
+  what you set. The file has your keys. Home Assistant, bridges and lamps stay as they are. See [its documentation](addon/DOCS.md#backup-and-start-over).
+- **OpenStreetMap for the network map.** A street map of the whole world, next to the satellite pictures of the United States. It is off until you choose it.
+  If you had typed OpenStreetMap's address yourself in an earlier beta, the map is off after the update: choose OpenStreetMap from the list.
 - **One button for the beta add-on.** The button on the beta's pages adds the beta to Home Assistant.
 - **A beta to try the next version early.** `@beta` for the firmware, `#beta` at the end of the repository address for the add-on, and
   the way back: [docs/BETA.md](docs/BETA.md). For contributors: work now goes to the branch `beta`; from 0.2.0 on `main` has releases only.
@@ -39,6 +48,9 @@ Experimental features that live on unreleased branches are listed once they reac
   second bridge send its commands; if the link is down, the first one does. The default is as before. When both bridges
   send to one lamp, it can ignore a command now and then. Tried with two bridges and five lamps. See
   [the documentation](docs/BRIDGE_LINK.md#lights-that-send-from-the-second-bridge).
+- **Choose the sending bridge in the add-on.** With two linked bridges you pick for each lamp which one sends, without changing the YAML or
+  flashing again. The bridge remembers it. For your own automations there is the action `fastcon_send_from`. Update the primary bridge first.
+  Tested with made-up lamps only, not on real bridges yet. See [the documentation](docs/BRIDGE_LINK.md#change-it-without-a-new-build).
 - **FastCon: confirmed commands for the light of a single lamp (`confirm: true`, needs `delivery:`).** The bridge asks the
   lamp whether it shows the last change and sends it again if not, as it already does for groups and `fastcon_lamp_set`. For
   lamps that miss a lot there is a new setting, `fast_max_gap`, for more tries. Also with `delivery:`: silent lamps take
@@ -52,10 +64,17 @@ Experimental features that live on unreleased branches are listed once they reac
 - **ESPHome light effects on group lights** (`effects:`). Each step is one command for all lamps, at the brightness set in Home
   Assistant. The lamps' own lights show only the first step, and the command that ends an effect is sent twice. Tried on one
   group of 12 RGBW lamps with nine effects, about 7 s each: after switching off, all 12 lamps said they were off, each time.
+- **A device for each lamp, so Home Assistant shows "Mailbox" and not "Garden bridge Mailbox".** ESPHome can do it, and the add-on now works with it: it sets the
+  area at the lamp's own device, where it failed before, and knows the lamp's name also while the light has no state. Lamps in lamp slots show their own names, not all "Light".
+  **Don't change existing lights in one flash:** they lose their names, areas and labels. [The safe way](docs/protocols/fastcon.md#a-device-for-each-lamp).
+  Tried with a simulated bridge, not with a real one.
 - **Docs: a [Something doesn't work](docs/TROUBLESHOOTING.md) page,** and first-time steps in the README: first bridge, switching
   from another FastCon component, no app or no ESP32.
 
 ### Changed
+- **Add-on: Groups, Effects and the page of a lamp are much shorter.** A group is one row with On and Off; its lamps are behind an arrow. On Effects the
+  chosen lamps shrink to one line, and speed, Start and Stop stay at the bottom of the screen. On a lamp's page, one card has all controls, one button asks the lamp, and
+  only known facts have a line of their own. On and Off are one control that marks what the light shows, also under Lights.
 - **`melk` is now called `elk_bledom`,** after the family of lamps that MELK belongs to. Configs with the old name keep working
   unchanged, and entities keep their IDs; ESPHome shows one line about the new name. Actions and events in Home Assistant are
   still called `melk_...`. New: the log tag, the line `protocol:` in self-test reports, and the example files
@@ -66,6 +85,8 @@ Experimental features that live on unreleased branches are listed once they reac
   effects on the first press. See [Flashing lights](README.md#flashing-lights).
 
 ### Fixed
+- **Add-on: a lamp's page no longer says "what was asked for" when nothing was asked there.** The bridge compares the lamp with its own last command, which can
+  come from Home Assistant or from before a restart. The page now says "what its bridge expects" then.
 - **Add-on: a slow answer no longer holds up your next command.** Each command waited until the page had the new state, up to
   10 seconds if that answer got stuck. Also: a long bridge name without spaces no longer makes pages scroll sideways.
 - **Small fixes.** The add-on reads the light numbers that newer Home Assistant versions store differently: also for lights
@@ -75,6 +96,12 @@ Experimental features that live on unreleased branches are listed once they reac
 - **FastCon: small gaps after restarts and long run times.** A bridge that never gets a quiet moment now still prepares its message
   numbers for the next power cut, within about a minute. After 49 days without a restart, a command from weeks ago can no
   longer pass for a recent one. A group command right after a restart gets a number of its own, so that a lamp doesn't take it for one it already had.
+- **Bridge link: a command given from inside another command's result could end the link** ("sending stalled"), or get "no answer"
+  at once.
+- **FastCon with `delivery:`: a lamp command given from inside another event could count as failed at once,** for example from an
+  automation that runs when a lamp is identified. The lamp still got it once, but no resends.
+- **FastCon with `delivery:`: a light show at the wrong moment could make a command fail at once.** It happened when a show began or ended
+  just as the command was sent or right after pairing: its age was counted as 49 days. Now a show and pairing take no time from a command.
 - **FastCon: a light could stay wrong after a restart if an action commanded its lamp first.** `fastcon_lamp_set` and other actions
   don't change the light in Home Assistant, but the bridge took the lamp's state as known and no longer asked. Now it still asks.
 

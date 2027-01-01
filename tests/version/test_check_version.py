@@ -33,6 +33,9 @@ assert any("not a version" in p for p in run(header=HEADER.replace("1.2.0", "1.2
 assert "expected one" in run(header="#pragma once\n")[0]
 assert "a.cpp: defines a version too (1.2.1)" in run(other='#ifndef X\n#  define FASTCON_VERSION "1.2.1"\n#endif\n')[0]
 assert run(other='#include "version.h"\nlog(FASTCON_VERSION);\n') == []
+assert run(header="// words\n" + HEADER.replace("\n", "   // more\n")) == []
+for more in ("#define FASTCON_RETRIES 3\n", "int x;\n", "#include <cstdint>\n"):
+    assert "only the version may be here" in run(header=HEADER + more)[0], more
 ADDON = 'name: LinkaBLE Hub\nversion: "1.2.0"\npanel_title: LinkaBLE Hub\n'
 assert run(addon=ADDON) == []
 assert "addon/config.yaml: version 1.1.0" in run(addon=ADDON.replace("1.2.0", "1.1.0"))[0]
@@ -44,14 +47,17 @@ BUTTON = "[![Add](https://x/a.svg)](https://my.home-assistant.io/redirect/superv
 README = "- source: github://linkable-hub/linkable-hub@v1.2.0\nthe [Home Assistant add-on](addon/DOCS.md#install)\n" + BUTTON
 DOCS = BUTTON + "2. Add `https://github.com/linkable-hub/linkable-hub`.\n3. Pick **LinkaBLE Hub**, install it\n"
 assert run(readme=README, docs=DOCS) == []
-assert "README.md: version 1.1.0" in run(readme=README.replace("1.2.0", "1.1.0"))[0]
+assert "README.md: version v1.1.0" in run(readme=README.replace("1.2.0", "1.1.0"))[0]
 
 # Betas
 BETA = {"header": HEADER.replace("1.2.0", "1.3.0-beta.2"), "addon": ADDON.replace("1.2.0", "1.3.0-beta.2").replace("LinkaBLE Hub", "LinkaBLE Hub (beta)"),
-        "repo": "name: LinkaBLE Hub (beta)\n", "readme": README.replace("1.2.0", "1.3.0-beta.2").replace("linkable-hub)", "linkable-hub%23beta)").replace("add-on]", "add-on (beta)]"),
+        "repo": "name: LinkaBLE Hub (beta)\n", "readme": README.replace("@v1.2.0", "@beta").replace("linkable-hub)", "linkable-hub%23beta)").replace("add-on]", "add-on (beta)]"),
         "docs": DOCS.replace("linkable-hub)", "linkable-hub%23beta)").replace("linkable-hub`", "linkable-hub#beta`").replace("LinkaBLE Hub", "LinkaBLE Hub (beta)")}
 assert run(**BETA) == [] and run(tag="v1.3.0-beta.2", branch="beta", **BETA) == []
 assert "main has releases only" in run(branch="main", **BETA)[0]
+# A beta is often not tagged, so people are sent to the branch; a release names its tag, never a branch.
+assert "README.md: version v1.3.0-beta.2" in run(**{**BETA, "readme": BETA["readme"].replace("@beta", "@v1.3.0-beta.2")})[0]
+assert "should be v1.2.0" in run(readme=README.replace("@v1.2.0", "@beta"))[0]
 # The button adds what the page is about: the beta on beta, the release on main.
 for key, there, back in (("readme", "%23beta", ""), ("readme", " (beta)", ""), ("docs", "%23beta", ""), ("docs", "#beta", "")):
     assert len(run(**{**BETA, key: BETA[key].replace(there, back)})) == 1, (key, there)

@@ -286,6 +286,8 @@ void FastconController::loop() {
   if (this->delivery_on_)
     this->delivery_loop_(now);  // fastcon_delivery.cpp: resends, read-back queries, give-up
   this->keys_loop_(now);
+  if (this->send_from_unsaved_ && static_cast<int32_t>(now - this->send_from_due_at_) >= 0)
+    this->send_from_save_();
   this->query_retry_loop_(now);
   this->timers_loop_(now);
   this->link_stats_.expire(now);

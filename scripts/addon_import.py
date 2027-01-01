@@ -26,7 +26,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from brmesh_import import MAX_FILE_BYTES, SecretsConflict, _clean_name, _int, _valid_key, write_secrets  # noqa: E402
 
-SOURCE = 'github://linkable-hub/linkable-hub@v0.2.0-beta.2'
+SOURCE = 'github://linkable-hub/linkable-hub@beta'
 ALL_LIGHTS = 'All Lights'                       # the add-on's name for its all-lamps light
 COLOR_KINDS = ('rgbcw', 'rgbw', 'rgb')
 KINDS = COLOR_KINDS + ('cct', 'dimmable')
@@ -191,7 +191,8 @@ def render(state, controller):
             'captive_portal:', '']
     if state['settings'].get('enable_web_server'):
         out += ['web_server:', '  port: 80', '  version: 3', '']
-    out += ['external_components:', f'- source: {SOURCE}', '  components: [fastcon]', '',
+    out += ['external_components:', f'- source: {SOURCE}', '  components: [fastcon, linkable_firmware]', '',
+            'linkable_firmware:', '',
             'esp32_ble:', '',
             'fastcon:', '  id: fastcon_controller', '  mesh_key: !secret mesh_key', '  pairing_status:',
             '    name: "Pairing"', '']

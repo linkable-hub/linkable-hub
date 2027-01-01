@@ -239,13 +239,13 @@ void LinkCore::handle_lamp_set_(uint8_t slot, const LampSet &lamp, uint32_t now)
       return;
     }
   Peer &p = this->peers_[slot];
-  if (now - p.proven_at > COMMAND_FRESH_MS) {
+  if (elapsed(now, p.proven_at) > COMMAND_FRESH_MS) {
     // It may have been held up on the way. No answer: a primary that still wants it sends it again within 2 s, and by
     // then the PONG is here.
     this->refused_++;
     this->app_->on_refused("lamp command may be old");
     uint8_t out[PLAIN_MAX];
-    if (now - p.last_ping >= PROOF_ASK_MS && this->send_(slot, out, encode_ping(MSG_PING, now, out)))
+    if (elapsed(now, p.last_ping) >= PROOF_ASK_MS && this->send_(slot, out, encode_ping(MSG_PING, now, out)))
       p.last_ping = now;
     return;
   }
@@ -264,7 +264,7 @@ void LinkCore::done_loop_(uint32_t now) {
   if (!this->linked())
     return;
   for (auto &d : this->done_) {
-    if (!d.used || d.code != ACK_ACCEPTED || now - d.at > SENT_WAIT_MS)
+    if (!d.used || d.code != ACK_ACCEPTED || elapsed(now, d.at) > SENT_WAIT_MS)
       continue;
     // A newer command for the light took over: what goes on air now is that one.
     bool newer = false;
@@ -437,7 +437,7 @@ const char *LinkCore::lamp_set(LampSet lamp, uint32_t now, uint32_t *id) {
 
 void LinkCore::pending_loop_(uint32_t now) {
   this->send_cancels_();
-  if (this->query_open_ && now - this->query_at_ >= COMMAND_DEADLINE_MS) {
+  if (this->query_open_ && elapsed(now, this->query_at_) >= COMMAND_DEADLINE_MS) {
     this->query_open_ = false;
     this->app_->on_query_result(this->query_id_, "no_answer", "");
   }
@@ -445,20 +445,20 @@ void LinkCore::pending_loop_(uint32_t now) {
     if (!p.used)
       continue;
     if (p.accepted) {
-      if (now - p.accepted_at >= SENT_WAIT_MS) {
+      if (elapsed(now, p.accepted_at) >= SENT_WAIT_MS) {
         p.used = false;
         const LampSet lamp = p.lamp;
         this->app_->on_lamp_result(lamp, "not_confirmed", "accepted, but the secondary did not report it as sent");
       }
       continue;
     }
-    if (now - p.created >= COMMAND_DEADLINE_MS) {
+    if (elapsed(now, p.created) >= COMMAND_DEADLINE_MS) {
       p.used = false;
       const LampSet lamp = p.lamp;
       this->app_->on_lamp_result(lamp, "no_answer", "");
       continue;
     }
-    if (this->linked() && (p.waiting || now - p.tried >= COMMAND_RETRY_MS) && this->offer_(p.lamp)) {
+    if (this->linked() && (p.waiting || elapsed(now, p.tried) >= COMMAND_RETRY_MS) && this->offer_(p.lamp)) {
       p.waiting = false;
       p.tried = now;
     }
@@ -473,7 +473,7 @@ void LinkCore::reply_heard(const Reply &reply, uint32_t now) {
       continue;
     const bool same = a.replied && a.last.kind == reply.kind && a.last.strong == reply.strong &&
                       a.last.len == reply.len && memcmp(a.last.data, reply.data, reply.len) == 0;
-    if (same && now - a.last_at < REPLY_REPEAT_MS)
+    if (same && elapsed(now, a.last_at) < REPLY_REPEAT_MS)
       return;
     uint8_t out[PLAIN_MAX];
     const size_t n = encode_reply(reply, out);
@@ -569,7 +569,7 @@ void LinkCore::peer_loop_(uint8_t slot, uint32_t now) {
   if (!p.used)
     return;
   if (p.closing) {
-    if (now - p.close_at >= CLOSE_RETRY_MS) {
+    if (elapsed(now, p.close_at) >= CLOSE_RETRY_MS) {
       if (p.close_retries >= CLOSE_RETRIES_MAX) {
         this->transport_->forget(slot);
         this->on_disconnected(slot);
@@ -582,27 +582,27 @@ void LinkCore::peer_loop_(uint8_t slot, uint32_t now) {
     return;
   }
   if (!p.session.is_open()) {
-    if (now - p.since >= this->auth_limit_(slot)) {
+    if (elapsed(now, p.since) >= this->auth_limit_(slot)) {
       this->refused_++;
       this->app_->on_refused("no authentication in time");
       this->drop_(slot, "no authentication in time", now);
       return;
     }
   } else {
-    if (now - p.last_rx >= SILENCE_MS)
+    if (elapsed(now, p.last_rx) >= SILENCE_MS)
       return this->drop_(slot, "nothing heard for 35 s", now);
-    if (now - p.proven_at >= PROOF_MAX_MS)
+    if (elapsed(now, p.proven_at) >= PROOF_MAX_MS)
       return this->drop_(slot, "only old messages heard for 45 s", now);
     uint8_t out[PLAIN_MAX];
-    if (now - p.last_ping >= PING_INTERVAL_MS && this->send_(slot, out, encode_ping(MSG_PING, now, out)))
+    if (elapsed(now, p.last_ping) >= PING_INTERVAL_MS && this->send_(slot, out, encode_ping(MSG_PING, now, out)))
       p.last_ping = now;
-    if ((p.status_due || now - p.last_status >= STATUS_INTERVAL_MS) &&
+    if ((p.status_due || elapsed(now, p.last_status) >= STATUS_INTERVAL_MS) &&
         this->send_(slot, out, encode_status(this->own_status_, out))) {
       p.status_due = false;
       p.last_status = now;
     }
   }
-  if (p.in_flight && now - p.chunk_at >= TX_STALL_MS)
+  if (p.in_flight && elapsed(now, p.chunk_at) >= TX_STALL_MS)
     return this->drop_(slot, "sending stalled", now);
   this->pump_(slot, now);
 }

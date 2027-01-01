@@ -3,8 +3,8 @@
 // One lamp that several bridges reach: which bridge is used, and the question whether two lights are the same lamp.
 import {h, icon, iconButton, choose, confirmFirst, natural} from "./util.js";
 import {age, count, look} from "./text.js";
-import {badge, card, rows, signalChip, topBar} from "./parts.js";
-import {facts} from "./lamp.js";
+import {badge, card, fold, rows, signalChip, signalFact, topBar} from "./parts.js";
+import {changeNotes, chosenName, facts, pickSender, senderId, senderName} from "./lamp.js";
 
 const WHY = {
   link: "The same lamp, because the two bridges are linked and both have it with this number.",
@@ -14,30 +14,34 @@ const WHY = {
 const JUDGED = {confirmed: "Confirmed", different: "The lamp shows something else", no_answer: "No answer", asking: "Asking"};
 const numberOf = light => light.number ? `number ${light.number}` : "number not known";
 
-// What a bridge knows about how it hears a lamp.
-export const signalParts = (s, now) => [
-  h("p", {class: "line"}, signalChip(s.signal), s.signal !== null && s.signal !== undefined && h("span", null,
-    `${s.signal} dBm`, s.rssi ? ` (${s.rssi[0]} to ${s.rssi[2]})` : s.best !== null && s.best !== undefined && ` (best ${s.best})`)),
-  rows([["Answers", s.queries ? `${s.answered ?? 0} of ${count(s.queries, "question")}` : null], ["Last heard", age(s.heardAt, now)],
-    s.verdict && ["Last command", JUDGED[s.verdict]]])];
+// One bridge that hears a lamp: a line with the signal, and the rest behind an arrow. mark: beside the name; more: further details.
+function heardLine(s, {now, render}, key, {mark, more} = {}) {
+  const range = s.rssi ? `${s.rssi[0]} to ${s.rssi[2]} dBm` : s.best !== null && s.best !== undefined && `best ${s.best} dBm`, heard = s.signal !== null && s.signal !== undefined;
+  const known = [heard && range && ["Signal range", range], s.queries > 0 && ["Answers", `${s.answered ?? 0} of ${count(s.queries, "question")}`],
+    s.heardAt && ["Last heard", age(s.heardAt, now)], s.verdict && ["Last command", JUDGED[s.verdict]]].filter(Boolean);
+  const about = (known.length > 0 || more) && fold(`s-${key}`, `Details of ${s.bridge}`, render);
+  return h("div", {class: "part hears"}, h("div", {class: "sum"}, h("h3", null, s.bridge, mark), heard ? signalFact(null, s.signal) : signalChip(null), about && about.button),
+    about?.shown && h("div", {id: about.id}, more, known.length > 0 && rows(known)));
+}
+const titled = (act, lamp, props, title) => h("div", {class: lamp.askProblem ? "" : "titled"}, h("h2", props, title), !lamp.askProblem && iconButton("refresh", "Refresh numbers", () => act.stats([lamp.id]), {k: "stats"}));
 
-export const pickWay = (act, lamp) => choose("Send commands through", [[null, "Automatic", "The bridge that reaches the lamp best."],
-  ...lamp.ways.map(w => [w.id, w.bridge, w.reach === "ok" ? null : "Offline now"])], lamp.pinned, way => act.way(lamp.id, way));
+export const signalCard = (ctx, lamp) => card(null, titled(ctx.act, lamp, null, "Signal at each bridge"),
+  (lamp.signals.length ? lamp.signals : [{bridge: lamp.bridge, rssi: null, signal: null}]).map(s => heardLine(s, ctx, `${lamp.id}|${s.bridge}`)));
 
-export function waysCard({view, now, act}, lamp) {
-  const used = lamp.ways.find(w => w.id === lamp.used), pinned = lamp.ways.find(w => w.id === lamp.pinned);
+export function waysCard(ctx, lamp) {
+  const {view, act} = ctx, used = lamp.ways.find(w => w.id === lamp.used), pinned = lamp.ways.find(w => w.id === lamp.pinned);
+  const now = senderName(lamp), sends = senderId(lamp), mark = ({device}) => device === sends && h("span", {class: "status good"}, icon("check"), "In use");
   const apart = w => act.same(lamp.ways.filter(o => o !== w).map(o => [w.id, o.id]), false);
-  return card({"aria-labelledby": "ways"}, h("h2", {id: "ways"}, `${lamp.ways.length} bridges reach this lamp`),
-    rows([["Send commands through", pinned ? pinned.bridge : ["Automatic", h("small", null, `now ${used.bridge}`)], iconButton("edit", "Choose the bridge", () => pickWay(act, lamp))]]),
+  const details = w => { const fact = facts(w, view, act, w.bridge); return [
+    h("p", {class: "quiet"}, `Light in Home Assistant: ${w.name}. ${w.reach === "ok" ? `It shows: ${look(w.shown, true) || "not known yet"}.` : w.reach === "offline" ? "This bridge is offline." : "It is not available."}`),
+    rows([fact.number, fact.kind]), w.why && [h("p", {class: "quiet"}, WHY[w.why]), h("div", {class: "links"},
+      h("button", {type: "button", class: "plain", k: `apart-${w.id}`, "aria-label": `Not the same lamp: ${w.name}, ${w.bridge}`, onclick: () => apart(w)}, "Not the same lamp"))]]; };
+  return card({"aria-labelledby": "ways"}, titled(act, lamp, {id: "ways"}, `${lamp.ways.length} bridges reach this lamp`),
+    rows([["Send commands from", [pinned ? [chosenName(lamp), h("small", null, "your choice")] : ["Automatic", h("small", null, `now ${now}`)], changeNotes(lamp)], iconButton("edit", "Choose the bridge", () => pickSender(ctx, lamp))]]),
     pinned && pinned !== used && h("p", {class: "caution"}, icon("warn"), `${pinned.bridge} can't reach the lamp now. Until it can, commands go through ${used.bridge}.`),
-    h("p", {class: "quiet"}, "Each command goes through one bridge only. In Home Assistant, every bridge keeps its own light."),
-    lamp.ways.map(w => h("div", {class: "part way"}, h("h3", null, w.bridge, w === used && h("span", {class: "status good"}, icon("check"), "In use")),
-      h("p", {class: "quiet"}, `Light in Home Assistant: ${w.name}. ${w.reach === "ok" ? `It shows: ${look(w.shown, true) || "not known yet"}.` : w.reach === "offline" ? "This bridge is offline." : "It is not available."}`),
-      signalParts(w, now), rows([facts(w, view, act, w.bridge).number, facts(w, view, act, w.bridge).kind]),
-      w.why && [h("p", {class: "quiet"}, WHY[w.why]), h("div", {class: "links"},
-        h("button", {type: "button", class: "plain", k: `apart-${w.id}`, "aria-label": `Not the same lamp: ${w.name}, ${w.bridge}`, onclick: () => apart(w)}, "Not the same lamp"))])),
-    lamp.signals.map(s => h("div", {class: "part"}, h("h3", null, s.bridge), h("p", {class: "quiet"}, "Hears the lamp, but has no light for it."), signalParts(s, now))),
-    !lamp.askProblem && h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "stats", onclick: () => act.stats([lamp.id])}, "Refresh numbers")));
+    lamp.sender?.note && h("p", {class: "caution"}, icon("warn"), lamp.sender.note),
+    lamp.ways.map(w => heardLine(w, ctx, w.id, {mark: mark(w), more: details(w)})),
+    lamp.signals.map(s => heardLine(s, ctx, `${lamp.id}|${s.device}`, {mark: mark(s), more: h("p", {class: "quiet"}, "Hears the lamp, but has no light for it.")})));
 }
 
 // Lamps that this one could be too: at another bridge, and not with another number.

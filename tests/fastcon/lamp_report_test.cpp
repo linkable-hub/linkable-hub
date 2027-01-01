@@ -1409,6 +1409,51 @@ static void test_commands_beside_query_listen() {
   CHECK(air.back().t - air[air.size() - 2].t >= 500);
 }
 
+// Which of two bridges sends (docs/BRIDGE_LINK.md; the switching itself: tests/bridge_link). A light tells it, or why it
+// can't be chosen, and a refused choice changes nothing.
+static void test_light_entities_tell_who_sends() {
+  auto routes = [](Rig &r) {
+    std::string out;
+    for (auto &e : r.entities) out += e.light_ids + "=" + e.send_from + "/" + e.send_from_why + " ";
+    r.entities.clear();
+    return out;
+  };
+  {
+    Rig r;
+    r.lamp(7);
+    r.group({7, 11});
+    r.boot();
+    r.c.lamp_report({});
+    r.run(500);
+    SAYS(routes(r), "7=/no_link 7,11=/no_link ");
+    r.c.send_from(7, "other");
+    SAYS(routes(r), "7=/no_link ");
+    CHECK(r.c.send_from_ == nullptr);  // no memory for it without a second bridge
+  }
+  LampRouter router;
+  Rig r;
+  r.c.set_lamp_router(&router);
+  r.lamp(7);
+  r.lamp(8)->set_send_from(SendFrom::OTHER);
+  r.lamp(9)->set_kind(2);  // dimmable
+  r.group({7, 11});
+  r.boot();
+  r.c.lamp_report({});
+  r.run(500);
+  SAYS(routes(r), "7=this/ 8=other/ 9=/lamp_type 7,11=/group ");
+  r.c.send_from(7, "other");
+  r.c.send_from(8, "this");
+  SAYS(routes(r), "7=other/ 8=this/ ");
+  r.c.send_from(7, "both");
+  r.c.send_from(9, "other");
+  SAYS(routes(r), "7=other/ 9=/lamp_type ");
+  for (int id : {0, -1, 11, 256, 263}) r.c.send_from(id, "other");
+  CHECK(r.entities.empty() && !router.elsewhere(11));
+  r.c.send_from(7, "default");
+  r.c.send_from(8, "default");
+  SAYS(routes(r), "7=this/ 8=other/ ");
+}
+
 int main() {
   test_what_a_command_asks_for();
   test_copies_are_one_answer();
@@ -1433,6 +1478,7 @@ int main() {
   test_announce();
   test_off_costs_nothing();
   test_light_entities_alone();
+  test_light_entities_tell_who_sends();
   test_readback_asks_after_a_command();
   test_readback_retries_then_backs_off();
   test_readback_in_turn();

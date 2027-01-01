@@ -31,6 +31,7 @@ MAX_WAITING, WAIT_S = 3, 3600    # previews that can still be downloaded
 CHIPS = ("ESP32-C61", "ESP32-C2", "ESP32-C3", "ESP32-C5", "ESP32-C6", "ESP32-H2", "ESP32-P4", "ESP32-S2", "ESP32-S3", "ESP8266", "ESP32")      # the last one is in the others
 MACHINES = ("x86_64", "aarch64", "armv7l", "amd64", "arm64")
 RESULTS = {"ok": "ok", "NotReady": "Home Assistant did not take it", "TimeoutError": "no answer from Home Assistant", "CancelledError": "ended before an answer"}
+FIRMWARE = {"current": "nothing newer to flash", "update": "there is a newer one"}
 STATUS = {"confirmed": "answered, as asked", "different": "answered, but differs from what was asked", "asking": "is being asked", "reported": "told its state",
           "answered": "answered", "no_answer": "does not answer", "unheard": "asked, but no bridge says that it listened", "sent": "command sent, not checked", "not_heard": "not heard yet since the bridge started", "unconfirmed": "not checked", "unknown": "nothing known"}
 VERDICTS = {"confirmed": "answered, as asked", "different": "answered, but differs from what was asked", "asking": "is being asked",
@@ -179,7 +180,7 @@ ACTS = {"fastcon_query_state": "asked for the state of", "fastcon_lamp_info": "r
         "fastcon_link_stats": "read the signal of", "lamp_show_pick": "started a show of its own", "lamp_show_stop": "stopped its own show",
         "light_show_stop": "stopped its light show",
         "fastcon_lamp_report": "asked for its reports", "fastcon_effect": "started an effect on",
-        "fastcon_delivery_cancel": "told to stop resending to", "fastcon_set_key": "got another key", "fastcon_use_key": "told which key new lamps get",
+        "fastcon_delivery_cancel": "told to stop resending to", "fastcon_send_from": "told which bridge sends for", "fastcon_set_key": "got another key", "fastcon_use_key": "told which key new lamps get",
         "fastcon_set_light_kvno": "told which key to use for", "fastcon_forget_key": "told to forget a key", "fastcon_verify_key": "asked with one key only",
         "fastcon_pair_device": "pairing started for", "fastcon_stop_pairing": "pairing stopped", "fastcon_clear_pairing": "pairing list cleared",
         "fastcon_pairing_mode": "told what to do with new lamps", "fastcon_offer_accept": "told to add a new lamp", "fastcon_offer_ignore": "told to ignore a new lamp"}
@@ -271,7 +272,9 @@ def bridge_lines(hub, labels, known):
             continue
         found.append(f"  {labels.bridge_of(device_id)}{named(world.bridge_name(device_id), known)}: {'online' if view['online'] else 'offline' if view['online'] is False else 'state not known'}")
         found.append(f"    ESPHome {known_version(view['esphome'])}, built {when(view['built'] / 1000)[:10] if view['built'] else 'not known'}, "
-                     f"chip {chip(view['model'])}, firmware version: the bridge does not tell")
+                     f"chip {chip(view['model'])}")
+        firmware = view["firmware"]
+        found.append(f"    LinkaBLE Hub firmware {f'{known_version(firmware['version'])} ({FIRMWARE[firmware['state']]})' if firmware['version'] else 'version not known: the bridge does not tell'}")
         found.append(f"    Wi-Fi signal {f'{round(view['wifi'])} dBm' if view['wifi'] is not None else 'not known'}, {many(view['lamps'], 'light')}")
         if link:
             found.append(f"    Bridge link {'not known' if link['up'] is None else 'up' if link['up'] else 'down'}"
@@ -364,6 +367,8 @@ def now_lines(hub, labels, views):
         silent = sorted((labels.bridge_of(world.lamps[i]["device_id"]), _by_number(labels.light_of(i))) for i, v in views.items() if v["status"] == "no_answer")
         found.append(f"  Now: {online} of {many(len(bridges), 'bridge')} online, {many(len(world.lamps), 'light')}, {len(silent)} not answering"
                      f"{': ' + ', '.join(f'{b} {w} {n}' for b, (w, n) in silent[:20]) if silent else ''}{' and more' if len(silent) > 20 else ''}")
+        if world.found:
+            found.append(f"  Home Assistant has {many(len(world.found), 'bridge')} more that {'is' if len(world.found) == 1 else 'are'} not added to the add-on.")
     return found
 
 
@@ -395,9 +400,10 @@ def known_secrets(hub):
         keys += [*network.keys, *(l.device_id for l in network.lamps), *(r.lamp.device_id for r in network.removed.values()), *(u.device_id for u in network.unsure.values())]
     if hub.networks.pending:
         keys.append(hub.networks.pending.lamp.device_id)
-    for device_id, device in world.bridges.items() if world else ():
+    for device_id, device in {**world.bridges, **{b: f["device"] for b, f in world.found.items()}}.items() if world else ():
         words.append(device_id)
         keys += [pair[1] for pair in device.get("connections") or () if isinstance(pair, (list, tuple)) and len(pair) == 2 and type(pair[1]) is str]
+    for device_id in world.bridges if world else ():
         keys += re.findall(r"\b[0-9a-f]{12}\b", world._sensor(device_id, "FastCon pairing")[0] or "")
         for sensor in world.sensors[device_id]:
             value = str(world._sensor(device_id, sensor)[0] or "")

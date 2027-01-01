@@ -87,7 +87,7 @@ class AllowList(unittest.TestCase):
         names = set(re.findall(r"-\s*action:\s*([a-z0-9_]+)\s*$", text, re.M))
         # The fixture has the real names, of bridges whose firmware is older: without these.
         newer = {"fastcon_lamp_report", "fastcon_timers_read", "fastcon_timer_set", "fastcon_timer_clear", "light_show_start", "light_show_stop",
-                 "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore", "fastcon_offer_forget_ignored"}
+                 "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore", "fastcon_offer_forget_ignored", "fastcon_send_from"}
         newer |= {f"fastcon_slot_{a}" for a in ("pair", "add", "rename", "set_type", "list", "remove")}
         self.assertEqual({s.partition("_north_")[2] or s.partition("_south_")[2] for s in FIXTURE["esphome_services"]} | newer,
                          names | {"lamp_show_pick", "lamp_show_stop"})
@@ -100,7 +100,7 @@ class AllowList(unittest.TestCase):
                 "lamp_show_pick": {"show": 1, "hold_s": 1}, "lamp_show_stop": {"hold_s": 1}, "light_show_stop": {}, "fastcon_lamp_report": {"light_ids": []},
                 "fastcon_effect": {"light_ids": [1], "preset": "rg_color", "steps_hex": "", "speed": 50, "jump": False},
                 "fastcon_pair_device": {"light_id": 1, "seconds": 60, "device_id": "0" * 12, "force": False}, "fastcon_stop_pairing": {},
-                "fastcon_clear_pairing": {}, "fastcon_delivery_cancel": {"light_ids": [1]},
+                "fastcon_clear_pairing": {}, "fastcon_delivery_cancel": {"light_ids": [1]}, "fastcon_send_from": {"light_id": 1, "from": "other"},
                 "fastcon_pairing_mode": {"mode": "ask", "minutes": 0}, "fastcon_offer_accept": {"lamp": "0" * 12, "light_id": 1, "name": ""},
                 "fastcon_offer_ignore": {"lamp": "0" * 12}}
         for name in names - set(good):
@@ -112,7 +112,7 @@ class AllowList(unittest.TestCase):
         """Whoever makes the list longer has to change this test too."""
         self.assertEqual(set(BRIDGE_ACTIONS), {"fastcon_query_state", "fastcon_lamp_info", "fastcon_lamp_identify", "fastcon_link_stats",
                                                "fastcon_lamp_report", "fastcon_effect", "lamp_show_pick", "lamp_show_stop", "light_show_stop",
-                                               "fastcon_pair_device", "fastcon_stop_pairing", "fastcon_clear_pairing", "fastcon_delivery_cancel",
+                                               "fastcon_pair_device", "fastcon_stop_pairing", "fastcon_clear_pairing", "fastcon_delivery_cancel", "fastcon_send_from",
                                                "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore"})
         self.assertEqual(set(LIGHT_FIELDS), {"brightness", "white", "color_temp_kelvin", "rgb_color"})
 
@@ -293,6 +293,26 @@ class View(unittest.TestCase):
         white = {**red, "color": {"white": True}}
         self.assertEqual(status({**white, "at": 1000}, {**white, "color": None, "at": 2000}, white), "sent")       # no color, but no white either
         self.assertEqual(status({**red, "at": 1000}, None, off, shown_at=90_000), "unconfirmed")     # changed elsewhere since
+        # Only what was asked for on the page and still counts may be called "what you asked for".
+        holds = world.World._holds
+        for verdict in ("confirmed", "different"):
+            self.assertIs(holds({**red, "at": 1000}, red, 1000, verdict, {**(red if verdict == "confirmed" else off), "at": 2000}), True)
+            self.assertIs(holds({**red, "at": 1000}, off, 1500, verdict, {**(red if verdict == "confirmed" else off), "at": 2000}), True)      # Home Assistant needs a moment
+            for asked, shown, at in ((None, red, 1000), ({**red, "at": 1000}, off, 90_000), ({**red, "at": 1000}, None, None)):
+                self.assertIs(holds(asked, shown, at, verdict, {**off, "at": 95_000}), False)
+        self.assertIs(holds({**red, "at": 1000}, red, 90_000, "confirmed", None), True)
+        self.assertIs(holds({**red, "at": 1000}, {**red, "color": None}, 90_000, "confirmed", None), True)     # no color to compare is no other color
+        # Only "on" was asked for, and Home Assistant set a color since. That the lamp has another one is no news about "on".
+        on, blue = {"on": True, "at": 1000}, {"on": True, "brightness": 26, "color": {"rgb": [0, 0, 255]}}
+        self.assertIs(holds(on, blue, 90_000, "different", {**red, "at": 95_000}), False)
+        self.assertIs(holds(on, blue, 90_000, "different", None), False)
+        self.assertIs(holds(on, blue, 90_000, "different", {**off, "at": 95_000}), True)            # but off is
+        self.assertIs(holds(on, blue, 90_000, "different", {**off, "at": 50_000}), False)           # not if it was off before the color came
+        # Nothing came since the request: the same. Only an answer that contradicts it is about what was asked for.
+        for said, about in (({**red, "at": 2000}, False), ({**off, "at": 2000}, True), ({**off, "at": 500}, False), (None, False)):
+            self.assertIs(holds(on, blue, 1000, "different", said), about)
+        self.assertIs(holds({**red, "at": 1000}, red, 1000, "different", {**red, "color": None, "at": 2000}), False)     # nothing to compare
+        self.assertIs(holds(on, blue, 90_000, "confirmed", {**blue, "at": 95_000}), True)
         self.assertEqual(status(None, None, red, question=99_000), "asking")
         self.assertEqual(status(None, None, red, question=50_000), "unheard")                       # nobody says that a bridge listened
         self.assertEqual(status(None, None, red, question=50_000, listens=True), "no_answer")
@@ -310,6 +330,23 @@ class View(unittest.TestCase):
         self.assertNotEqual(status(None, None, off, heard=95_000, report=new), "not_heard")
         self.assertNotEqual(status({**red, "at": 95_000}, None, red, report=new), "not_heard")
         self.assertIn(oak, self.hub.world.lamps)
+
+    def test_differs_from_what(self):
+        """Asked on the page: only "on". Home Assistant then sets blue, and the lamp answers that it is red: that is not what its bridge expects."""
+        hub = preview()
+        hub.store["asked"]["light.oak_1"] = {"on": True, "at": 1_000_000}
+        state = hub.world.states["light.oak_1"]
+        state.update(state="on", last_updated="1970-01-01T00:20:00+00:00")                  # 1200 s
+        state["attributes"].update(brightness=26, rgb_color=[0, 0, 255], color_mode="rgb")
+        hub.store["reports"][f"{NORTH}/1"] = {"verdict": "different", "at": 1_300_000, "heardAt": 1_300_000, "signal": None, "best": None, "by": "this", "known": True}
+        for answer, holds in (({"on": True, "brightness": 255, "color": {"rgb": [255, 0, 0]}}, False), ({"on": False, "brightness": None, "color": None}, True)):
+            hub.store["replies"]["light.oak_1"] = {**answer, "at": 1_300_000}
+            lamp = by_name(hub.view(1_301_000), "Oak 1")
+            self.assertEqual((lamp["status"], lamp["askedHolds"]), ("different", holds))
+            state["last_updated"] = "1970-01-01T00:16:40+00:00"                             # nothing changed since the request: no difference
+            lamp = by_name(hub.view(1_301_000), "Oak 1")
+            self.assertEqual((lamp["status"], lamp["askedHolds"]), ("different", holds))
+            state["last_updated"] = "1970-01-01T00:20:00+00:00"
 
     def test_no_answer_needs_a_bridge_that_listened(self):
         """Porch was asked and nothing came. Most bridges ask and do not listen, and then that says nothing."""
@@ -1236,7 +1273,7 @@ class Rest(unittest.TestCase):
 
     def test_store_leaves_out_what_makes_no_sense(self):
         look = {"on": True, "brightness": 5, "color": {"rgb": [1, 2, 3]}, "at": 5}
-        good = {"order": ["light.a"], "numbers": {"light.a": 4}, "kinds": {"light.b": "group"}, "prefixes": {"d": "p"}, "partners": {"d": "e"},
+        good = {"bridges": {"d": "added", "e": "removed"}, "order": ["light.a"], "numbers": {"light.a": 4}, "kinds": {"light.b": "group"}, "prefixes": {"d": "p"}, "partners": {"d": "e"},
                 "stats": {"d/1": {"rssi": [-9, -8, -7], "heardAt": None, "queries": 1, "answered": 0, "rate": None, "at": 5}},
                 "info": {"d/1": {"type": None, "version": "1", "caps": None, "group": 0, "at": 5}}, "replies": {"light.a": look},
                 "asked": {"light.a": {"on": False, "at": 5}, "light.b": {**look, "color": {"white": True, "kelvin": 3000}}},
@@ -1258,7 +1295,7 @@ class Rest(unittest.TestCase):
                 hub = hubs.FixtureHub(Store(), raw, "garden")
                 self.assertEqual(len(hub.view()["lamps"]), 9, (key, wrong))
                 self.assertFalse(any(l["name"].startswith("light.") for l in hub.view()["lamps"]), (key, wrong))   # none went blank
-        odd = {"numbers": [0, 256, True, "4", None, 1.0], "kinds": ["pair", None, [], 1], "prefixes": [None, 1, []],
+        odd = {"bridges": [None, True, "maybe", {}], "numbers": [0, 256, True, "4", None, 1.0], "kinds": ["pair", None, [], 1], "prefixes": [None, 1, []],
                "stats": [None, [], {}, {"at": 5}, {**good["stats"]["d/1"], "rssi": [1, 2]}, {**good["stats"]["d/1"], "queries": "many"}],
                "info": [None, {}, {**good["info"]["d/1"], "version": 5}, {**good["info"]["d/1"], "type": "x"}],
                "replies": [None, {}, {"on": True, "at": 5}, {**look, "brightness": 0}, {**look, "color": {"rgb": [None, 1, 2]}}],

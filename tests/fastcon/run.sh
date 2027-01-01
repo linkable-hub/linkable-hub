@@ -16,7 +16,7 @@ LIB="$SRC/fastcon_controller.cpp $SRC/fastcon_lamps.cpp $SRC/fastcon_pairing.cpp
      $SRC/fastcon_commands.cpp $SRC/fastcon_sdk.cpp $SRC/fastcon_keys.cpp $SRC/fastcon_watch.cpp $SRC/fastcon_retry.cpp $SRC/fastcon_radio.cpp
      $SRC/fastcon_heartbeat.cpp $SRC/fastcon_echo.cpp $SRC/fastcon_linkstats.cpp $SRC/fastcon_delivery.cpp $SRC/fastcon_light_delivery.cpp
      $SRC/fastcon_queue.cpp $SRC/fastcon_scan.cpp $SRC/fastcon_diag.cpp $SRC/fastcon_timers.cpp $SRC/fastcon_report.cpp $SRC/fastcon_startup.cpp
-     $SRC/fastcon_pairing_mode.cpp"
+     $SRC/fastcon_pairing_mode.cpp $SRC/fastcon_send_from.cpp"
 # The controller sources are compiled once per set of extra flags and the objects reused by every test (building
 # them into each test binary took ~18 min per run). Objects are keyed by the flags, so a test built with
 # e.g. -DFASTCON_LISTEN_LOG never links objects compiled without it.

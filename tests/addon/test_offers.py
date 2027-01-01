@@ -13,6 +13,7 @@ sys.path.insert(0, str(HERE.parent.parent / "addon"))
 import test_addon                                                   # noqa: E402
 from lampui import hub as hubs                                      # noqa: E402
 from lampui.calls import Allowed, Call, Refused, check              # noqa: E402
+from lampui.pairing import Problem                                  # noqa: E402
 from lampui.store import Store                                      # noqa: E402
 
 NORTH, SOUTH = test_addon.NORTH, test_addon.SOUTH
@@ -67,6 +68,14 @@ class Offers(test_addon.Web):
         self.assertIn((await self.post(client, "offer/accept", good)).status, (400, 409))       # it is paired now
         self.assertEqual((await self.post(client, "offer/mode", {"bridge": NORTH, "mode": "auto", "minutes": 10})).status, 200)
         self.assertEqual(hub.offers.view()[0]["mode"], "timed")
+
+    async def test_not_while_its_partner_is_not_added(self):
+        """The numbers of the other bridge are not known then."""
+        hub = home()
+        hub.start_over.remove(SOUTH)
+        with self.assertRaisesRegex(Problem, "linked to one that is not added"):
+            await hub.offers.accept(NORTH, hub.offers.view()[0]["lamps"][0]["handle"], 7, "Porch")
+        self.assertEqual(hub.sent, [])
 
     async def test_ignore(self):
         hub = home()

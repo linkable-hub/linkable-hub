@@ -28,6 +28,7 @@ GONE_S = 120                 # after a restart: how long to wait for Home Assist
 MAX_FOUND = 64
 SPARE_NUMBERS = 4            # how many free numbers a search tries that is not about a new lamp
 ACTIVE = ("searching", "joining")
+APART = "This bridge is linked to one that is not added here. Add your other bridges first, so that no lamp number is used twice."
 TROUBLE = (NotReady, Refused, aiohttp.ClientError, OSError, asyncio.TimeoutError)
 
 
@@ -77,15 +78,23 @@ class Pairing:
         if there.online(bridge) is not True:
             return "offline"
         report = there.pairing_report(bridge)
-        return "busy" if report and report["on"] and not self._ours(bridge) else None
+        if report and report["on"] and not self._ours(bridge):
+            return "busy"
+        return "apart" if there.apart(bridge) else None              # nobody here knows which numbers that one uses
+
+    def _check_bridge(self, bridge):
+        problem = self.bridge_problem(bridge)
+        if problem:
+            raise Problem({"busy": "This bridge is searching or pairing already. Stop that first.", "offline": "This bridge is offline.", "apart": APART}
+                          .get(problem, "This bridge cannot pair lamps from here."))
 
     def _ours(self, bridge):
         return self.session is not None and self.session.state in ACTIVE and self.session.bridge == bridge
 
     def used_at(self, bridge):
-        """Lamp numbers this bridge or its partner is known to use, whatever network they are in."""
+        """Lamp numbers this bridge or one it may be linked to is known to use, whatever network they are in."""
         there, store = self.hub.there(), self.hub.store
-        bridges = self._reach(bridge)
+        bridges = self._may_reach(bridge)
         used = {number for number, _ in self._saved_at(bridges)}
         used |= {n for i, l in there.lamps.items() if l["device_id"] in bridges for n in there.numbers(i, store)}      # typed by the user, or told by the bridge
         for b in bridges:
@@ -105,6 +114,20 @@ class Pairing:
             partners.update({bridge: now, now: bridge})
             self.hub.store.dirty = True
         return [bridge, partners[bridge]] if bridge in partners else [bridge]
+
+    def _may_reach(self, bridge):
+        """For numbers only: these bridges and every added one that can be the other end of the link. With more than two linked bridges nobody knows which
+        one it is, and a number that is taken there may be taken here."""
+        there = self.hub.there()
+        return list(dict.fromkeys([*self._reach(bridge), *(b for b in there.ends(bridge) if b in there.bridges)]))
+
+    def forget_wrong_partners(self):
+        """A remembered pair does not count any more when both bridges still have a link, and nobody can say now that it is the one between them."""
+        there, partners = self.hub.world, self.hub.store["partners"]
+        links = there.links()
+        for bridge in [b for b, other in partners.items() if b in links and other in links and there.other_end(b) != other]:
+            del partners[bridge]
+            self.hub.store.dirty = True
 
     @staticmethod
     def entries(network):
@@ -147,7 +170,7 @@ class Pairing:
             return f"Number {number} may belong to a lamp whose pairing had no clear end. Choose another number."
         if old and (device_id is None or old.lamp.device_id != device_id):
             return f"Number {number} may still be in use by the lamp that had it ({old.lamp.name}). Choose a free number."
-        others = {n for n, d in self._saved_at(self._reach(bridge)) if d != device_id}
+        others = {n for n, d in self._saved_at(self._may_reach(bridge)) if d != device_id}
         if number in others | self.used_at(bridge) - mine:
             return f"Number {number} is in use on this bridge. Choose a free number."
         return None
@@ -155,6 +178,8 @@ class Pairing:
     def still_used(self, network, number, bridge):
         """Why a number that was freed in this network cannot be given to a lamp yet, or None: {"why": a word, "names": of networks}."""
         hub, there, bridges = self.hub, self.hub.world, self.hub.near(bridge)
+        if there and bridges is not None:
+            bridges = bridges | set(self._may_reach(bridge))
         others = hub.sharing(number, network.id, bridges)
         if number in network.unsure:
             return {"why": "doubt", "names": []}
@@ -184,10 +209,7 @@ class Pairing:
             raise Problem(f"The key of {changing.name} is being changed. Finish that first. Its lamps are paired again on the page of that change.")
         if bridge not in self.hub.there().bridges or network is None:
             raise Problem("Choose a bridge and a network.")
-        problem = self.bridge_problem(bridge)
-        if problem:
-            raise Problem({"busy": "This bridge is searching or pairing already. Stop that first.", "offline": "This bridge is offline."}
-                          .get(problem, "This bridge cannot pair lamps from here."))
+        self._check_bridge(bridge)
         # The bridge wants a free number for a search as well, although nobody gets it.
         problem = self.number_problem(bridge, network, number, network.unsure[number].device_id if number in network.unsure else None)
         if problem:
@@ -223,8 +245,7 @@ class Pairing:
         """Searches for a lamp of this network that gets the other key. Nobody gets anything from the search."""
         self.hub.networks.settle()
         network, lamp = self.hub.rekey.check_move(network_id, number, bridge)
-        if self.bridge_problem(bridge):
-            raise Problem("This bridge is searching or pairing already. Stop that first.")
+        self._check_bridge(bridge)
         self._nothing_runs()
         # The bridge refuses a number it knows with another key. It may know more of them than the add-on, so there are a few tries.
         spare = self.spare(bridge)
@@ -507,7 +528,7 @@ class Pairing:
         for b in there.bridges:
             if there.own_radio(b):               # this computer's Bluetooth cannot pair
                 continue
-            used, near = self.used_at(b), self._reach(b)
+            used, near = self.used_at(b), self._may_reach(b)
             unnumbered = sum(l["device_id"] in near and not there.numbers(i, self.hub.store) and there.kind(i, self.hub.store) != "group"
                              for i, l in there.lamps.items())
             bridges.append({"id": b, "name": there.bridge_name(b), "problem": self.bridge_problem(b), "used": sorted(used),

@@ -759,8 +759,9 @@ class Pair(unittest.IsolatedAsyncioTestCase):
         hub = self.bridge()
         await self.pair_first(self.garden, bridge=SOUTH)
         self.assertIn(30, hub.pairing.used_at(NORTH))
-        for bridge in (NORTH, SOUTH):                                            # the link's sensors are gone, for example disabled
+        for bridge in (NORTH, SOUTH):                                            # the link's sensors are gone
             del hub.world.sensors[bridge]["Bridge link"]
+        hub.world.linked.clear()
         self.assertIsNone(hub.world.partner(NORTH))
         self.assertIn(30, hub.pairing.used_at(NORTH))
         self.assertEqual(hub.store["partners"], {NORTH: SOUTH, SOUTH: NORTH})

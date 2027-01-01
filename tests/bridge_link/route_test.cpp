@@ -24,6 +24,8 @@ struct Link : LampLink {
     }
     return answer;
   }
+  std::vector<int> routed;
+  void lamp_routed(uint8_t light) override { routed.push_back(light); }
 };
 struct Light : RouteClient {
   LampRouter *router{nullptr};
@@ -38,6 +40,8 @@ struct Light : RouteClient {
   }
   void sent_elsewhere() override { sent++; }
   bool lamp_on() const override { return on; }
+  std::vector<bool> told;
+  void may_be_off(bool maybe) override { told.push_back(maybe); }
 };
 struct Rig {
   Link link;
@@ -66,6 +70,17 @@ static void test_normal() {
   CHECK(t.r.busy(7));
   t.r.result(7, 101, "sent", 1200);
   CHECK(!t.r.busy(7) && t.light.sent == 1 && t.light.here.empty());
+}
+
+// The clock goes on while a loop pass runs: what a callback did is a little later than the pass.
+static void test_later_than_the_pass() {
+  Rig t;
+  t.r.send(7, RED, true, 5001);
+  t.r.send(7, BLUE, false, 5001);  // waits for its gap
+  t.r.loop(5000);
+  CHECK(t.link.got.size() == 1 && t.light.here.empty() && t.r.busy(7));
+  t.r.loop(5300);
+  CHECK(t.link.got.size() == 2);
 }
 
 // Many commands in a row: at most one per gap goes out, and the last one always does.
@@ -376,9 +391,116 @@ static void test_busy_link_with_newer_commands() {
   CHECK(t.light.here.size() == 1);
 }
 
+// ---- choose(): another bridge at run time ----
+
+static void test_choose() {
+  Rig t(SendFrom::THIS);
+  CHECK(t.r.has(7) && !t.r.has(8) && !t.r.choose(8, CHOICE_OTHER, 1000));
+  CHECK(t.r.choose(7, CHOICE_OTHER, 1000) && t.r.elsewhere(7) && t.r.lights().size() == 1);
+  CHECK(t.link.routed.size() == 1 && t.link.got.empty());  // nothing is sent by choosing
+  t.r.choose(7, CHOICE_OTHER, 1000);
+  CHECK(t.link.routed.size() == 1);
+  t.r.choose(7, CHOICE_DEFAULT, 1000);
+  CHECK(!t.r.elsewhere(7) && t.light.here.empty() && t.light.told.empty());
+  for (int later : {3, 200, (int) CHOICE_AUTO}) {  // what a newer version may have stored
+    t.r.choose(7, later, 1000);
+    CHECK(!t.r.elsewhere(7));
+  }
+  Rig u;
+  u.r.choose(7, CHOICE_THIS, 1000);
+  CHECK(!u.r.elsewhere(7));
+  u.r.choose(7, CHOICE_AUTO, 1000);
+  CHECK(u.r.elsewhere(7));
+}
+
+// The command under way at the change, in each of its states: sent once, by one bridge.
+static void test_choose_with_a_command_under_way() {
+  Rig t;  // the link has it: that bridge finishes it
+  t.r.send(7, RED, true, 1000);
+  t.r.choose(7, CHOICE_THIS, 1010);
+  CHECK(t.light.here.empty() && t.r.busy(7) && t.light.told == std::vector<bool>{true});
+  t.r.result(7, 101, "accepted", 1050);
+  t.r.result(7, 101, "sent", 1100);
+  CHECK(t.light.here.empty() && !t.r.busy(7) && t.light.told == (std::vector<bool>{true, false}));  // on air: no second power command
+  t.r.loop(20000);
+  CHECK(t.link.got.size() == 1 && t.light.here.empty());
+
+  Rig u;  // not handed over yet: from here, at once
+  u.link.answer = LampLink::Taken::BUSY;
+  u.r.send(7, RED, true, 1000);
+  u.r.choose(7, CHOICE_THIS, 1010);
+  CHECK(u.light.here.size() == 1 && u.light.here[0].first == RED && u.light.here[0].second && !u.light.copies[0]);
+  u.link.answer = LampLink::Taken::YES;
+  u.r.loop(1300);
+  u.r.link_up(1400);
+  CHECK(u.link.got.empty() && u.light.here.size() == 1 && !u.r.busy(7));
+
+  Rig v;  // an older one is on the link, a newer one waits: only the newer one, and that from here
+  v.r.send(7, RED, true, 1000);
+  v.r.send(7, BLUE, false, 1050);
+  v.r.choose(7, CHOICE_THIS, 1060);
+  CHECK(v.light.here.size() == 1 && v.light.here[0].first == BLUE && v.light.here[0].second && !v.light.copies[0]);
+
+  for (const char *what : {"refused", "no_answer"}) {  // the link gives up on it: from here
+    Rig w;
+    w.r.send(7, RED, true, 1000);
+    w.r.choose(7, CHOICE_THIS, 1010);
+    w.r.result(7, 101, what, 11000);
+    CHECK(w.light.here.size() == 1 && w.light.here[0].second && !w.r.busy(7));
+    w.r.link_up(12000);
+    CHECK(w.link.got.size() == 1);  // and not owed to a bridge that is no longer chosen
+  }
+  Rig x;  // the link goes down: from here, and no copy goes on there
+  x.r.send(7, RED, true, 1000);
+  x.r.choose(7, CHOICE_THIS, 1010);
+  x.r.link_down(1100);
+  CHECK(x.light.here.size() == 1 && !x.light.copies[0]);
+  Rig y;  // sent from here as the link was down, then this bridge is chosen: not again when the link is back
+  y.link.answer = LampLink::Taken::DOWN;
+  y.r.send(7, RED, true, 1000);
+  y.r.choose(7, CHOICE_THIS, 1010);
+  y.link.answer = LampLink::Taken::YES;
+  y.r.link_up(2000);
+  CHECK(y.link.got.empty() && y.light.here.size() == 1);
+  y.r.choose(7, CHOICE_OTHER, 2100);
+  y.r.link_up(2200);
+  CHECK(y.link.got.empty());  // also if the other one is chosen again meanwhile
+}
+
+// A newer command from here ended the one on the link and brought the power command. Nothing is left of it.
+// Only "on" over the link shows that the lamp is on. After an "off" the light isn't told so, then or later.
+static void test_choose_with_an_off_under_way() {
+  Rig t;
+  t.r.send(7, OFF, false, 1000);
+  t.r.choose(7, CHOICE_THIS, 1010);
+  t.r.result(7, 101, "sent", 1100);
+  CHECK(t.light.told == std::vector<bool>{true});
+  t.r.choose(7, CHOICE_OTHER, 1200);
+  t.r.send(7, RED, true, 2000);
+  t.r.result(7, 102, "sent", 2100);
+  CHECK(t.light.sent == 2 && t.light.told == std::vector<bool>{true});
+}
+
+static void test_choose_then_a_command_from_here() {
+  Rig t;
+  t.r.send(7, RED, true, 1000);
+  t.r.choose(7, CHOICE_THIS, 1010);
+  t.r.result(7, 101, "replaced", 1020);
+  t.r.commanded(7);
+  CHECK(t.light.here.empty() && !t.r.busy(7));
+  t.r.choose(7, CHOICE_OTHER, 2000);
+  t.r.choose(7, CHOICE_THIS, 2010);
+  CHECK(t.light.told == std::vector<bool>{true});
+}
+
 int main() {
+  test_choose();
+  test_choose_with_a_command_under_way();
+  test_choose_with_an_off_under_way();
+  test_choose_then_a_command_from_here();
   test_modes();
   test_normal();
+  test_later_than_the_pass();
   test_newest_wins();
   test_link_down();
   test_owed_expires_and_yields();

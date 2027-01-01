@@ -39,6 +39,7 @@ class BridgeLinkPrimary : public BridgeLink
   // Light entities with send_from find the router at the controller (fastcon_route.h).
   void set_fastcon(fastcon::FastconController *f);
   Taken send_lamp(uint8_t light, const std::vector<uint8_t> &data, bool power, uint32_t &id) override;
+  void lamp_routed(uint8_t light) override { this->core_.watch(light); }
 #endif
   void on_link(bool up, const char *reason) override;
   void on_lamp_result(const LampSet &lamp, const char *result, const char *reason) override;

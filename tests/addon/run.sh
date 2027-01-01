@@ -21,11 +21,14 @@ timeout -k 5 120 python3 "$here/test_export.py"
 timeout -k 5 120 python3 "$here/test_tabs.py"
 timeout -k 5 120 python3 "$here/test_numbers.py"
 timeout -k 5 120 python3 "$here/test_one_lamp.py"
+timeout -k 5 120 python3 "$here/test_sender.py"
 timeout -k 5 120 python3 "$here/test_map.py"
 timeout -k 5 120 python3 "$here/test_satellite.py"
 timeout -k 5 120 python3 "$here/test_bluetooth.py"
 timeout -k 5 120 python3 "$here/test_offers.py"
+timeout -k 5 120 python3 "$here/test_firmware.py"
 timeout -k 5 120 python3 "$here/test_support.py"
+timeout -k 5 120 python3 "$here/test_start_over.py"
 timeout -k 5 300 python3 "$here/test_rekey.py"  # takes about 2 minutes
 if [ "$BROWSER_TESTS" = skip ]; then
   echo "browser tests left out on purpose (BROWSER_TESTS=skip)"
@@ -36,6 +39,7 @@ elif "$browser" -c 'import playwright' 2>/dev/null; then
   timeout -k 5 450 "$browser" "$here/test_browser_one_lamp.py"
   timeout -k 5 600 "$browser" "$here/test_browser_rekey.py"
   timeout -k 5 450 "$browser" "$here/test_browser_satellite.py"
+  timeout -k 5 300 "$browser" "$here/test_browser_start_over.py"
 else
   [ -z "$CI" ] || { echo "the browser tests cannot run: no Playwright for Python"; exit 1; }
   echo "!!!! BROWSER TESTS NOT RUN: $browser has no Playwright. Set PLAYWRIGHT_PYTHON to a Python that has it. !!!!" >&2

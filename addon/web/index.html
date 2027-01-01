@@ -24,6 +24,10 @@ addEventListener("error", e => {
 addEventListener("load", () => {
   if (!window.again) try { sessionStorage.removeItem("lampui-tries"); } catch { /* not allowed here */ }
 });
+// Who presses "Try again" begins anew, and does not wait as long as the page would by then.
+addEventListener("click", e => {
+  if (e.target.closest?.(".late a")) try { sessionStorage.removeItem("lampui-tries"); } catch { /* not allowed here */ }
+}, true);
 </script>
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">

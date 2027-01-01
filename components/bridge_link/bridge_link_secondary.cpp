@@ -61,7 +61,7 @@ void BridgeLinkSecondary::loop() {
   this->service_loop_(now);
   this->core_.loop(now);
   this->advert_loop_(now);
-  if (this->core_.linked() && now - this->rssi_at_ >= RSSI_INTERVAL_MS) {
+  if (this->core_.linked() && elapsed(now, this->rssi_at_) >= RSSI_INTERVAL_MS) {
     this->rssi_at_ = now;
     esp_ble_gap_read_rssi(this->conns_[this->core_.link_slot()].bda);
   }
@@ -85,9 +85,9 @@ void BridgeLinkSecondary::advert_loop_(uint32_t now) {
     this->was_free_ = true;
     this->free_at_ = now;
   }
-  if (now - this->free_at_ < ADVERT_SETTLE_MS)
+  if (elapsed(now, this->free_at_) < ADVERT_SETTLE_MS)
     return;
-  if (this->clear_advert_ && now - this->clear_at_ >= ADVERT_SETTLE_MS) {
+  if (this->clear_advert_ && elapsed(now, this->clear_at_) >= ADVERT_SETTLE_MS) {
     // Bluedroid starts the last advert again when a new connection fails at once. That can be a lamp frame that was
     // sent long ago, so whatever is on air now is ended.
     this->clear_advert_ = false;
@@ -100,7 +100,7 @@ void BridgeLinkSecondary::advert_loop_(uint32_t now) {
     this->stop_advert_();
     return;
   }
-  if (this->advertising_ && now - this->advert_at_ < ADVERT_REFRESH_MS)
+  if (this->advertising_ && elapsed(now, this->advert_at_) < ADVERT_REFRESH_MS)
     return;
   uint8_t data[3] = {2, ESP_BLE_AD_TYPE_FLAG, ESP_BLE_ADV_FLAG_BREDR_NOT_SPT};  // no name or service: the primary knows us
   esp_ble_adv_params_t params{};
@@ -136,9 +136,9 @@ void BridgeLinkSecondary::service_failed_(const char *step) {
 }
 
 void BridgeLinkSecondary::service_loop_(uint32_t now) {
-  if (this->service_ == Service::STARTING && now - this->service_at_ >= SERVICE_MAX_MS)
+  if (this->service_ == Service::STARTING && elapsed(now, this->service_at_) >= SERVICE_MAX_MS)
     return this->service_failed_("start");
-  if (this->service_ != Service::OFF || (this->service_tried_ && now - this->service_at_ < SERVICE_RETRY_MS))
+  if (this->service_ != Service::OFF || (this->service_tried_ && elapsed(now, this->service_at_) < SERVICE_RETRY_MS))
     return;
   this->service_tried_ = true;
   this->service_ = Service::STARTING;
@@ -402,7 +402,7 @@ void BridgeLinkSecondary::wifi_pause(int seconds) {
 
 void BridgeLinkSecondary::wifi_loop_(uint32_t now) {
 #ifdef USE_WIFI
-  if (this->wifi_pause_ == WifiPause::OFF && now - this->wifi_at_ >= this->wifi_ms_) {
+  if (this->wifi_pause_ == WifiPause::OFF && elapsed(now, this->wifi_at_) >= this->wifi_ms_) {
     this->wifi_pause_ = WifiPause::RETURNING;
     wifi::global_wifi_component->enable();
     ESP_LOGW(TAG, "Wi-Fi on again; restarting in %" PRIu32 " s unless it connects", WIFI_RETURN_S);

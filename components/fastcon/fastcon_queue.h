@@ -173,6 +173,8 @@ class CommandQueue {
   bool contains(const Frame &frame) const;
   // A packet naming this light has not been sent at all yet.
   bool unsent_for_light(uint8_t id) const;
+  // The same for a required one that is no selector: its power command.
+  bool power_unsent_for_light(uint8_t id) const;
 
   static constexpr uint32_t OLD_MS = 24 * 3600000u;
   void forget_old(uint32_t now);  // every OLD_MS

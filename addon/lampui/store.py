@@ -6,11 +6,12 @@ import logging
 import os
 import pathlib
 
-from . import imagery
+from . import imagery, sender
 from .effects import PRESETS, SPEED_MAX
 
 LOG = logging.getLogger("lampui.store")
-EMPTY = {"order": [], "numbers": {}, "kinds": {}, "prefixes": {}, "partners": {}, "stats": {}, "info": {}, "replies": {}, "asked": {},
+EMPTY = {"bridges": {},          # which bridges the page shows: "added" or "removed" (start_over.py). Empty: nobody has decided yet, so all of them
+         "order": [], "numbers": {}, "kinds": {}, "prefixes": {}, "partners": {}, "stats": {}, "info": {}, "replies": {}, "asked": {},
          "reports": {}, "earlier": {}, "entities": {}, "running": {}, "bluetooth": {},
          # One lamp at several bridges (twins.py): what the user said about two lights, the way to use if one was chosen, the way that is used and since when
          "same": {}, "pins": {}, "chosen": {},
@@ -93,8 +94,9 @@ def _report(value):
 
 
 def good_entity(value):
-    """Which lamps a light of a bridge stands for (esphome.fastcon_light_entity)."""
-    return (type(value) is dict and set(value) == {"group", "lights"} and type(value["group"]) is bool and type(value["lights"]) is list
+    """Which lamps a light of a bridge stands for (esphome.fastcon_light_entity). from, why: which bridge sends for it (sender.py); older firmware does not say it."""
+    return (type(value) is dict and {"group", "lights"} <= set(value) <= {"group", "lights", "from", "why"} and value.get("from") in (None, *sender.ROUTES)
+            and value.get("why") in (None, *sender.WHY) and type(value["group"]) is bool and type(value["lights"]) is list
             and 1 <= len(value["lights"]) <= MEMBERS_MAX and all(_whole(i, 1, 255) for i in value["lights"])
             and len(set(value["lights"])) == len(value["lights"]) and (value["group"] or len(value["lights"]) == 1))
 
@@ -106,7 +108,7 @@ def _running(value):
             and (value["look"] is None or type(value["look"]) is dict and "at" not in value["look"] and _look({**value["look"], "at": 0})))
 
 
-ENTRY = {"numbers": lambda v: _whole(v, 1, 255), "kinds": lambda v: v in ("lamp", "group"), "prefixes": _text, "partners": _text, "stats": _stats, "info": _info,
+ENTRY = {"bridges": lambda v: v in ("added", "removed"), "numbers": lambda v: _whole(v, 1, 255), "kinds": lambda v: v in ("lamp", "group"), "prefixes": _text, "partners": _text, "stats": _stats, "info": _info,
          "replies": lambda v: _look(v) and len(v) == 4, "asked": _look, "reports": _report, "earlier": _time, "entities": good_entity,
          "running": _running, "bluetooth": _text, "same": lambda v: v in ("same", "not"), "pins": _time, "chosen": _time, "places": good_place,
          "ground": good_spot, "moved": _time, "imagery": imagery.good_source}
@@ -165,7 +167,9 @@ class Store:
         if self.path:
             new = self.path.with_suffix(".new")
             try:
-                new.write_text(json.dumps(self.data), encoding="utf-8")
+                new.unlink(missing_ok=True)              # like the networks: only the add-on can read it
+                with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+                    file.write(json.dumps(self.data))
                 os.replace(new, self.path)
             except OSError as err:
                 LOG.warning("settings cannot be saved: %s", type(err).__name__)

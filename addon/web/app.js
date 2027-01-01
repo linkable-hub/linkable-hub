@@ -16,6 +16,7 @@ import {pairPage} from "./pair.js";
 import {forgetRekey, rekeyPage} from "./rekey.js";
 import {forgetMap, leaveMap, mapPage} from "./map.js";
 import {samePage} from "./same.js";
+import {forgetStartOver, nothingAdded, restorePage, startOverPage} from "./startover.js";
 import {forgetSupport, supportLink, supportPage} from "./support.js";
 
 const app = document.getElementById("app");
@@ -61,10 +62,12 @@ async function load() {
 }
 
 // again: what to do with a yes, if the add-on wants one first.
+// failed: gets the text of what went wrong, for a place of its own on the page.
 // again: sends it once more, with the lights of the question that the user said yes to.
-function post(path, data, done, atOnce, again) {
+function post(path, data, done, atOnce, again, failed = toast) {
   epoch++;
-  busy++;
+  const weight = ["lamp/sender", "way"].includes(path) ? 0 : 1;      // these wait for a bridge for seconds: neither commands nor the page wait for them
+  busy += weight;
   const ends = new AbortController();
   if (path === "shows/play") plays.add(ends);
   if (path === "shows/stop") {
@@ -90,18 +93,18 @@ function post(path, data, done, atOnce, again) {
         if (!alike.asked) confirmFirst(answer.ask.title, answer.ask.lines, answer.ask.yes, () => again(answer.ask.lights));     // once for a double tap
         alike.asked = true;
       }
-      else if (!response.ok) toast(answer.error || "That did not work.");
+      else if (!response.ok) failed(answer.error || "That did not work.");
       else {
         good = answer;
         if (done) toast(done(answer));
       }
     } catch {
-      if (!mine || mine.has(ends)) toast("The add-on did not answer.");
+      if (!mine || mine.has(ends)) failed("The add-on did not answer.");
     }
     clearTimeout(timer);
     mine?.delete(ends);
     if (again && !--alike.left) questions.delete(key);
-    busy--;
+    busy -= weight;
     epoch++;
     revision = "";
     return good;
@@ -157,7 +160,8 @@ const act = {
   bridge: data => post("bridge", data, () => "Saved in the add-on."),
   same: (pairs, same, confirm) => post("same", {pairs, same, ...confirm && {confirm}}, () => same ? "Now listed as one lamp." : same === false ? "Now listed as separate lamps." : "Undone.",
     false, confirm => act.same(pairs, same, confirm)),
-  way: (lamp, way) => post("way", {lamp, way}, () => "Saved in the add-on."),
+  sender: (lamp, bridge, failed) => post("lamp/sender", {lamp, bridge}, null, true, null, failed),
+  automatic: (lamp, failed) => post("way", {lamp, way: null}, null, true, null, failed),
 };
 
 // -- drawing --------------------------------------------------------------------------------------------------------------
@@ -166,11 +170,16 @@ function route() {
   const [, name, id, from] = location.hash.split("/");
   let lamp = "";
   try { lamp = decodeURIComponent(id || ""); } catch { /* not an address of ours */ }
+  if (view?.ready && !view.bridges.length && view.found.length && [undefined, "", "lights", "lamps", "groups", "effects", "shows"].includes(name)) {
+    const [href, , title] = NAV.find(([to]) => to === `#/${name}`) || NAV[0];
+    return [() => nothingAdded(title), "", href];
+  }
   const group = name === "lamp" && view?.lamps?.find(l => l.id === lamp && l.kind === "group");
   if (group) return [context => groupPage(context, group), lamp, "#/groups"];
   const parent = name === "lamp" && from && view?.lamps?.find(l => l.kind === "group" && encodeURIComponent(l.id) === from);
   if (parent) return [context => lampPage(context, lamp, `#/lamp/${from}`), lamp, "#/groups"];
   if (name === "groups") return [groupsPage, "", "#/groups"];
+  if (name === "start-over" || name === "restore") return [name === "restore" ? restorePage : startOverPage, "", "#/bridges"];
   if (name === "effects") return [effectsPage, "", "#/effects"];
   return name === "lamp" ? [lampPage, lamp, "#/lights"] : name === "several" ? [severalPage, "", "#/lights"] : name === "same" ? [samePage, "", "#/lights"] : name === "shows" ? [showsPage, "", "#/shows"]
     : name === "order" ? [orderPage, "", "#/shows"] : name === "bridges" ? [bridgesPage, "", "#/bridges"] : name === "networks" ? [networksPage, "", "#/bridges"]
@@ -257,6 +266,7 @@ addEventListener("hashchange", () => {
   forgetExport();
   forgetRekey();
   forgetSupport();
+  forgetStartOver();
   forgetMap();
   held = pressed = false;
   forgetColors();

@@ -9,7 +9,7 @@ import re
 import secrets
 
 from .calls import Call
-from .pairing import Problem, kind_text
+from .pairing import APART, Problem, kind_text
 
 SENSOR = "FastCon pairing offers"
 MODE, ACCEPT, IGNORE = "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore"
@@ -66,6 +66,8 @@ class Offers:
 
     async def accept(self, bridge, handle, number, name):
         own, device_id = self._find(bridge, handle)[:2]
+        if self.hub.there().apart(bridge):
+            raise Problem(APART)
         if number != own and number in self.hub.pairing.used_at(bridge):
             raise Problem(f"Number {number} is in use on this bridge. Choose a free number.")
         await self._call(bridge, ACCEPT, lamp=device_id, light_id=number, name=name)

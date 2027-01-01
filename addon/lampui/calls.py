@@ -49,12 +49,14 @@ class Allowed:
     pair: tuple | None = None            # (action name prefix, lamp number, device ID) that may be paired right now
     force: bool = False                  # that lamp keeps its number, which the bridge has with another key
     offer: tuple | None = None           # (action name prefix, device ID) of the offered lamp the user has just answered
+    devices: frozenset = frozenset()     # (light, its own device) for every light whose area Home Assistant keeps at that device; never a bridge
     key: Call | None = field(default=None, repr=False)      # the one call about keys that may be made right now
 
 
 @dataclass(frozen=True)
 class AreaChange:
-    """The only thing the add-on may change in Home Assistant's registry: which area a light is in. None: no area of its own."""
+    """The only thing the add-on may change in Home Assistant's registry: which area a light is in, or the lamp's own device
+    if the light has no name of its own. None: no area of its own."""
     entity_id: str
     area_id: str | None
 
@@ -91,6 +93,8 @@ BRIDGE_ACTIONS = {
                        "speed": _int(1, SPEED_MAX), "jump": lambda v: v is False},
     # Ends the resending of an older command at a bridge, before another bridge changes the lamp. Sends nothing to a lamp.
     "fastcon_delivery_cancel": {"light_ids": _light_ids},
+    # Which of two linked bridges sends for a light (sender.py). Sends nothing to a lamp.
+    "fastcon_send_from": {"light_id": _int(1, 255), "from": lambda v: type(v) is str and v in ("this", "other", "default")},
     "lamp_show_pick": {"show": _int(0, SHOWS_MAX), "hold_s": _int(0, 60)},
     "lamp_show_stop": {"hold_s": _int(0, 60)},
     "light_show_stop": {},       # only stopping: light_show_start is not here
@@ -148,7 +152,8 @@ def check_area(change, allowed):
         raise Refused("light")
     if change.area_id is not None and (type(change.area_id) is not str or change.area_id not in allowed.areas):
         raise Refused("area")
-    return {"entity_id": change.entity_id, "area_id": change.area_id}
+    device = dict(allowed.devices).get(change.entity_id)
+    return {"entity_id": change.entity_id, **({"device_id": device} if device else {}), "area_id": change.area_id}
 
 
 def _check_light(call, allowed):

@@ -230,6 +230,49 @@ closer. In October 2026 @teskanoo
 [showed in the Home Assistant forum](https://community.home-assistant.io/t/473486/149) that groups of only odd or
 only even lamps work too. App analysis then showed why: the field is a start ID plus a bitmap. Thanks to both.
 
+### A device for each lamp
+
+Home Assistant puts the bridge's name in front of its lights: "Garden bridge Mailbox". If each lamp is a device of its own, it is just "Mailbox", with
+its own page and area. That is an ESPHome feature, and works for groups too:
+
+```yaml
+esphome:
+  name: garden-bridge
+  devices:
+  - id: lamp_mailbox
+    name: "Mailbox"
+    relation: via          # ESPHome 2026.12 or newer needs this line; older versions refuse it
+
+light:
+- platform: fastcon
+  controller_id: fastcon_controller
+  light_id: 1
+  name: None               # it takes the name of its device
+  device_id: lamp_mailbox
+  light_type: rgbw
+```
+
+Use `via`, not `child`: with `child` the bridge's name gets into the entity IDs, and the add-on doesn't find the lamps.
+
+**Do you have the lights in Home Assistant already? Don't change all of this in one flash.** Home Assistant would take them for new lights: the names, areas and
+labels you gave them there are lost, and automations can point to entities that are gone. Do it in two flashes:
+
+1. Make a backup of Home Assistant, and write down the names and areas you gave the lights there.
+2. Add `devices:`, and `device_id:` to each light. **Every light keeps its `name:`, exactly as it was. Give each device exactly
+   that same name, letter for letter:** in step 4 Home Assistant finds the light by it. If you want another name, set it in step 3. Flash, wait until Home Assistant
+   shows the bridge online with all its lights, and then about 3 more minutes. Names look doubled now ("Mailbox Mailbox"); that is normal.
+3. In Home Assistant, open the device of each lamp. Give it the area, and your own name if you had one. If you are asked whether to rename the entity IDs
+   too, say no. Then take the name and the area off the light itself.
+4. Change each `name:` to `name: None`, flash again, and wait the same way.
+
+Entity IDs, labels and history stay. An automation that uses the bridge as a *device*, or its area, no longer reaches the lamps: choose the lamps there.
+
+**To go back,** don't flash the old config right after step 2 or 4: Home Assistant deletes the lights together with their devices. First flash the config of step 2, and put
+names and areas back on the lights. Then flash it without `device_id:` but still with `devices:`, and only then the old one.
+Wait after each flash as in step 2.
+
+Tried with Home Assistant 2026.12.4 and a simulated bridge with made-up lights (ESPHome 2026.12.3), not with a real bridge.
+
 ### Lamp slots
 
 **Not yet tried on real lamps or on a real ESP32.** This version was tested with the host tests. An earlier one also with ESPHome's
@@ -1571,7 +1614,8 @@ data:
   object_id: kitchen
   group: "true"
   light_ids: "7,11,12"
-  sub_device: "0"
+  send_from: ""
+  send_from_why: group
 ```
 
 | Field | Meaning |
@@ -1581,6 +1625,8 @@ data:
 | `sub_device` | `"0"`: the light belongs to the bridge itself. Else ESPHome's number of the sub-device (`devices:`) it is on, as for a lamp in a [lamp slot](#lamp-slots), whose light is always named `Light`. New after 0.1.0 |
 | `group` | `"true"`: one light for several lamps (`light_ids:`). `"false"`: one lamp (`light_id:`) |
 | `light_ids` | always text: one number, or several with commas and no spaces, lowest first |
+| `send_from` | with [two linked bridges](../BRIDGE_LINK.md#change-it-without-a-new-build), the one that is chosen to send this light's commands: `this` bridge or the `other` one. Empty: can't be chosen. New after 0.1.0, as is the next one |
+| `send_from_why` | why not: `no_link` (this bridge isn't the primary of a link), `lamp_type` or `group`. Else empty |
 
 - **To find the entity:** among the light entities of the device `device_id`, look at the unique ID. Current Home Assistant
   versions write `MAC/`, the `sub_device`, `/light/` and the `name`, older ones `MAC-light-` and the `object_id`. The entity ID can't be

@@ -88,7 +88,7 @@ bool BridgeLinkPrimary::fastcon_pairs_() const {
 
 void BridgeLinkPrimary::step_done_(uint32_t now) {
   if (this->step_ < STEPS)
-    this->step_ms_[this->step_++] = now - this->step_at_;
+    this->step_ms_[this->step_++] = elapsed(now, this->step_at_);
   this->step_at_ = now;
 }
 
@@ -122,7 +122,7 @@ void BridgeLinkPrimary::ended_(const char *why, bool at_once) {
   this->was_linked_ = false;
   this->core_.on_disconnected(0);
   if (linked)
-    this->backoff_.link_ended(now - this->linked_at_, now);
+    this->backoff_.link_ended(elapsed(now, this->linked_at_), now);
   else if (at_once && !this->at_once_)
     this->backoff_.yielded(now);  // says nothing about the secondary: soon again, once
   else if (unopened)
@@ -157,7 +157,7 @@ void BridgeLinkPrimary::cleanup_start_(uint32_t now) {
 }
 
 void BridgeLinkPrimary::cleanup_loop_(uint32_t now) {
-  if (this->cleanups_ == 0 || now - this->cleanup_at_ < CLEANUP_MS)
+  if (this->cleanups_ == 0 || elapsed(now, this->cleanup_at_) < CLEANUP_MS)
     return;
   this->cleanups_--;
   this->cleanup_at_ = now;
@@ -218,13 +218,13 @@ void BridgeLinkPrimary::loop() {
   const bool scan = this->fastcon_scans_();
   if (scan)
     this->scan_at_ = now;
-  else if (now - this->scan_at_ >= SCAN_QUIET_MS)
+  else if (elapsed(now, this->scan_at_) >= SCAN_QUIET_MS)
     this->waiting_ = false;
   // Listens before it don't count for a pairing: every one gets the full wait.
   if (!this->fastcon_pairs_())
     this->no_pairing_at_ = now;
-  const bool pairing_first = now - this->no_pairing_at_ < SCAN_WAIT_MAX_MS && this->fastcon_pairs_();
-  const uint32_t in_state = now - this->state_at_;
+  const bool pairing_first = elapsed(now, this->no_pairing_at_) < SCAN_WAIT_MAX_MS && this->fastcon_pairs_();
+  const uint32_t in_state = elapsed(now, this->state_at_);
   switch (this->state_) {
     case State::OFF:
     case State::IDLE: {
@@ -233,7 +233,7 @@ void BridgeLinkPrimary::loop() {
       // Wait (without counting it as a failure) for a quiet radio.
       if (scan)
         this->wait_for_scan_(now);
-      this->ignore_scan_ = this->waiting_ && now - this->wait_since_ >= SCAN_WAIT_MAX_MS;
+      this->ignore_scan_ = this->waiting_ && elapsed(now, this->wait_since_) >= SCAN_WAIT_MAX_MS;
       if (this->busy_() || !this->advertiser_free_() || (scan && !this->ignore_scan_) || pairing_first)
         return;
       if (this->state_ == State::OFF) {
@@ -265,7 +265,7 @@ void BridgeLinkPrimary::loop() {
         this->setup_failed_("its link service was not ready in time", true);
       return;
     case State::READY:
-      if (now - this->rssi_at_ >= RSSI_INTERVAL_MS && this->core_.linked()) {
+      if (elapsed(now, this->rssi_at_) >= RSSI_INTERVAL_MS && this->core_.linked()) {
         this->rssi_at_ = now;
         esp_ble_gap_read_rssi(this->secondary_);
       }
@@ -319,7 +319,7 @@ void BridgeLinkPrimary::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt
       if (param->open.status != ESP_GATT_OK) {
         this->code_ = param->open.status;
         this->go_(State::IDLE);
-        const bool at_once = now - this->step_at_ < AT_ONCE_MS;
+        const bool at_once = elapsed(now, this->step_at_) < AT_ONCE_MS;
         this->cleanup_start_(now);  // always: in a slow main loop a failure at once does not look like one
         this->ended_(at_once ? "refused at once, an earlier connection may still be ending"
                              : "the secondary did not answer", at_once);
@@ -553,7 +553,8 @@ fastcon::LampLink::Taken BridgeLinkPrimary::send_lamp(uint8_t light, const std::
   const uint32_t now = millis();
   // The secondary remembers on and off by itself, and what it knows may be older than what this bridge knows. After a
   // cancel its next "on" carries the power command. That message is as old as the link, so any version understands it.
-  if (power)
+  // The same if this bridge still has the power command in its own queue: it ends below.
+  if (power || (l.on && this->fastcon_->power_unsent(light)))
     this->core_.cancel(light, now);
   if (this->core_.lamp_set(l, now, &id) != nullptr)
     return this->core_.linked() ? Taken::BUSY : Taken::DOWN;
