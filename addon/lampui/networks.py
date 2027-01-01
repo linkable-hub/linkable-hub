@@ -297,6 +297,20 @@ def _read(data):
     return networks, pending
 
 
+def saved_form(networks):
+    """These networks as in the add-on's own file, for a backup. With their keys."""
+    return _out({n.id: n for n in networks}, None)
+
+
+def from_backup(data):
+    """The networks in a backup, read as strictly as the add-on's own file. Raises ValueError. A backup is never made while a lamp is paired or a key is changed."""
+    _need(type(data) is dict and type(data.get("version")) is int and 1 <= data["version"] <= VERSION)
+    networks, pending = _read(data)
+    keys = [n.key for n in networks.values() if n.key]
+    _need(pending is None and not any(n.change for n in networks.values()) and len(set(keys)) == len(keys))
+    return list(networks.values())
+
+
 def _sorted(lamps):
     return tuple(sorted(lamps, key=lambda l: l.number))
 
@@ -425,6 +439,37 @@ class Networks:
         other = copy.copy(self)
         other.path = None
         return other
+
+    def forget_all(self):
+        """Forgets every network with its key."""
+        self._quiet()
+        self._save({}, None)
+
+    def add_again(self, networks):
+        """Adds the networks of a backup, all or none. One that is here already, with the same ID or a key of it, stays as it is. Returns those that were added."""
+        self._quiet()
+        keys = {k for n in self._networks.values() for k in n.keys}
+        new = {n.id: n for n in networks if n.id not in self._networks and not keys & set(n.keys)}
+        if len(self._networks) + len(new) > MAX_NETWORKS:
+            raise NotSaved(f"The add-on keeps at most {MAX_NETWORKS} networks.")
+        if new:
+            self._save({**self._networks, **new}, None)
+        return list(new.values())
+
+    def back_to(self, networks):
+        """Puts back what all() returned before a step that failed. Whether it could be saved, too; in memory it is there in any case."""
+        self._networks = {n.id: n for n in networks}
+        self.revision += 1
+        try:
+            self._save(self._networks, None)
+        except NotSaved:
+            return False
+        return True
+
+    def _quiet(self):
+        self.settle()
+        if self.pending or any(n.change for n in self._networks.values()):
+            raise NotSaved("A lamp is being paired, or a key is being changed. Finish that first.")
 
     def _save(self, networks, pending):
         if self.locked:

@@ -24,6 +24,7 @@ from .offers import Offers
 from .pairing import Pairing, kind_text
 from .picture import Picture
 from .rekey import Rekey
+from .start_over import StartOver
 from .store import VERDICTS, good_entity, good_spot
 from .twins import pair
 
@@ -110,6 +111,7 @@ class Hub:
 
     def __init__(self, store, show_prefix="", networks=None, history=None):
         self.store = store
+        self.registry = None         # what Home Assistant last told of our bridges, to see them anew when the user adds or removes one
         self.picture = Picture()     # of the property, for the network map
         self.house = None             # where Home Assistant says that the house is: the start of the satellite map. Never saved
         self.history = history or History()
@@ -117,6 +119,7 @@ class Hub:
         self.pairing = Pairing(self)
         self.offers = Offers(self)
         self.rekey = Rekey(self)
+        self.start_over = StartOver(self)
         self.steps = []              # long steps of requests, for the page: [{"id", "working", and at the end "answer" or "error"}] (network_api.py)
         self.show_prefix = show_prefix
         self.world = None
@@ -981,6 +984,7 @@ class Hub:
             if isinstance(own, str) and 0 < len(own) <= 200:
                 self.store["entities"][world.told_key(device_id, form, sub, own)] = entry
                 self.store.dirty = True
+        self.start_over.settle_numbers(device_id)
 
     def _heard_before(self, device_id, number, told):
         """A bridge forgets its counts when it restarts, but not hearing a lamp since then is not the same as never. told: what new words replace."""
@@ -1078,7 +1082,7 @@ class Hub:
     def near(self, bridge):
         """The bridge and its partner, now or before. None: nobody knows the bridge here, so it can be any."""
         there, store = self.world, self.store
-        if bridge not in (there.bridges if there else {*store["partners"], *(k.rpartition("/")[0] for t in TOLD for k in store[t])}):
+        if bridge not in ({*there.bridges, *there.found} if there else {*store["partners"], *(k.rpartition("/")[0] for t in TOLD for k in store[t])}):
             return None
         return {bridge, store["partners"].get(bridge), *(there.network(bridge) if there else ())} - {None}
 
@@ -1169,7 +1173,7 @@ class Hub:
             return {"ready": self.world is not None, "preview": self.preview, "now": now, "networks": self._networks_view(), "steps": self.steps,
                     "map": {**netmap.view(self.world, self.store, now, changes), "picture": self.picture.about, "satellite": self._satellite()} if self.world else None,
                     "networksProblem": self.networks.locked and {"text": self.networks.locked, "startOver": self.networks.damaged},
-                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges()} if self.world else {})}
+                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), "startOver": self.start_over.view(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges()} if self.world else {})}
         finally:
             self.looking = False
 
@@ -1202,11 +1206,11 @@ class Hub:
 
     def _lamps_with_a_light(self):
         """The numbers of all lamps that some bridge has a light for: as the bridges told it, and also as the user typed it.
-        None: not sure, because a light never told which lamps it stands for, or is switched off in Home Assistant."""
+        None: not sure, because a light never told which lamps it stands for, is switched off in Home Assistant, or is at a bridge that is not added."""
         there = self.world
         lights = [i for i in there.lamps if i not in there.bluetooth]
         told = [t for i in lights if (t := there.reported(i, self.store)) or not there.only_switches(i)]
-        if there.disabled or not all(told):
+        if there.disabled or any(f["lamps"] and not f["bluetooth"] for f in there.found.values()) or not all(told):
             return None
         return {n for t in told for n in t["lights"]} | {self.store["numbers"].get(i) for i in lights} - {None}
 
@@ -1227,7 +1231,7 @@ class Hub:
         # mark: the page sends it back with a yes, which is only good for what it has shown
         view = [{**n, "mark": hashlib.sha256(json.dumps(n).encode()).hexdigest()[:16]} for n in view]
         return [{**v, "change": n.change and self.rekey.view(n), "flash": sorted((
-            {"id": b, "name": self.bridge_name(b) or "A bridge that is gone", "got": number is not None, "several": self.rekey.several(b, number)} for b, number in n.flash.items()), key=lambda b: b["name"])}
+            {"id": b, "name": self.world.told_name(b) if self.world else "A bridge that is gone", "got": number is not None, "several": self.rekey.several(b, number)} for b, number in n.flash.items()), key=lambda b: b["name"])}
             for v, n in zip(view, self.networks.all())]
 
     def network_mark(self, network_id):
@@ -1253,6 +1257,33 @@ class Hub:
         for key in self.world.forgotten(self.store):
             del self.store["entities"][key]
             self.store.dirty = True
+
+    def _see(self, devices, entities, states, areas, services, scripts):
+        """What Home Assistant told: the bridges, their lamps and the rest."""
+        ours = [e for e in entities if e.get("platform") == "esphome" or world.bluetooth_lamp(e.get("unique_id"))]
+        there = {e.get("device_id") for e in ours}
+        self.registry = [d for d in devices if d["id"] in there], ours, areas, services, scripts
+        self._new_world(states)
+
+    def see_again(self):
+        """The same after the user has added or removed a bridge. At once: a command that waits is checked against this."""
+        if self.world:
+            self._new_world(self.world.states)
+
+    def _new_world(self, states):
+        devices, entities, areas, services, scripts = self.registry
+        self.world = world.World(devices, entities, states, areas, services, scripts, self.show_prefix, self.store["prefixes"], self.store["bridges"])
+        self.start_over.know_bridges()
+        self.start_over.settle_numbers()
+        self.pairing.forget_wrong_partners()
+        self._keep_states()
+        self.world.changes = self.changes
+        self._look_at_lists()
+        self.history.loaded(self.world)
+        self._know_own_lights()
+
+    def _keep_states(self):
+        pass
 
     def _look_at_lists(self):
         self.world.listed = self.listed
@@ -1301,17 +1332,16 @@ class FixtureHub(Hub):
         self.house = home_of(raw["states"])
         if "settings" in raw:
             store.load(raw["settings"])
-        services = raw.get("esphome_services") or {}
-        self.world = world.World(raw["devices"], raw["entities"], {s["entity_id"]: s for s in raw["states"]}, raw["areas"],
-                                 list(services), raw.get("script_services"), show_prefix, store["prefixes"])
-        self.world.changes = self.changes
-        self._look_at_lists()
-        self.history.loaded(self.world)
-        self._know_own_lights()
+        self._see(raw["devices"], raw["entities"], {s["entity_id"]: s for s in raw["states"]}, raw["areas"],
+                  list(raw.get("esphome_services") or {}), raw.get("script_services"))
         self.offering = raw.get("offering", [])      # made-up lamps that wait to be paired
         self.pairs = 0
         self.keys, self.key_lights = {}, {}          # bridge -> what it would have in its key ring, and which lamp is on which key
-        for event in raw.get("events", []):
+        self.events = raw.get("events", [])
+        self._tell(self.events)
+
+    def _tell(self, events):
+        for event in events:
             self.on_event(event["type"], event["data"], now_ms() - round(event.get("ago_s", 0) * 1000))
 
     @staticmethod
@@ -1355,6 +1385,9 @@ class FixtureHub(Hub):
             self._pair(call)
         elif call.service.endswith(("_fastcon_pairing_mode", "_fastcon_offer_accept", "_fastcon_offer_ignore")):
             self._offer(call)
+        elif call.service.endswith("_fastcon_lamp_report"):
+            bridge = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_fastcon_lamp_report")
+            self._tell(e for e in self.events if e["type"] in ("esphome.fastcon_light_entity", "esphome.fastcon_lamp_report") and e["data"].get("device_id") == bridge)
         else:
             self._key(call)
 
@@ -1638,14 +1671,7 @@ class LiveHub(Hub):
         devices = await self._read("config/device_registry/list")
         entities = await self._read("config/entity_registry/list")
         areas = await self._read("config/area_registry/list")
-        self.world = world.World(devices, entities, {s["entity_id"]: s for s in states}, areas,
-                                 list(services.get("esphome", {})), services.get("script"), self.show_prefix, self.store["prefixes"])
-        # Only our own entities stay in memory.
-        self.world.states = {k: v for k, v in self.world.states.items() if self.world.relevant(k)}
-        self.world.changes = self.changes
-        self._look_at_lists()
-        self.history.loaded(self.world)
-        self._know_own_lights()
+        self._see(devices, entities, {s["entity_id"]: s for s in states}, areas, list(services.get("esphome", {})), services.get("script"))
         self._forget_old_names()
         self.loading, backlog, self.backlog = False, self.backlog, []
         for kind, data, at in backlog:
@@ -1653,6 +1679,10 @@ class LiveHub(Hub):
         self.pairing.look()
         self.trouble = None
         LOG.info("%d bridges, %d lights", len(self.world.bridges), len(self.world.lamps))
+
+    def _keep_states(self):
+        """Only our own entities stay in memory."""
+        self.world.states = {k: v for k, v in self.world.states.items() if self.world.relevant(k)}
 
     def _on_ha_event(self, event):
         kind, data = event["event_type"], event["data"]

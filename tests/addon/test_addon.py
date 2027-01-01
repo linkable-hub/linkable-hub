@@ -1236,7 +1236,7 @@ class Rest(unittest.TestCase):
 
     def test_store_leaves_out_what_makes_no_sense(self):
         look = {"on": True, "brightness": 5, "color": {"rgb": [1, 2, 3]}, "at": 5}
-        good = {"order": ["light.a"], "numbers": {"light.a": 4}, "kinds": {"light.b": "group"}, "prefixes": {"d": "p"}, "partners": {"d": "e"},
+        good = {"bridges": {"d": "added", "e": "removed"}, "order": ["light.a"], "numbers": {"light.a": 4}, "kinds": {"light.b": "group"}, "prefixes": {"d": "p"}, "partners": {"d": "e"},
                 "stats": {"d/1": {"rssi": [-9, -8, -7], "heardAt": None, "queries": 1, "answered": 0, "rate": None, "at": 5}},
                 "info": {"d/1": {"type": None, "version": "1", "caps": None, "group": 0, "at": 5}}, "replies": {"light.a": look},
                 "asked": {"light.a": {"on": False, "at": 5}, "light.b": {**look, "color": {"white": True, "kelvin": 3000}}},
@@ -1258,7 +1258,7 @@ class Rest(unittest.TestCase):
                 hub = hubs.FixtureHub(Store(), raw, "garden")
                 self.assertEqual(len(hub.view()["lamps"]), 9, (key, wrong))
                 self.assertFalse(any(l["name"].startswith("light.") for l in hub.view()["lamps"]), (key, wrong))   # none went blank
-        odd = {"numbers": [0, 256, True, "4", None, 1.0], "kinds": ["pair", None, [], 1], "prefixes": [None, 1, []],
+        odd = {"bridges": [None, True, "maybe", {}], "numbers": [0, 256, True, "4", None, 1.0], "kinds": ["pair", None, [], 1], "prefixes": [None, 1, []],
                "stats": [None, [], {}, {"at": 5}, {**good["stats"]["d/1"], "rssi": [1, 2]}, {**good["stats"]["d/1"], "queries": "many"}],
                "info": [None, {}, {**good["info"]["d/1"], "version": 5}, {**good["info"]["d/1"], "type": "x"}],
                "replies": [None, {}, {"on": True, "at": 5}, {**look, "brightness": 0}, {**look, "color": {"rgb": [None, 1, 2]}}],

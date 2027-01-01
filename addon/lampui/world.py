@@ -180,14 +180,16 @@ def channel(value):
 class World:
     """Home Assistant's registries and states, seen from the bridges."""
 
-    def __init__(self, devices, entities, states, areas, services, scripts=None, show_prefix="", prefixes=None):
-        """services: names in the esphome domain. scripts: script name -> {"description": ...}, if known."""
+    def __init__(self, devices, entities, states, areas, services, scripts=None, show_prefix="", prefixes=None, added=None):
+        """services: names in the esphome domain. scripts: script name -> {"description": ...}, if known.
+        added: device id -> "added" or "removed" (store.py); without it every bridge counts as added."""
         self.areas = {a["area_id"]: a["name"] for a in areas}
         self.services = frozenset(services)
         self.script_texts = scripts or {}
         self.show_prefix = show_prefix
         self.states = {k: v for k, v in states.items() if good_state(v)}    # entity_id -> state object; the hub keeps it up to date
         self.bridges = {}            # device id -> device
+        self.found = {}              # device id -> what is known of a bridge that the user has not added. Nothing else in here knows of it
         self.prefix = {}             # device id -> name prefix of its actions
         self.free_prefixes = []
         self.lamps = {}              # entity id -> registry entry
@@ -204,6 +206,9 @@ class World:
         self.disabled = set()        # bridges with a light that is switched off in Home Assistant, also if the whole bridge is
         self.refs = {}               # device id -> what names each of its lights, see light_ref()
         self._read(devices, entities, prefixes or {})
+        for bridge in [b for b in self.bridges if not self._is_added(b, added or {})]:
+            self._set_aside(bridge)
+        self.found_entities = {e for f in self.found.values() for e in f["entities"]}
         for entity_id, entity in self.lamps.items():
             self.lights_of.setdefault(entity["device_id"], []).append(entity_id)
 
@@ -212,10 +217,14 @@ class World:
         esphome = [e for e in entities if e.get("platform") == "esphome" and not e.get("disabled_by") and e.get("device_id")]
         marked = {e["device_id"] for e in esphome if e.get("original_name") in BRIDGE_SENSORS}
         with_entities = {e["device_id"] for e in esphome}
+        # Also with a sensor that is switched off in Home Assistant: the link itself goes on
+        self.linked = {e["device_id"] for e in entities if e.get("platform") == "esphome" and e.get("original_name") == "Bridge link" and e.get("device_id")}
+        named = {slug(d.get("name")) for d in devices if d["id"] in marked}        # only bridges: a lamp with its own device can have any name
         for device in devices:
             key = device["id"]
             name = slug(device.get("name"))
-            prefix = name if name in found else chosen.get(key) if chosen.get(key) in found else None
+            kept = chosen.get(key)                               # from when its name did not tell. By now it can be the name of another bridge
+            prefix = name if name in found else kept if kept in found and kept not in named else None
             if key in marked or (key in with_entities and prefix):
                 self.bridges[key] = device
                 self.sensors[key] = {}
@@ -244,6 +253,23 @@ class World:
                 self.lamps[entity["entity_id"]] = entity
             else:
                 self.sensors[entity["device_id"]][entity.get("original_name")] = entity["entity_id"]
+
+    def _is_added(self, bridge, added):
+        """The lights of this computer's Bluetooth are the add-on's own, because the user turned that on: they count until the user removes them."""
+        return not added or added.get(bridge) == "added" or bridge not in added and self.own_radio(bridge)
+
+    def _set_aside(self, bridge):
+        """Home Assistant has this bridge, and the user has not added it: it is only shown as found. No lamp, no action and no event of it counts."""
+        own = self.own_radio(bridge)
+        lamps = [i for i, l in self.lamps.items() if l["device_id"] == bridge]
+        sensors = self.sensors.pop(bridge)
+        self.found[bridge] = {"device": self.bridges.pop(bridge), "bluetooth": own, "lamps": len(lamps), "role": self._role(bridge),
+                              "entities": [*sensors.values(), *lamps]}
+        for i in lamps:
+            del self.lamps[i]
+            self.bluetooth.pop(i, None)
+        self.prefix.pop(bridge, None)            # it is not free either: free_prefixes was made with it
+        self.refs.pop(bridge, None)
 
     def _read_bluetooth(self, devices, entities):
         """The add-on's own lights. Their device takes the place of a bridge."""
@@ -420,7 +446,7 @@ class World:
                        devices=frozenset((i, self.lamps[i]["sub_device"]["id"]) for i in self.lamps if self.is_its_device(i)))
 
     def relevant(self, entity_id):
-        return entity_id in self.lamps or entity_id in self.watched_sensors() or self._own_script(entity_id) is not None
+        return entity_id in self.lamps or entity_id in self.watched_sensors() or entity_id in self.found_entities or self._own_script(entity_id) is not None
 
     def watched_sensors(self):
         return {e for sensors in self.sensors.values() for e in sensors.values()}
@@ -431,6 +457,33 @@ class World:
         device = self.bridges[device_id]
         return device.get("name_by_user") or device.get("name") or "Bridge"
 
+    def apart(self, device_id):
+        """{"names": of the bridges that the user has not added and that can be the other end of this one's link, "sure": whether it is that one}, or None."""
+        names = sorted(self.found_name(b) for b in self.ends(device_id) if b in self.found)
+        return {"names": names, "sure": self.other_end(device_id) is not None} if names else None
+
+    def found_name(self, device_id):
+        device = self.found[device_id]["device"]
+        return str(device.get("name_by_user") or device.get("name") or "Bridge")
+
+    def told_name(self, device_id):
+        """The name for a list: also of a bridge that is not added, or not there any more."""
+        if device_id in self.found:
+            return f"{self.found_name(device_id)} (not added)"
+        return self.bridge_name(device_id) if device_id in self.bridges else "A bridge that is gone"
+
+    def found_view(self):
+        """The bridges that Home Assistant has and the user has not added."""
+        def one(device_id):
+            f = self.found[device_id]
+            states = [self.states[e]["state"] != "unavailable" for e in f["entities"] if e in self.states]
+            return {"id": device_id, "name": self.found_name(device_id), "model": text_or_none(f["device"].get("model")), "online": any(states) if states else None,
+                    "lamps": f["lamps"], "bluetooth": f["bluetooth"]}
+
+        def blank(device_id):
+            return {"id": device_id, "name": "Bridge", "model": None, "online": None, "lamps": 0, "bluetooth": False}
+        return sorted((self._safely(lambda b=b: one(b), blank, b) for b in self.found), key=lambda b: b["name"].lower())
+
     def has_link(self, device_id):
         return "Bridge link" in self.sensors[device_id]
 
@@ -440,15 +493,25 @@ class World:
         return [device_id, other] if other else [device_id]
 
     def partner(self, device_id):
-        """The other end of the bridge link, if there is no doubt. A bridge does not tell which one it is linked to, so with more
-        than two linked bridges, or two in the same role, nobody can say."""
-        linked = [b for b in self.bridges if self.has_link(b)]
-        if device_id not in linked or len(linked) != 2:
-            return None
-        roles = [self._role(b) for b in linked]
-        if None not in roles and roles[0] == roles[1]:
-            return None
-        return linked[1 - linked.index(device_id)]
+        """The other end of the bridge link, if there is no doubt and the user has added it."""
+        other = self.other_end(device_id)
+        return other if other in self.bridges else None
+
+    def links(self):
+        """Every bridge with a link -> its role, or None. Also those that are not added, or whose sensor of the link is switched off: a link does not end
+        when the user removes a bridge from the page."""
+        return {**{b: self._role(b) for b in self.bridges if b in self.linked}, **{b: f["role"] for b, f in self.found.items() if b in self.linked}}
+
+    def ends(self, device_id):
+        """The bridges that can be the other end of this one's link."""
+        links = self.links()
+        return [b for b, role in links.items() if b != device_id and (None in (role, links[device_id]) or role != links[device_id])] if device_id in links else []
+
+    def other_end(self, device_id):
+        """The one that surely is, added or not. A bridge does not tell which one it is linked to, so with more than two linked bridges, or two
+        in the same role, nobody can say."""
+        ends = self.ends(device_id)
+        return ends[0] if ends and len(self.links()) == 2 else None
 
     def _role(self, device_id):
         prefix = self.prefix.get(device_id)
@@ -494,7 +557,7 @@ class World:
             other = self.partner(device_id)
             link = {
                 "up": None if up is None else up == "on",
-                "to": self.bridge_name(other) if other else None,
+                "to": self.bridge_name(other) if other else None, "apart": self.apart(device_id),
                 "rssi": number_or_none(self._sensor(device_id, "Bridge link RSSI")[0]),
                 "heardAt": round(at - seconds * 1000) if at is not None and seconds is not None else None,
                 "sent": number_or_none(self._sensor(device_id, "Bridge link messages sent")[0]),
@@ -1004,14 +1067,18 @@ class World:
 
     def stop_script(self):
         script = f"script.{self.show_prefix}_show_stop"
-        return script if self.show_prefix and self._usable(script) else None
+        return script if self.show_prefix and self._usable(script) and not self._empty() else None
+
+    def _empty(self):
+        """There are bridges, and the user has added none: then the scripts that play shows on them are not for this page either."""
+        return bool(self.found) and not self.bridges
 
     def _usable(self, script):
         return script in self.states and self.states[script]["state"] not in ("unavailable", "unknown")
 
     def show_scripts(self):
         """script entity -> show key, without the one that stops."""
-        found = {i: self._own_script(i) for i in self.states}
+        found = {i: self._own_script(i) for i in self.states if not self._empty()}
         return {i: key for i, key in found.items() if key not in (None, "stop")}
 
     def show_bridge(self):
@@ -1076,6 +1143,7 @@ class World:
             "canStop": bool(self.stop_script() or self.stop_actions() or self.show_scripts()),
             "order": self.order(store), "orderSaved": bool(store["order"]),
             "bridges": [self._safely(lambda b=b: self.bridge_view(b), self._blank_bridge, b) for b in self.bridges],
+            "found": self.found_view(),
         }
 
     @staticmethod

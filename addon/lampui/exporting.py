@@ -18,6 +18,7 @@ from . import brmesh, version
 from .networks import LAMP_STATES, LIGHT_TYPES, MAX_NETWORKS, Change, KeyNumbers, Lamp, Removed, Unsure
 
 FORMAT = "linkable-hub-networks"
+BACKUP = "linkable-hub-backup"             # backup.py
 VERSION = 1
 MAX_TEXT = 1024 * 1024
 # scrypt's cost: 32 MB and well under a second on a small computer, with passwords that are not short. A file with other numbers is refused:
@@ -82,7 +83,7 @@ def write(networks, bridge_name, keys=True, password=None, secret=()):
                                for k, u in sorted(n.unsure.items()))]} for n in networks]}
     text = json.dumps(data, indent=1)
     if password is not None:
-        text = json.dumps(_locked(text, password), indent=1)
+        text = json.dumps(locked(text, password), indent=1)
     if len(text) > MAX_TEXT:
         raise TooLarge
     return text
@@ -99,16 +100,17 @@ def _cipher(password, salt):
     return AESGCM(hashlib.scrypt(secret, salt=salt, dklen=32, maxmem=64 * 1024 * 1024, **COST))
 
 
-def _seal():
+def _seal(kind, number):
     """What the encryption covers besides the content, so that it is never taken for something else."""
-    return f"{FORMAT}/{VERSION}".encode()
+    return f"{kind}/{number}".encode()
 
 
-def _locked(text, password):
+def locked(text, password, kind=FORMAT, number=VERSION):
+    """The envelope of a file with a password. backup.py uses the same one."""
     salt, nonce = os.urandom(16), os.urandom(12)
-    return {"format": FORMAT, "version": VERSION, "protected": {
+    return {"format": kind, "version": number, "protected": {
         "kdf": "scrypt", **COST, "salt": _b64(salt), "cipher": "aes-256-gcm", "nonce": _b64(nonce),
-        "data": _b64(_cipher(password, salt).encrypt(nonce, text.encode(), _seal()))}}
+        "data": _b64(_cipher(password, salt).encrypt(nonce, text.encode(), _seal(kind, number)))}}
 
 
 # -- reading -----------------------------------------------------------------------------------------------------------
@@ -127,17 +129,20 @@ def _need(good):
         raise _bad()
 
 
-def _object(text):
+def read_object(text, kind=FORMAT):
+    """The JSON object in the text if it is a file of this kind, or None."""
     try:
         data = json.loads(text)
     except (ValueError, RecursionError):
         return None
-    return data if type(data) is dict and data.get("format") == FORMAT else None
+    return data if type(data) is dict and data.get("format") == kind else None
 
 
 def parse(text, password=None):
     """A reader for importers.py."""
-    data = _object(text)
+    data = read_object(text)
+    if data is None and read_object(text, BACKUP):
+        raise brmesh.ExportError("this is a full backup. Open it under Bridges, Restore a backup")
     if data is None:
         raise NotMine("not an export of this add-on")
     number = data.get("version")
@@ -145,7 +150,7 @@ def parse(text, password=None):
     if number > VERSION:
         raise brmesh.ExportError("this file is from a newer version of the add-on. Update the add-on first")
     if "protected" in data:
-        data = _object(_unlock(data["protected"], password))
+        data = read_object(unlock(data["protected"], password))
         _need(data is not None and data.get("version") == VERSION and "protected" not in data)
     networks = data.get("networks")
     _need(type(networks) is list and networks)
@@ -156,7 +161,7 @@ def parse(text, password=None):
     return meshes
 
 
-def _unlock(box, password):
+def unlock(box, password, kind=FORMAT, number=VERSION):
     from cryptography.exceptions import InvalidTag
     _need(type(box) is dict and box.get("kdf") == "scrypt" and box.get("cipher") == "aes-256-gcm")
     _need(all(type(box.get(k)) is int and box[k] == v for k, v in COST.items()))
@@ -168,7 +173,7 @@ def _unlock(box, password):
     if password is None:
         raise NeedsPassword("this file is protected with a password")
     try:
-        return _cipher(password, salt).decrypt(nonce, data, _seal()).decode()
+        return _cipher(password, salt).decrypt(nonce, data, _seal(kind, number)).decode()
     except UnicodeDecodeError:
         raise _bad() from None
     except InvalidTag:

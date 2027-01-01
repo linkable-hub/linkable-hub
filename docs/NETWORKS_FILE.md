@@ -58,3 +58,19 @@ control the lamps.** It is JSON in UTF-8, at most 1 MiB, with at most 32 network
 
 The key is scrypt of the password (Unicode NFC, UTF-8), 32 bytes. `data` ends with the 16-byte tag. The additional data is the text
 `linkable-hub-networks/1`. In version 1 the scrypt numbers are always these: refuse others, because a file could ask for all your memory.
+
+## The full backup
+
+What "Backup and start over" writes. It is for the add-on itself; other programs should read the export above. **It always has the keys.** At most 16 MiB.
+The code is [backup.py](../addon/lampui/backup.py).
+
+```
+{"format": "linkable-hub-backup", "version": 1, "created": "2026-01-31T12:00:00Z", "created_by": "LinkaBLE Hub add-on 0.2.0",
+ "saved": {...}, "networks": {...}, "picture": "<base64 of a JPEG>" or null}
+```
+
+- `saved` and `networks` are the add-on's own files `saved.json` and `networks.json`, described by [store.py](../addon/lampui/store.py) and
+  [networks.py](../addon/lampui/networks.py). There is never a key change or a pairing in it.
+  A newer `version`, of the file or of `networks`, is refused with the advice to update the add-on.
+- When it is read, each entry of `saved` is checked as at the add-on's start, and one that makes no sense is left out, also an ID over 600 characters or a text over 255. A table with more than 5,000 entries is refused, and the add-on writes none. If `networks` or `picture` is wrong, the whole file is refused.
+- With a password it looks like the export with one, with `linkable-hub-backup/1` as the additional data.

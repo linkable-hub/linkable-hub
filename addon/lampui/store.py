@@ -10,7 +10,8 @@ from . import imagery
 from .effects import PRESETS, SPEED_MAX
 
 LOG = logging.getLogger("lampui.store")
-EMPTY = {"order": [], "numbers": {}, "kinds": {}, "prefixes": {}, "partners": {}, "stats": {}, "info": {}, "replies": {}, "asked": {},
+EMPTY = {"bridges": {},          # which bridges the page shows: "added" or "removed" (start_over.py). Empty: nobody has decided yet, so all of them
+         "order": [], "numbers": {}, "kinds": {}, "prefixes": {}, "partners": {}, "stats": {}, "info": {}, "replies": {}, "asked": {},
          "reports": {}, "earlier": {}, "entities": {}, "running": {}, "bluetooth": {},
          # One lamp at several bridges (twins.py): what the user said about two lights, the way to use if one was chosen, the way that is used and since when
          "same": {}, "pins": {}, "chosen": {},
@@ -106,7 +107,7 @@ def _running(value):
             and (value["look"] is None or type(value["look"]) is dict and "at" not in value["look"] and _look({**value["look"], "at": 0})))
 
 
-ENTRY = {"numbers": lambda v: _whole(v, 1, 255), "kinds": lambda v: v in ("lamp", "group"), "prefixes": _text, "partners": _text, "stats": _stats, "info": _info,
+ENTRY = {"bridges": lambda v: v in ("added", "removed"), "numbers": lambda v: _whole(v, 1, 255), "kinds": lambda v: v in ("lamp", "group"), "prefixes": _text, "partners": _text, "stats": _stats, "info": _info,
          "replies": lambda v: _look(v) and len(v) == 4, "asked": _look, "reports": _report, "earlier": _time, "entities": good_entity,
          "running": _running, "bluetooth": _text, "same": lambda v: v in ("same", "not"), "pins": _time, "chosen": _time, "places": good_place,
          "ground": good_spot, "moved": _time, "imagery": imagery.good_source}
@@ -165,7 +166,9 @@ class Store:
         if self.path:
             new = self.path.with_suffix(".new")
             try:
-                new.write_text(json.dumps(self.data), encoding="utf-8")
+                new.unlink(missing_ok=True)              # like the networks: only the add-on can read it
+                with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+                    file.write(json.dumps(self.data))
                 os.replace(new, self.path)
             except OSError as err:
                 LOG.warning("settings cannot be saved: %s", type(err).__name__)
