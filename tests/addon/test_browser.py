@@ -1282,7 +1282,9 @@ class Browser(unittest.TestCase):
         expect(page.get_by_role("dialog").get_by_role("button", name="North bridge")).to_contain_text("Strong, -52 dBm")
         page.get_by_role("dialog").get_by_role("button", name="North bridge").click()   # nothing changes, so nothing is sent
         pick("BLE Bridge South")
-        expect(what).to_contain_text("Changing to BLE Bridge South.")
+        toast = page.locator("#toast")
+        expect(toast).to_have_text("Changing to BLE Bridge South. This takes a few seconds.")
+        expect(page.get_by_text("Changing to")).to_have_count(1)                       # said once
         expect(now).to_have_attribute("aria-disabled", "true")
         now.click(force=True)                                                           # not twice
         expect(page.get_by_role("dialog")).to_have_count(0)
@@ -1291,7 +1293,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(len(self.sent("light")), 1)
         held[0].fulfill(status=503, json={"error": "North bridge did not confirm it."})
         expect(what.locator(".bad")).to_have_text("North bridge did not confirm it.")
-        expect(what).not_to_contain_text("Changing to")
+        expect(toast).to_have_text("")
         expect(page.get_by_role("alert")).to_have_text("North bridge did not confirm it.")
         pick("BLE Bridge South")
         expect(what.locator(".bad")).to_have_count(0)
@@ -1299,11 +1301,13 @@ class Browser(unittest.TestCase):
         held[1].fulfill(json={"done": 1})
         expect(what.get_by_role("button", name="Sent by BLE Bridge South. Change")).to_be_visible()
         expect(what).to_contain_text("The link is down, so North bridge sends until it is back.")
-        expect(what).not_to_contain_text("Changing to")
+        expect(toast).to_have_text("")
         self.assertEqual(self.sent("lamp/sender"), [{"lamp": "light.oak_1", "bridge": "dev-south"}] * 2)
         told(now=None, can=False, why="North bridge needs newer firmware for this.")     # nobody tells who sends, so the page does not say it either
         expect(what).to_contain_text("BridgeNorth bridgeWho sends can't be chosen. North bridge needs newer firmware for this.")
         expect(what).not_to_contain_text("Sent by")
+        told(now=None, by="the bridge linked to North bridge", can=False, why="The add-on can't tell which bridge North bridge is linked to.")
+        expect(what).to_contain_text("Sent byThe bridge linked to North bridgeWho sends can't be chosen. The add-on can't tell which bridge North bridge is linked to.")
         self.problems = [p for p in self.problems if "503" not in p]                    # the browser notes the failed request
 
     def test_sent_by_with_large_text(self):

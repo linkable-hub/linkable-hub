@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 // One lamp, or the controls for several lamps at once.
-import {h, icon, iconButton, choose, askNumber, rgbOf, hueOf, say, toast} from "./util.js";
+import {h, icon, iconButton, choose, askNumber, rgbOf, hueOf, say, toast, untoast} from "./util.js";
 import {ASK_PROBLEM, COLORS, age, count, levelOf, look, percent, sentence, signal} from "./text.js";
 import {badge, card, fold, power, reach, rows, stateText, switched, topBar} from "./parts.js";
 import {list} from "./lamps.js";
@@ -143,14 +143,15 @@ export function nowCard({now, act, render}, lamp, {chips, ask, identify, more, o
   about?.shown && h("div", {class: "part", id: about.id}, more));
 }
 
-// Which bridge sends the commands. sender: {now, choices: [{id, name, signal}], can, why, note}; null if there is only one bridge.
-// now: null if nobody tells; then only the light's own bridge is known.
+// Which bridge sends the commands. sender: {now, by, choices: [{id, name, signal}], can, why, note}; null if there is only one bridge.
+// now: null if nobody tells; then only the light's own bridge is known. by: the name of a sender that is none of the bridges here.
 // changing: lamp id -> {to: name} while the bridge is told, then {error} if that failed, until the page is left where it was seen.
+// While it is told, only the toast says so: a line on the page would move the controls below it.
 const changing = new Map();
 export function changeNotes(lamp) {
   const state = changing.get(lamp.id);
   if (state?.error) state.seen = true;
-  return state && h("small", {class: state.error ? "bad" : null}, state.error || `Changing to ${state.to}. This takes a few seconds.`);
+  return state?.error && h("small", {class: "bad"}, state.error);
 }
 
 async function changeSender({act, render}, lamp, bridge) {
@@ -158,23 +159,31 @@ async function changeSender({act, render}, lamp, bridge) {
   const failed = text => {
     next.error = text;
     next.to = null;      // it can be tried again
+    untoast(wait);
     render();
     (next.seen ? say : toast)(text);      // the user may have gone to another page
   };
+  const wait = `Changing to ${next.to}. This takes a few seconds.`;
   changing.set(lamp.id, next);
   say("");
+  toast(wait);
   render();
   await (bridge ? act.sender(lamp.id, bridge, failed) : act.automatic(lamp.id, failed));
   if (!next.error) changing.delete(lamp.id);
+  untoast(wait);
   render();
 }
 
 // Which bridge sends for the lamp now: its name, or null if nobody tells.
-export const senderName = ({sender, ways, used}) => sender.choices.find(c => c.id === sender.now)?.name || (ways.length > 1 ? ways.find(w => w.id === used).bridge : null);
+export const senderName = ({sender, ways, used}) => sender.choices.find(c => c.id === sender.now)?.name || sender.by || (ways.length > 1 ? ways.find(w => w.id === used).bridge : null);
 
-// The bridge that the user has chosen for a lamp with a light at several: null for "Automatic". It may be out of reach now.
-const chosenBridge = ({sender, ways, pinned, used}) => pinned && (pinned === used && sender.now || ways.find(w => w.id === pinned).device);
-export const chosenName = lamp => lamp.sender.choices.find(c => c.id === chosenBridge(lamp))?.name;
+// The device ID of a bridge here that sends now, or null.
+export const senderId = ({sender, ways, used}) => sender.now || (sender.by ? null : ways.find(w => w.id === used)?.device);
+
+// The bridge that the user has chosen for a lamp with a light at several: null for "Automatic", "" if it is none of those here. It may be out of reach now.
+const chosenBridge = ({sender, ways, pinned, used}) => pinned
+  && (pinned === used && (sender.now || sender.by) ? sender.now || "" : ways.find(w => w.id === pinned).device);
+export const chosenName = lamp => lamp.sender.choices.find(c => c.id === chosenBridge(lamp))?.name || lamp.sender.by;
 
 export function pickSender(ctx, lamp) {
   if (changing.get(lamp.id)?.to) return;
@@ -187,7 +196,7 @@ export function pickSender(ctx, lamp) {
 export function senderRow(lamp, ctx) {
   const {sender} = lamp;
   if (!sender) return ["Bridge", lamp.bridge];
-  const now = senderName(lamp), name = now || lamp.bridge, small = [changeNotes(lamp), sender.note && h("small", {class: "fair"}, sender.note)];
+  const now = senderName(lamp), name = sender.by ? now[0].toUpperCase() + now.slice(1) : now || lamp.bridge, small = [changeNotes(lamp), sender.note && h("small", {class: "fair"}, sender.note)];
   if (!sender.can) return [now ? "Sent by" : "Bridge", [name, small, sender.why && h("small", null, `Who sends can't be chosen. ${sender.why}`)]];
   return ["Sent by", [h("button", {type: "button", class: "drop", k: "sender", "aria-haspopup": "dialog", "aria-label": `Sent by ${name}. Change`, "aria-disabled": changing.get(lamp.id)?.to && "true",
     onclick: () => pickSender(ctx, lamp)}, h("span", null, name), icon("down")), small]];

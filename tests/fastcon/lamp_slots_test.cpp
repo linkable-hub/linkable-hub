@@ -369,10 +369,10 @@ static void test_send_from() {
     LampRouter router;
     Bridge b(start(router));
     CHECK(router.elsewhere(5) && router.elsewhere(6));
-    CHECK(b.slots.remove_lamp(5) && b.slots.add_lamp(5, "New", "rgbw", 0));
+    CHECK(b.slots.remove_lamp(5) && !router.elsewhere(5) && router.elsewhere(6));  // at once, not only when it is added again
+    CHECK(b.slots.add_lamp(5, "New", "rgbw", 0));
     CHECK(b.save());
-    b.c.on_shutdown();
-  }
+  }  // and no shutdown: the power fails right after the list was written
   LampRouter router;
   Bridge b(start(router));
   CHECK(b.shown().size() == 2 && !router.elsewhere(5) && router.elsewhere(6));
@@ -415,7 +415,8 @@ static void test_send_from_and_pairing() {
   {  // a lamp moves to a free number and takes its choice along; the next one on its old number starts without
     auto b = with(6);
     pair(*b, 9, B_HEX, B, RGBW);
-    CHECK(!router->elsewhere(6) && stored(9) != 2);  // no light with that number yet, and not written yet
+    CHECK(!router->elsewhere(6));  // no light with that number yet
+    CHECK(b->save() && stored(9) == 2 && stored(6) == 0);  // written together with the list
     restart(b);
     CHECK(router->elsewhere(9) && stored(9) == 2 && stored(6) == 0);
     pair(*b, 6, "cc0000000003", C, RGBW);

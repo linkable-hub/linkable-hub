@@ -289,15 +289,27 @@ class Hub:
                     """What the bridge told since the call, or None. Every event makes a new entry."""
                     entry = self.world.reported(step.light, self.store) if self.world and step.light in self.world.lamps else None
                     return entry if entry is not before else None
-                await self.call(Call("esphome", action, {"light_id": before["lights"][0], "from": step.route}))
-                for _ in range(round(ANSWER_WAIT_S / 0.1)):
-                    if (now := (said() or {}).get("from")) == step.route or now and step.route == "default":
+                # A report from just before the call can come first. It counts only if it names what was asked for, and "default" has no name of its
+                # own: then only what comes after the call counts. An answer can be read together with the end of the call, so it is asked for twice.
+                default = step.route == "default"
+                for _ in range(1 + default):
+                    await self.call(Call("esphome", action, {"light_id": before["lights"][0], "from": step.route}))
+                    if default:
+                        before = said() or before
+                    if await self._until(lambda: (now := (said() or {}).get("from")) == step.route or now and default, ANSWER_WAIT_S / (1 + default)):
                         break
-                    await asyncio.sleep(0.1)             # a report from just before the call can come first
                 else:
                     raise PartlyDone(f"{name} did not take it. Its log says why." if said() else f"{name} has not confirmed it. Look again in a moment.")
             if step.pin:
                 self.pin(lamp, step.pin)
+
+    @staticmethod
+    async def _until(true, seconds):
+        for _ in range(round(seconds / 0.1)):
+            if true():
+                return True
+            await asyncio.sleep(0.1)
+        return bool(true())
 
     def place(self, thing, place, table="places"):
         """Where a lamp or a bridge is: on the picture of the property, or on the satellite map ("ground"). place None: nowhere."""
@@ -1417,7 +1429,7 @@ class FixtureHub(Hub):
         elif call.service.endswith(("_fastcon_pairing_mode", "_fastcon_offer_accept", "_fastcon_offer_ignore")):
             self._offer(call)
         elif call.service.endswith(f"_{sender.ACTION}"):
-            self._send_from(call)
+            asyncio.get_running_loop().call_later(0.01, self._send_from, call)      # the answer comes after the call
         elif call.service.endswith("_fastcon_lamp_report"):
             bridge = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_fastcon_lamp_report")
             self._tell(e for e in self.events if e["type"] in ("esphome.fastcon_light_entity", "esphome.fastcon_lamp_report") and e["data"].get("device_id") == bridge)

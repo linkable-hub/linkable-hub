@@ -91,6 +91,11 @@ void FastconController::send_from_move(uint8_t from, uint8_t to) {
   }
 }
 
+void FastconController::send_from_flush() {
+  if (this->send_from_unsaved_)
+    this->send_from_save_();
+}
+
 void FastconController::send_from_save_() {
   this->send_from_unsaved_ = !(this->send_from_pref_.save(this->send_from_.get()) && global_preferences->sync());
   if (this->send_from_unsaved_) {

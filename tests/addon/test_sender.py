@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Chris Valentino
 """Which bridge sends a lamp's commands (lampui/sender.py): what the page gets, and what a choice does. Made-up homes, nothing is sent."""
+import asyncio
 import copy
 import unittest
 from unittest import mock
@@ -82,6 +83,7 @@ class View(unittest.TestCase):
     def test_why_not(self):
         self.cannot(home(action=False, tells=False), OAK, "North bridge needs newer firmware for this.", None)     # the YAML may say anything
         self.cannot(home(), STEP, "This light is at BLE Bridge South. Only a light at North bridge can use either bridge.", SOUTH)
+        self.assertEqual(sender(home(), OAK)["by"], None)
         self.cannot(home(), GROUP, "Each lamp of a group has its own choice.", None)
         self.cannot(home(change=lambda raw: says(raw, OAK, "", "lamp_type")), OAK, "Lamps of this type can only be controlled from North bridge.", NORTH)
         self.cannot(home(change=lambda raw: says(raw, OAK, "", "no_link")), OAK, "North bridge is not set up to use a second bridge.", NORTH)
@@ -94,6 +96,30 @@ class View(unittest.TestCase):
                 if state["entity_id"] in own:
                     state["state"] = "unavailable"
         self.cannot(home(change=offline), OAK, "North bridge is offline.", NORTH)
+
+    def test_the_other_bridge_is_not_one_of_ours(self):
+        """North lets a bridge send that the user has not added, or that nobody can name: the page must not say that North does."""
+        def third(raw):
+            says(raw, OAK, "other")
+            link = next(e for e in raw["entities"] if e["device_id"] == NORTH and e["original_name"] == "Bridge link")
+            raw["devices"].append({**next(d for d in raw["devices"] if d["id"] == SOUTH), "id": WEST, "name": "West", "name_by_user": None})
+            raw["entities"].append({**link, "entity_id": "binary_sensor.west_link", "device_id": WEST, "unique_id": "west-link"})
+            raw["states"].append({**next(s for s in raw["states"] if s["entity_id"] == link["entity_id"]), "entity_id": "binary_sensor.west_link"})
+
+        def unadded(route, lights=True):
+            def change(raw):
+                says(raw, OAK, route)
+                raw["settings"] = {**raw.get("settings", {}), "bridges": {SOUTH: "removed", NORTH: "added"}}
+            return change
+        hub = home(change=third)
+        self.cannot(hub, OAK, "The add-on can't tell which bridge North bridge is linked to.", None)
+        self.assertEqual(sender(hub, OAK)["by"], "the bridge linked to North bridge")
+        self.assertEqual((sender(hub, PORCH)["now"], sender(hub, PORCH)["by"]), (NORTH, None))           # route "this": no doubt
+        for route, now, by in (("other", None, SOUTH_NAME), ("this", NORTH, None)):
+            hub = home(change=unadded(route))
+            self.cannot(hub, OAK, f"Add {SOUTH_NAME} first.", now)
+            self.assertEqual(sender(hub, OAK)["by"], by)
+            self.assertIsNone(sender(hub, GROUP))
 
     def test_no_link(self):
         def unlinked(raw):
@@ -193,6 +219,43 @@ class Choose(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((entry(hub, OAK)["used"], told(hub, OAK), sender(hub, OAK)["now"]), ("light.south_oak_1", "other", SOUTH))
         self.assertEqual(await post("way", lamp=OAK, way=OAK), (200, None))
         self.assertEqual((entry(hub, OAK)["used"], told(hub, OAK), sender(hub, OAK)["now"]), (OAK, "this", NORTH))
+
+    async def test_the_primary_is_offline(self):
+        """The add-on's part is done and kept, and the page says what is not."""
+        text = "North bridge is offline and keeps its own choice. Choose again when it is back."
+
+        def offline(raw):
+            own = {e["entity_id"] for e in raw["entities"] if e["device_id"] == NORTH}
+            for state in raw["states"]:
+                if state["entity_id"] in own:
+                    state["state"] = "unavailable"
+        hub = home(twins, offline)
+        post = await self.serve(hub)
+        self.assertEqual(await post("lamp/sender", lamp=OAK, bridge=SOUTH), (503, text))
+        self.assertEqual((entry(hub, OAK)["pinned"], told(hub, OAK), hub.sent), ("light.south_oak_1", "this", []))
+        self.assertEqual(hub.store.save.call_count, 1)
+        self.assertEqual(await post("way", lamp=OAK, way="light.south_oak_1"), (503, text))
+        self.assertEqual(await post("lamp/sender", lamp=OAK, bridge=NORTH), (200, None))              # it already does that
+        self.assertEqual(await post("way", lamp=OAK, way=None), (503, text))
+        self.assertEqual(entry(hub, OAK)["pinned"], None)
+
+    async def test_an_old_report_does_not_confirm_automatic(self):
+        """A report that was on its way when the bridge was asked says nothing of the answer."""
+        for answers, status in (([[], []], 503), ([["this"], []], 200), ([[], ["this"]], 200)):     # after the first call, or only after the second one
+            hub = home(twins)
+            post = await self.serve(hub)
+            self.assertEqual(await post("lamp/sender", lamp=OAK, bridge=SOUTH), (200, None))
+
+            def tell(route):
+                hub.on_event("esphome.fastcon_light_entity", {**entity(NORTH, "oak_1", "1")["data"], "send_from": route, "send_from_why": ""}, hubs.now_ms())
+
+            async def call(_, answers=iter(answers)):
+                tell("other")                                                        # during the call
+                for route in next(answers):
+                    asyncio.get_running_loop().call_later(0.05, tell, route)
+            with mock.patch.object(hub, "call", call), mock.patch.object(hubs, "ANSWER_WAIT_S", 0.4):
+                self.assertEqual((await post("way", lamp=OAK, way=None))[0], status)
+            self.assertEqual((entry(hub, OAK)["pinned"], told(hub, OAK)), ("light.south_oak_1", "other") if status == 503 else (None, "this"))
 
     async def test_automatic_where_the_yaml_says_other(self):
         """The bridge answers "other" then: that is no failure, and the page says who sends."""

@@ -306,6 +306,9 @@ void FastconLampSlots::load_() {
 }
 
 bool FastconLampSlots::save_() {
+  // With the list, not seconds later: if the power fails in between, a number must not find the choice of an earlier lamp.
+  if (this->controller_ != nullptr)
+    this->controller_->send_from_flush();
   std::unique_ptr<StoredSlots> st(new StoredSlots);
   memset(st.get(), 0, sizeof(StoredSlots));
   st->version = SLOTS_STORE_VERSION;

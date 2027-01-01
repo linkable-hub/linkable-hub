@@ -283,6 +283,17 @@ async def post_same(request):
     return web.json_response({"done": len(pairs)})
 
 
+async def choose_sender(hub, lamp, steps, automatic=False):
+    for step in steps:
+        await hub.send_from(lamp, step)
+    if automatic:
+        hub.pin(lamp, None)
+    save(hub)
+    if left := next((s.left for s in steps if s.left), None):
+        raise PartlyDone(left)
+    return web.json_response({"done": 1})
+
+
 async def post_way(request):
     """{"lamp", "way": the light whose bridge to use, or null for automatic: then nothing of a choice is left, at the bridges either}"""
     data = await body(request, "lamp", "way")
@@ -291,13 +302,8 @@ async def post_way(request):
     if data["way"] is not None and (type(data["way"]) is not str or data["way"] not in hub.world.ways(lamp)):
         raise BadRequest("This lamp is not reached that way.")
     if data["way"]:
-        await hub.send_from(lamp, sender.step(hub.world, lamp, hub.world.lamps[data["way"]]["device_id"], hub.store) or sender.Step(pin=data["way"]))
-    else:
-        for step in sender.automatic(hub.world, lamp, hub.store):
-            await hub.send_from(lamp, step)
-        hub.pin(lamp, None)
-    save(hub)
-    return web.json_response({"done": 1})
+        return await choose_sender(hub, lamp, [sender.step(hub.world, lamp, hub.world.lamps[data["way"]]["device_id"], hub.store) or sender.Step(pin=data["way"])])
+    return await choose_sender(hub, lamp, sender.automatic(hub.world, lamp, hub.store), automatic=True)
 
 
 async def post_sender(request):
@@ -311,9 +317,7 @@ async def post_sender(request):
     step = sender.step(hub.world, lamp, data["bridge"], hub.store) if now["can"] else None
     if not step:
         raise BadRequest(now["why"] or "This lamp can't be controlled from that bridge now.")
-    await hub.send_from(lamp, step)
-    save(hub)
-    return web.json_response({"done": 1})
+    return await choose_sender(hub, lamp, [step])
 
 
 async def get_picture(request):

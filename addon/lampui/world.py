@@ -923,7 +923,7 @@ class World:
             "effectBy": views[can]["effectBy"], "effects": views[can]["effects"], "effect": effect,
             "shown": shown, "shownAt": shown_at, "shownBy": shown_by, "asked": asked, "askedHolds": holds, "said": answer, "status": status, "silentAt": silent_at, "missed": self._missed(number, store), "heardAt": heard_at,
             "rssi": signals[used] and signals[used]["signal"], "about": about, "askProblem": None if any(v["askProblem"] is None for v in views.values()) else lamp["askProblem"],
-            "signals": [s for w in ways for s in views[w]["signals"] if s["bridge"] not in {self.bridge_name(d) for d in device.values()}] if any(number.values()) else [],
+            "signals": [s for w in ways for s in views[w]["signals"] if s["device"] not in device.values()] if any(number.values()) else [],
             "used": used, "pinned": max((w for w in ways if w in store["pins"]), key=store["pins"].get, default=None),
             "ways": [{"id": w, "name": views[w]["name"], "bridge": self.bridge_name(device[w]), "device": device[w], "bluetooth": w in self.bluetooth, "number": number[w], "reach": views[w]["reach"],
                       **{k: views[w][k] for k in ("kind", "typedNumber", "toldNumber", "typedKind", "toldKind", "area", "areaId", "areaOwn")},
@@ -966,7 +966,7 @@ class World:
         signals = [(r["at"], r["signal"]) for r in heard if r["signal"] is not None]
         if stats.get("rssi"):
             signals.append((stats["at"], stats["rssi"][1]))
-        return {"bridge": self.bridge_name(device_id), "rssi": stats.get("rssi"), "signal": max(signals)[1] if signals else None,
+        return {"bridge": self.bridge_name(device_id), "device": device_id, "rssi": stats.get("rssi"), "signal": max(signals)[1] if signals else None,
                 "best": max((r["best"] for r in heard if r["best"] is not None), default=None),
                 "heardAt": max((f["heardAt"] for f in [stats, *heard] if f.get("heardAt")), default=None),
                 "queries": stats.get("queries", report.get("questions")), "answered": stats.get("answered", report.get("answers")),

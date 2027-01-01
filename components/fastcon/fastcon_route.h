@@ -20,6 +20,9 @@
 //
 // choose() changes the bridge at any time, for the commands that follow. The one under way is finished by the bridge that
 // has it: neither lost nor sent by both. The next one ends it there like any newer command does.
+// Not guaranteed when the link goes down in the same moment as `this` is chosen: the other bridge then can't be told to
+// stop, goes on repeating the command it has for its usual time (some 200 ms), and may have the last word over a command
+// sent from here meanwhile. The router sees that there was a newer command, not what it was, so it can't send it again.
 #include <algorithm>
 #include <cstdint>
 #include <cstring>

@@ -107,7 +107,8 @@ class OneLamp(unittest.TestCase):
                 expect(ways.locator("dl")).to_contain_text(now if pin else f"Automaticnow {now}")
                 page.goto(self.url + "#/map")
                 page.locator("svg.map").get_by_role("button", name="Oak 1").first.click()
-                expect(page.get_by_text(f"Sent by {now}{', because you chose it' if pin else '. The add-on chose it'}.")).to_be_visible()
+                why = ", because you chose it" if pin else ". That is set on North bridge" if route == "other" else ". The add-on chose it"
+                expect(page.get_by_text(f"Sent by {now}{why}.")).to_be_visible()
                 page.context.close()
 
     def test_automatic_takes_back_what_the_bridge_was_told(self):
@@ -156,6 +157,54 @@ class OneLamp(unittest.TestCase):
                 held[0].fulfill(json={"done": 1})
                 expect(page.get_by_text("Changing to")).to_have_count(0)
                 page.context.close()
+
+    def test_nothing_moves_while_a_bridge_is_told(self):
+        """Somebody who is about to press a control must not hit another one."""
+        self.linked("this")
+        where = "[...document.querySelectorAll('main button, main a, main input, main h2')].map(n => [n.textContent, Math.round(n.getBoundingClientRect().top)])"
+        for address, open_ in ((f"#/lamp/{A}", "Choose the bridge"), ("#/map", "Choose bridge")):
+            with self.subTest(page=address):
+                page, held = self.open(address, width=360), []
+                page.route("**/api/lamp/sender", lambda route: held.append(route))
+                if address == "#/map":
+                    page.locator("svg.map").get_by_role("button", name="Oak 1").first.click()
+                button = page.get_by_role("button", name=open_)
+                expect(button).to_be_visible()
+                page.evaluate("document.fonts.ready.then(() => 0)")
+                before, at = page.evaluate(where), button.bounding_box()
+                button.click()
+                page.get_by_role("dialog", name="Send commands from").get_by_role("button", name="BLE Bridge South").click()
+                expect(page.locator("#toast.shown")).to_have_text("Changing to BLE Bridge South. This takes a few seconds.")
+                expect(page.get_by_text("Changing to")).to_have_count(1)
+                self.assertEqual((page.evaluate(where), button.bounding_box()), (before, at))
+                held[0].fulfill(json={"done": 1})
+                expect(page.get_by_text("Changing to")).to_have_count(0)
+                page.context.close()
+
+    def test_two_bridges_with_one_name(self):
+        """Only one of them sends."""
+        def alike(raw):
+            for device in raw["devices"]:
+                if device["id"] in ("dev-north", "dev-south"):
+                    device.update(name="Bridge", name_by_user=None)
+        self.home(alike)
+        page = self.open(f"#/lamp/{A}")
+        ways = page.get_by_role("region", name="2 bridges reach this lamp")
+        expect(ways.get_by_role("heading", level=3)).to_have_text(["BridgeIn use", "Bridge"])
+
+    def test_sent_by_a_bridge_that_is_not_added(self):
+        def change(raw):
+            raw["esphome_services"]["ble_bridge_north_fastcon_send_from"] = {}
+            raw["events"].append({**(told := entity("dev-north", "oak_1", "1")), "ago_s": 1, "data": {**told["data"], "send_from": "other", "send_from_why": ""}})
+            raw["settings"] = {**raw.get("settings", {}), "bridges": {"dev-south": "removed", "dev-north": "added"}}
+        self.home(change)
+        page = self.open(f"#/lamp/{A}", width=360)
+        what = page.locator(".card", has=page.get_by_role("heading", name="What this lamp is"))
+        expect(what).to_contain_text("Sent byBLE Bridge SouthWho sends can't be chosen. Add BLE Bridge South first.")
+        page.goto(self.url + "#/map")
+        page.locator("svg.map").get_by_role("button", name="Oak 1").first.click()
+        for text in ("Sent by BLE Bridge South.", "Add BLE Bridge South first."):
+            expect(page.get_by_text(text, exact=True)).to_be_visible()
 
     def test_a_failure_after_the_page_was_left(self):
         self.linked("this")

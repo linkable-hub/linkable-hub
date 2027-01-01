@@ -221,10 +221,12 @@ Host tests only, not tried on real bridges yet. Easiest in the add-on: open the 
 | `from` | `this`: the primary sends. `other`: the secondary does. `default`: as `send_from` in the YAML says |
 
 - **It is kept over a restart** and wins over the YAML until you choose `default`. The bridge writes it to flash 5 seconds after the last change, so changing many
-  lamps in a row is one write. If the bridge loses power before that, the older choice is back.
+  lamps in a row is one write (together with the lamp list, if that changes too). If the bridge loses power before that, the older choice is back.
 - **Nothing is sent to the lamp.** The next command takes the new way.
 - **A command under way** is finished by the bridge that has it. The other one doesn't send it as well. A newer command
   ends it, as always. If the secondary can't finish it, the primary sends it.
+- **Known gap:** if the link fails in the moment in which you change `other` to `this`, the secondary can't be told to stop. It repeats the command it has for about
+  0.2 seconds more, and a command that the primary sends in that time can lose against it. Send it once more then.
 - **It needs** the link in this config and a light of its own for the lamp, of a type that works with `send_from` (see above). Otherwise the
   action changes nothing, and the log says why. Group lights have no choice of their own: each lamp in it follows its own light.
 - **The answer** is an [`esphome.fastcon_light_entity`](protocols/fastcon.md#esphomefastcon_light_entity) event with the choice as it is

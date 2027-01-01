@@ -742,6 +742,7 @@ namespace esphome
             // A choice belongs to the lamp, not to its number (fastcon_lamp_slots.cpp). Both count at once and are stored.
             void send_from_forget(uint8_t light_id) { this->send_from_move(light_id, light_id); }  // its lamp is gone
             void send_from_move(uint8_t from, uint8_t to);  // the lamp has a new number; the old one is free again
+            void send_from_flush();  // to flash now, if anything changed
             // Called once per light ID per loop pass when a command for it is queued (0 = a group or whole-mesh
             // command, i.e. possibly every light). Status queries and pairing packets are not commands.
             void add_on_light_commanded_callback(std::function<void(uint8_t)> &&cb)
