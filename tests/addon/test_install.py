@@ -90,7 +90,10 @@ class Image(unittest.TestCase):
                              (None, {"version": None, "extra": ("5.5.6", "2026.12.3")})):            # ESP-IDF's and ESPHome's own
             self.assertEqual(image.read(firmware(**texts)).version, found, texts)
         self.assertIsNone(image.read(firmware(built=None)).built)
-        self.assertIsNone(image.read(firmware(extra=("2026-12-21 08:00:00 +0000",))).built)
+        self.assertIsNone(image.read(firmware(extra=("2026-12-21 08:00:00 +0000",))).built)      # two: the wrong one would do harm
+        for before in (b"", b"\0", b"1325678", b"2026", b"\xff\x80", b"-"):
+            self.assertEqual(image.read(firmware(before=before)).built, hubs.world.World._built(BUILT), before)
+            self.assertEqual(image.read(firmware(before=before, extra=(BUILT,))).built, hubs.world.World._built(BUILT), before)
         self.assertIsNone(image.read(firmware(built="2026-99-99 08:00:00 +0000")).built)
 
     def test_what_is_no_firmware_for_a_bridge(self):
@@ -177,7 +180,9 @@ class Upload(unittest.IsolatedAsyncioTestCase):
 
     async def test_what_the_bridge_says(self):
         for step, code, text in (("features", 0x95, "busy"), ("auth", 0x95, "busy"), ("prepare", 0x89, "not enough space"), ("prepare", 0x8A, "USB cable"), ("write", 0x83, "could not store"),
-                                 ("end", 0x84, "refused this firmware"), ("end", 0x8B, "damaged"), ("end", 0x8D, "signed"), ("prepare", 0xFF, "does not know")):
+                                 ("end", 0x84, "refused this firmware"), ("end", 0x8B, "damaged"), ("end", 0x8D, "signed"), ("prepare", 0x77, "does not know"), ("prepare", 0xFF, "something went wrong"), ("write", 0x80, "not valid firmware"),
+                                 ("prepare", 0x85, "start once more"), ("prepare", 0x8E, "kind of update"), ("end", 0x8F, "partition table"), ("end", 0x90, "half written"), ("end", 0x91, "boot loader"),
+                                 ("end", 0x92, "half written"), ("end", 0x93, "downgrade protection")):
             for key in (None, KEY):
                 with self.subTest(step=step, code=code, key=bool(key)):
                     await self.fails(text, FakeBridge(fail={step: code}, key=key), key and TEXT_KEY)
@@ -213,9 +218,10 @@ class Upload(unittest.IsolatedAsyncioTestCase):
 class Address(unittest.IsolatedAsyncioTestCase):
     def test_only_the_home_network(self):
         at = lambda *parts: ipaddress.ip_address(bytes(parts))
-        for good in (at(10, 1, 2, 3), at(172, 16, 0, 9), at(172, 31, 255, 9), at(192, 168, 1, 2), ipaddress.ip_address((0xFD << 120) + 5)):
+        mapped = lambda *parts: ipaddress.ip_address((0xFFFF << 32) + int.from_bytes(bytes(parts), "big"))
+        for good in (mapped(10, 1, 2, 3), mapped(192, 168, 1, 2), at(10, 1, 2, 3), at(172, 16, 0, 9), at(172, 31, 255, 9), at(192, 168, 1, 2), ipaddress.ip_address((0xFD << 120) + 5)):
             self.assertTrue(may_contact(good), good)
-        for bad in (at(127, 0, 0, 1), at(0, 0, 0, 0), at(169, 254, 169, 254), at(172, 30, 32, 2), at(172, 30, 33, 9), at(172, 30, 232, 1), at(172, 32, 0, 1), at(192, 0, 2, 1), at(8, 8, 8, 8),
+        for bad in (mapped(8, 8, 8, 8), mapped(169, 254, 169, 254), at(127, 0, 0, 1), at(0, 0, 0, 0), at(169, 254, 169, 254), at(172, 30, 32, 2), at(172, 30, 33, 9), at(172, 30, 232, 1), at(172, 32, 0, 1), at(192, 0, 2, 1), at(8, 8, 8, 8),
                     at(224, 0, 0, 251), at(255, 255, 255, 255), at(100, 64, 0, 1), ipaddress.ip_address(1), ipaddress.ip_address((0xFE80 << 112) + 1), ipaddress.ip_address((0x2001 << 112) + 1),
                     ipaddress.ip_address((0xFFFF << 32) + (127 << 24) + 1), ipaddress.ip_address((0xFFFF << 32) + (172 << 24) + (30 << 16) + (32 << 8) + 2)):
             self.assertFalse(may_contact(bad), bad)
@@ -321,6 +327,27 @@ class Installing(unittest.IsolatedAsyncioTestCase):
             hub.install.start(file.ticket, WORD)
             await until(lambda: hub.install.job.state == "restarting")
             self.assertEqual((file.data, hub.install.file, hub.install.hidden()), (b"", None, []))
+
+    async def test_never_seen_to_go_takes_longer(self):
+        """Home Assistant may notice late that the bridge has gone. So what it says at first is from before."""
+        hub = home()
+        async with FakeBridge() as bridge:
+            hub.install.GRACE_S = 0.3
+            job = await self.begin(hub, bridge)
+            await until(lambda: job.state == "restarting")
+            start = asyncio.get_running_loop().time()
+            await self.ends(hub, job, "other")
+            self.assertGreaterEqual(asyncio.get_running_loop().time() - start, 0.55)
+
+    async def test_the_same_version_without_a_build_time(self):
+        """It may also have gone back to the one before, which says the same."""
+        hub = home()
+        hub._set("sensor.south_firmware", "0.2.0-beta.4")
+        async with FakeBridge() as bridge:
+            bridge.on_install = lambda _: restart(hub)
+            job = await self.begin(hub, bridge, data=firmware(built=None))
+            await self.ends(hub, job, "unsure")
+            self.assertEqual(hub.view()["install"]["before"], "0.2.0-beta.4")
 
     async def test_it_can_not_tell(self):
         hub = home()
@@ -448,6 +475,10 @@ class Installing(unittest.IsolatedAsyncioTestCase):
             hub.install.read(SOUTH, NEW)                                            # at another bridge it does not matter
         with self.assertRaisesRegex(Problem, "light show"):
             hub.install._check(NORTH)
+        for where, refuses in ((SOUTH, True), (None, True), (NORTH, False)):         # a show that only the list of shows knows of, such as a script
+            hub = home()
+            with mock.patch.object(hub.shows, "view", lambda now: [{"playing": True, "bridge": where}, {"playing": False, "bridge": SOUTH}]):
+                self.assertEqual(hub.install.problem(SOUTH), "A light show is running. Stop it first." if refuses else None)
         hub = home()
         hub.install.job = install.Job(NORTH, "North", image.read(NEW), (None, None), "sending")
         refused(hub, "being installed on North")
@@ -470,8 +501,31 @@ class Installing(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(hub.install.busy(SOUTH))
         hub.install.check_show({"bridge": SOUTH})
 
+    async def test_a_new_address_has_to_be_checked(self):
+        """After one that was wrong, the one before must not be used."""
+        hub = home()
+        async with FakeBridge() as bridge:
+            hub.install.api_port = bridge.api_port
+            file = hub.install.read(SOUTH, NEW)
+            await hub.install.check(file.ticket, f"127.0.0.1:{bridge.port}")
+            with self.assertRaises(Problem):
+                await hub.install.check(file.ticket, "192.0.2.1")
+            with self.assertRaisesRegex(Problem, "Check the address first"):
+                hub.install.start(file.ticket, None)
+            self.assertEqual(bridge.connections, 0)
+
+    async def test_what_is_half_written_is_not_called_unchanged(self):
+        hub = home()
+        async with FakeBridge(fail={"end": 0x90}) as bridge:
+            job = await self.begin(hub, bridge)
+            await self.ends(hub, job, "failed")
+            self.assertNotIn("The bridge keeps", job.text)
+
     async def test_a_file_does_not_stay(self):
         hub = home()
+        with mock.patch.object(asyncio.get_running_loop(), "call_later") as later:
+            hub.install.read(SOUTH, NEW)
+        self.assertEqual(later.call_args.args[0], 15 * 60)                          # as addon/DOCS.md says
         with mock.patch.object(install, "KEEP_S", 0.02):
             file = hub.install.read(SOUTH, NEW)
             await until(lambda: hub.install.file is None)

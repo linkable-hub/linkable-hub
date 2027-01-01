@@ -271,7 +271,7 @@ class Install:
         except (ota.OtaError, Problem) as err:
             sent = getattr(err, "sent", False)
             if not sent:
-                self._end(job, "failed", f"{err} {KEEPS}")
+                self._end(job, "failed", f"{err} {KEEPS}" if getattr(err, "keeps", True) else str(err))
         except asyncio.CancelledError:
             self.job = None
             raise
@@ -331,7 +331,7 @@ class Install:
 
     def view(self):
         job = self.job
-        return job and {"id": job.number, "bridge": job.bridge, "name": job.name, "state": job.state, "percent": job.percent, "text": job.text,
+        return job and {"id": job.number, "bridge": job.bridge, "name": job.name, "state": job.state, "percent": job.percent, "text": job.text, "before": job.before[0],
                         "active": self.active(), "file": self.told(job.bridge, job.about, job.before[0])}
 
     def told(self, bridge, about, now=None):

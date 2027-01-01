@@ -16,10 +16,10 @@ BUILT = "2026-12-20 08:00:00 +0000"
 SECRET_INSIDE = b"made-up-wifi-password"
 
 
-def firmware(node="ble-bridge-south", version="0.2.0-beta.4", esphome="2026.12.3", built=BUILT, chip=13, size=40_000, hashed=True, extra=()):
-    """An image in the layout of ESP-IDF."""
+def firmware(node="ble-bridge-south", version="0.2.0-beta.4", esphome="2026.12.3", built=BUILT, chip=13, size=40_000, hashed=True, extra=(), before=b"\x01\x80\xff1325678"):
+    """An image in the layout of ESP-IDF. before: what stands right before the build time; in real ones that is no end of a text."""
     about = struct.pack("<II8x32s32s16s16s32s", 0xABCD5432, 0, esphome.encode(), node.encode(), b"", b"", b"v5.5.6").ljust(256, b"\0")
-    texts = [b"", *(t.encode() for t in (version, built, *extra) if t), b"ESPHome version %s compiled on %%s" % esphome.encode(), SECRET_INSIDE, b""]
+    texts = [b"", *(t.encode() for t in (version, *extra) if t), *([before + built.encode()] if built else []), b"ESPHome version %s compiled on %%s" % esphome.encode(), SECRET_INSIDE, b""]
     first = about + b"\0".join(texts)
     second = b"".join(hashlib.sha256(struct.pack("<I", i)).digest() for i in range(size // 32))        # does not pack well, as the real thing
     data = struct.pack("<BBBBIB3xH9xB", 0xE9, 2, 2, 0x20, 0x40080000, 0xEE, chip, hashed)

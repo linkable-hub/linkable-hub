@@ -79,6 +79,7 @@ Device Builder has this bridge. For a beta, put `refresh: 0s` under the source. 
 2. Check the address. If `<name>.local` isn't found, type the IP address; your router lists it. Only addresses in your home network work.
 3. Type the encryption key (`key:` under `api:` or `ota:`) or the OTA password, if the bridge has one. **Without the key, the file goes through your
    network unencrypted,** with the Wi-Fi password and the lamp keys in it.
+   A password that is itself base64 of 32 bytes is taken as a key, and doesn't work here. Use Device Builder then.
 4. Install. The bridge's lamps can't be controlled for about a minute. You can close the page. At the end it says whether the bridge came back,
    and with which firmware.
 

@@ -134,6 +134,7 @@ tbody .stick a { display: block; padding: 11px 0; max-width: min(300px, 40vw); o
 }
 p, h2, h3 { overflow-wrap: anywhere; }     /* names come from outside */
 h2 { font-size: 16px; font-weight: 500; }
+.update h2 { font-size: 18px; font-weight: 700; margin-bottom: 4px; }
 h3 { font-size: 15px; font-weight: 500; margin-top: 12px; }
 .sum { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .rows > div { display: grid; grid-template-columns: 116px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; min-height: 36px; padding: 4px 0; }

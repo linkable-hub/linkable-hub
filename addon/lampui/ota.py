@@ -35,22 +35,29 @@ NO_SPACE = "The bridge has not enough space for this firmware."
 REFUSED = "The bridge could not store the firmware."
 WRONG = "The bridge did not take the key or password. Check it in the bridge's configuration."
 DAMAGED = "The firmware arrived damaged."
+HALF = "The bridge says that a part of its flash is only half written, so it may not start again. Leave it plugged in, and look at its log in ESPHome."
 ERRORS = {
-    0x81: REFUSED, 0x82: WRONG, 0x83: REFUSED, 0x84: "The bridge refused this firmware. It may be for another chip.",
+    0x80: "The bridge says that this is not valid firmware for it.", 0x81: REFUSED, 0x82: WRONG, 0x83: REFUSED, 0x84: "The bridge refused this firmware. It may be for another chip.",
+    0x85: "The bridge has to start once more before it takes an update. Unplug it, wait 10 seconds and plug it in. Then try again.",
     0x86: REFUSED, 0x87: REFUSED, 0x88: NO_SPACE, 0x89: NO_SPACE, 0x8A: "The bridge has no room to keep a second firmware, so it can only be flashed with a USB cable.",
     0x8B: DAMAGED, 0x8C: NO_SPACE, 0x8D: "The bridge only takes signed firmware, and did not accept the signature of this file.",
-    0x93: "The bridge does not take an older version.",
+    0x8E: "The bridge does not take this kind of update over Wi-Fi.",
+    # These four are about parts of the flash that the add-on never sends.
+    0x8F: "The bridge did not accept a new partition table.", 0x90: HALF, 0x91: "The bridge did not accept a new boot loader.", 0x92: HALF,
+    0x93: "The bridge has downgrade protection, and this file has an older project version than the one that runs.",
     0x94: "This bridge only takes encrypted updates. Type its encryption key (key: under api: or ota: in its configuration).",
     0x95: "The bridge is busy with another update. Wait a minute, then try again.",
+    0xFF: "The bridge says that something went wrong, but not what. Its log in ESPHome may tell.",
 }
 
 
 class OtaError(Exception):
-    """The text is shown to the user. sent: the whole firmware was on its way, so the bridge may have taken it."""
+    """The text is shown to the user. sent: the whole firmware was on its way, so the bridge may have taken it.
+    keeps: the bridge goes on with the firmware it has."""
 
     def __init__(self, text, sent=False):
         super().__init__(text)
-        self.sent = sent
+        self.sent, self.keeps = sent, text != HALF
 
 
 # -- encryption --------------------------------------------------------------------------------------------------------

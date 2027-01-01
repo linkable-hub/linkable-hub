@@ -98,7 +98,9 @@ def _ours(data, others):
 
 
 def _built(data):
-    found = set(re.findall(rb"(?<=\0)(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4})(?=\0)", data))
+    """ESPHome's text with the build time. Anything may stand right before it, also digits. Two different ones: None, because the wrong one would say
+    that the bridge came back with other firmware."""
+    found = set(re.findall(rb"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4})(?=\0)", data))
     try:
         return int(datetime.strptime(found.pop().decode(), "%Y-%m-%d %H:%M:%S %z").timestamp() * 1000) if len(found) == 1 else None
     except ValueError:
