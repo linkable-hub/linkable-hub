@@ -136,7 +136,8 @@ first; nothing is saved before you press Import, and no lamp gets a command.
 - Two lights of one bridge never get the same number: then the one in the file is left out, and the page says how many. For a bridge that appears later this is checked then.
 - If the map service was on, it is turned on again; the page names its server first.
 - Signals and what lamps told aren't imported: the bridges tell it again.
-- Bridges are known by their ID in Home Assistant. In a newly installed Home Assistant they have other IDs, so add them yourself there.
+- It also works in a newly installed Home Assistant. There a bridge is known by its hardware address, or by its node name if only one has it, and a light by its name at the bridge.
+  What fits twice is not matched; the page names it. Files from before this version go by Home Assistant's IDs only: there, add the bridges yourself.
 - Not while you change a key or pair a lamp.
 
 ### Reset app

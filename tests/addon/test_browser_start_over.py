@@ -217,18 +217,19 @@ class StartOver(unittest.TestCase):
         return json.dumps({"format": "linkable-hub-backup", "version": 1, "created": "2026-01-31T12:00:00Z", "saved": {}, "networks": {"version": 4, "networks": [], "pending": None}, "picture": None, **more}).encode()
 
     def test_the_bridges_of_a_config(self):
-        """The one that Home Assistant has is added, the other one is named."""
+        """Those that Home Assistant has are added, also one that has another ID there. The other one is named."""
         page = self.open("#/bridges", width=360)
         for bridge in page.evaluate("fetch('api/state').then(r => r.json()).then(a => a.view.bridges.map(b => b.id))"):
             page.evaluate("bridge => fetch('api/bridges/remove', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Lamp-Page': '1'}, body: JSON.stringify({bridge})})", bridge)
         page.evaluate("location.hash = '#/import'")
         page.locator("input[type=file]").set_input_files({"name": "x.json", "mimeType": "application/json",
-                                                          "buffer": self.file(bridges=[{"id": "dev-south", "name": "Old name"}, {"id": "dev-shed", "name": "Shed bridge"}])})
-        expect(page.get_by_text("Bridges: BLE Bridge South")).to_be_visible()
+                                                          "buffer": self.file(bridges=[{"id": "dev-south", "name": "Old name"}, {"id": "dev-before", "name": "Old", "mac": None, "node": "ble_bridge_north"},
+                                                                              {"id": "dev-shed", "name": "Shed bridge"}])})
+        expect(page.get_by_text("Bridges: BLE Bridge South, North bridge")).to_be_visible()
         expect(page.get_by_text("Not in Home Assistant yet: Shed bridge. Settings are kept for later.")).to_be_visible()
         self.looks_right(page, "8-bridges")
         page.get_by_role("button", name="Import", exact=True).click()
-        expect(page.locator(".card.bridge")).to_have_count(1)
+        expect(page.locator(".card.bridge")).to_have_count(2)
         expect(page.locator(".card.bridge").get_by_role("heading", name="BLE Bridge South")).to_be_visible()
 
     def test_old_addresses(self):

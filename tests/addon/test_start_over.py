@@ -6,6 +6,7 @@ import asyncio
 import base64
 import copy
 import json
+import logging
 import os
 import pathlib
 import re
@@ -18,7 +19,7 @@ import test_firmware
 from newer import entity as told, newer
 from test_addon import FIXTURE, NORTH, SOUTH, hubs, until
 
-from lampui import backup, brmesh, exporting, history, networks, picture, start_over, support
+from lampui import backup, brmesh, exporting, history, identity, networks, picture, start_over, support
 from lampui.networks import Change, Lamp, Networks, NotSaved, Pending, Removed, Unsure
 from lampui.pairing import Problem
 from lampui.store import EMPTY, Store
@@ -829,7 +830,7 @@ class Over(unittest.IsolatedAsyncioTestCase):
     async def test_an_import_adds_its_bridges(self):
         hub = home()
         data = self.file(hub)
-        self.assertEqual(data["bridges"], [{"id": b, "name": hub.world.bridge_name(b)} for b in hub.world.bridges])
+        self.assertEqual(data["bridges"], [{"id": b, "name": hub.world.bridge_name(b), "mac": None, "node": hub.world.prefix[b]} for b in hub.world.bridges])
         hub.start_over.clear(hub.start_over.mark(), True)
         found = backup.read(json.dumps(data))
         self.assertEqual(hub.start_over.summary(found)["bridges"], {"here": [b["name"] for b in data["bridges"]], "missing": []})
@@ -902,6 +903,294 @@ class Over(unittest.IsolatedAsyncioTestCase):
         hub.start_over.remove(SOUTH)
         with self.assertRaisesRegex(NotSaved, "outdated"):
             hub.start_over.clear(mark, True)
+
+
+NEW = {NORTH: "dev-new-1", SOUTH: "dev-new-2"}
+MACS = {NORTH: "02:00:00:00:00:0A", SOUTH: "02-00-00-00-00-0b"}
+PLAIN = {b: re.sub("[:-]", "", m).lower() for b, m in MACS.items()}
+OTHER = {"light.oak_1": "light.oak_2", "light.oak_2": "light.oak_1", "light.porch": "light.front_door"}       # Home Assistant gave them in another order
+
+
+def house(new=None, lights=None, macs=MACS, without=(), settings=None, change=lambda raw: None, **more):
+    """A Home Assistant with the two bridges. new, lights: {ID: ID here}, as after it was installed again. without: bridges that it does not have."""
+    raw, new, lights = newer(FIXTURE), new or {}, lights or {}
+    for device in raw["devices"]:
+        if device["id"] in macs:
+            device["connections"] = [["mac", macs[device["id"]]]]
+    change(raw)
+    raw["devices"] = [d for d in raw["devices"] if d["id"] not in without]
+    raw["entities"] = [e for e in raw["entities"] if e.get("device_id") not in without]
+    raw["events"] = [e for e in raw["events"] if e["data"].get("device_id") not in without]
+    for row in raw["devices"]:
+        row["id"] = new.get(row["id"], row["id"])
+    for row in [*raw["entities"], *(e["data"] for e in raw["events"])]:
+        row["device_id"] = new.get(row.get("device_id"), row.get("device_id"))
+    for row in [*raw["entities"], *raw["states"]]:
+        row["entity_id"] = lights.get(row["entity_id"], row["entity_id"])
+    raw["settings"] = copy.deepcopy(settings or {})
+    return hubs.FixtureHub(more.get("store") or Store(), raw, "garden", more.get("networks"))
+
+
+class Fresh(unittest.IsolatedAsyncioTestCase):
+    """An import after Home Assistant was installed again: every bridge and light has another ID there (identity.py)."""
+    def setUp(self):
+        self.before = house(settings=MINE, networks=home().networks)
+        self.data = self.file(self.before)
+        self.found = self.read()
+
+    def file(self, hub):
+        return json.loads(backup.write(*hub.start_over.contents()[1]))
+
+    def read(self, **change):
+        return backup.read(json.dumps({**self.data, **change}))
+
+    def bridges(self, **change):
+        return [{**b, **change} for b in self.data["bridges"]]
+
+    def check(self, hub, north="dev-new-1", other=OTHER):
+        """All that the user had set is there, at the same lamps."""
+        whole = lambda i: {NORTH: north}.get(i, other.get(i, i))
+        self.assertEqual(mine(hub), {
+            **MINE, "order": list(map(whole, MINE["order"])), **{t: {whole(i): v for i, v in MINE[t].items()} for t in ("numbers", "kinds", "pins", "places", "ground", "moved")},
+            "same": {"|".join(sorted(map(whole, k.split("|")))): v for k, v in MINE["same"].items()}})
+
+    async def test_the_same_bridges_under_other_ids(self):
+        self.assertEqual([(b["mac"], b["node"]) for b in self.data["bridges"]], [(PLAIN[NORTH], "ble_bridge_north"), (PLAIN[SOUTH], "ble_bridge_south")])
+        hub = house(NEW, OTHER)
+        self.assertEqual(hub.start_over.summary(self.found)["bridges"], {"here": [hub.world.bridge_name(b) for b in NEW.values()], "missing": []})
+        self.assertEqual(hub.start_over.restore(self.found), 0)
+        self.check(hub)
+        self.assertEqual((hub.store["bridges"], hub.store["later"]), (dict.fromkeys(NEW.values(), "added"), {}))
+        self.assertEqual({l["id"]: l["typedNumber"] for l in hub.view()["lamps"] if l["typedNumber"]}, {"light.oak_2": 1, "light.oak_1": 2})
+        self.assertEqual({l.bridge for n in hub.networks.all() for l in n.lamps}, {"dev-new-1", None})
+        again = self.file(hub)
+        self.assertEqual({l["bridge"] for l in again["lights"].values()}, {*NEW.values()})
+
+    async def test_the_address_counts_before_the_name(self):
+        """The two bridges have changed their names since."""
+        swapped = {"ble_bridge_north": "ble_bridge_south", "ble_bridge_south": "ble_bridge_north"}
+        rows = [{**b, "node": swapped[b["node"]]} for b in self.data["bridges"]]
+        hub = house(NEW, OTHER)
+        hub.start_over.restore(self.read(bridges=rows))
+        self.check(hub)
+
+    async def test_the_id_counts_before_the_address(self):
+        rows = [{**b, "mac": PLAIN[SOUTH if b["id"] == NORTH else NORTH]} for b in self.data["bridges"]]
+        hub = house()
+        hub.start_over.restore(self.read(bridges=rows))
+        self.check(hub, NORTH, {})
+
+    async def test_the_name_counts_only_if_one_bridge_has_it(self):
+        hub = house(NEW, OTHER)
+        hub.start_over.restore(self.read(bridges=self.bridges(mac=None)))
+        self.check(hub)
+        rows = self.bridges(mac=None, node="ble_bridge_north")                                     # twice in the file
+        hub = house(NEW, OTHER)
+        self.assertEqual(hub.start_over.summary(self.read(bridges=rows))["bridges"], {"here": [], "missing": [b["name"] for b in rows]})
+        before = copy.deepcopy(hub.store["bridges"])
+        hub.start_over.restore(self.read(bridges=rows))
+        self.assertEqual(hub.store["bridges"], {**before, NORTH: "waiting", SOUTH: "waiting"})
+        self.assertFalse({"light.oak_1", "light.oak_2"} & {*hub.store["numbers"], *hub.store["pins"], *hub.store["order"]})        # nobody gets the settings of another light
+
+        def twins(raw):                                                                            # twice here
+            raw["devices"].append({**next(d for d in raw["devices"] if d["id"] == NORTH), "id": "dev-twin", "connections": []})
+            raw["entities"] += [{**e, "device_id": "dev-twin", "entity_id": f"{e['entity_id']}_twin"} for e in raw["entities"] if e.get("device_id") == NORTH]
+        hub = house(NEW, OTHER, macs={}, change=twins)
+        self.assertEqual(len([b for b in hub.world.bridges if hub.world.prefix[b] == "ble_bridge_north"]), 2)
+        self.assertEqual(hub.start_over.summary(self.found)["bridges"]["missing"], [self.data["bridges"][0]["name"]])
+
+    async def test_the_address_twice(self):
+        hub = house(NEW, OTHER, macs=dict.fromkeys(MACS, MACS[NORTH]))
+        self.assertEqual(hub.start_over.summary(self.read(bridges=self.bridges(node=None)))["bridges"]["here"], [])
+
+    async def test_a_bridge_that_appears_later_under_another_id(self):
+        store = Store()
+        hub = house(NEW, OTHER, without=(NORTH,), store=store)
+        self.assertEqual(hub.start_over.summary(self.found)["bridges"]["missing"], [self.data["bridges"][0]["name"]])
+        hub.start_over.restore(self.found)
+        self.assertEqual(hub.store["bridges"], {NORTH: "waiting", "dev-new-2": "added"})
+        self.assertNotIn("light.oak_1", hub.store["numbers"])
+        between, saved, networks = self.file(hub), copy.deepcopy(hub.store.data), hub.networks
+        self.assertEqual([b for b in between["bridges"] if b["id"] == NORTH], [{"id": NORTH, "name": None, "mac": PLAIN[NORTH], "node": "ble_bridge_north"}])
+        hub = house(NEW, OTHER, settings=saved, networks=networks)                                 # a restart, and the bridge is there
+        self.check(hub)
+        self.assertEqual((hub.store["bridges"], hub.store["later"]), ({"dev-new-1": "added", "dev-new-2": "added"}, {}))
+        self.assertEqual({l.bridge for n in hub.networks.all() for l in n.lamps}, {"dev-new-1", None})
+        hub = house(NEW, OTHER)
+        hub.start_over.restore(backup.read(json.dumps(between)))                                   # the file from in between still has it all
+        self.check(hub)
+
+    async def test_what_the_user_set_meanwhile_stays(self):
+        hub = house(NEW, OTHER, without=(NORTH,))
+        hub.start_over.restore(self.found)
+        saved = copy.deepcopy(hub.store.data)
+        saved["numbers"]["light.oak_2"] = 77                                                       # Oak 1 in the file
+        saved["places"]["dev-new-1"] = {"x": 1, "y": 1}
+        hub = house(NEW, OTHER, settings=saved)
+        self.assertEqual((hub.store["numbers"], hub.store["places"]["dev-new-1"]), ({"light.oak_2": 77, "light.oak_1": 2}, {"x": 1, "y": 1}))
+        saved["bridges"]["dev-new-1"] = "removed"
+        hub = house(NEW, OTHER, settings=saved)
+        self.assertEqual((hub.store["bridges"], names(hub.view()["found"])), ({"dev-new-1": "removed", "dev-new-2": "added"}, {"dev-new-1"}))
+
+    async def test_new_names_for_old_settings(self):
+        tables = {**{k: type(v)() for k, v in EMPTY.items()}, "numbers": {"light.b": 2, "later:x/light.a": 1, "later:x/light.c": 3}, "order": ["later:x/light.a", "light.d", "light.b"]}
+        identity.rename(tables, {"later:x/light.a": "light.b", "later:x/light.c": "light.c"})
+        self.assertEqual((tables["numbers"], tables["order"]), ({"light.b": 2, "light.c": 3}, ["light.d", "light.b"]))        # what is there stays, also its place
+
+    async def test_lights_that_fit_twice(self):
+        there, known = self.before.start_over._everything(), {NORTH: NORTH}
+        one = identity.light_facts(there, "light.oak_1")[1]
+        rows = lambda *ids: {i: {"bridge": NORTH, "ref": one} for i in ids}
+        self.assertEqual(identity.lights(rows("light.was_oak"), known, there), {"light.was_oak": "light.oak_1"})
+        self.assertEqual(identity.lights(rows("light.was_oak", "light.too"), known, there), {})
+        other = {"light.oak_1": {"bridge": NORTH, "ref": ["id", "0", "nobody"]}}                   # its ID is another light's by now
+        self.assertEqual(identity.lights({**rows("light.was_oak"), **other}, known, there), {"light.was_oak": "light.oak_1"})
+
+    async def test_its_lights_come_after_the_bridge(self):
+        def no_lights(raw):
+            raw["entities"] = [e for e in raw["entities"] if not (e.get("device_id") == NORTH and e["entity_id"].startswith("light."))]
+        hub = house(NEW, OTHER, change=no_lights)
+        self.assertRegex(" ".join(hub.start_over.summary(self.found)["bridges"]["missing"]), r"^\d+ lights$")
+        hub.start_over.restore(self.found)
+        self.assertNotIn("light.oak_1", hub.store["numbers"])
+        hub = house(NEW, OTHER, settings=hub.store.data)
+        self.check(hub)
+        self.assertEqual(hub.store["later"], {})
+
+    async def test_a_number_that_came_late_is_checked(self):
+        data = self.file(house(settings={**MINE, "numbers": {"light.strip": 10}}))
+        hub = house(NEW, OTHER, without=(NORTH,))
+        hub.start_over.restore(backup.read(json.dumps(data)))
+        hub = house(NEW, OTHER, settings=hub.store.data)
+        hub.on_event("esphome.fastcon_light_entity", told("dev-new-1", "oak_10", "10")["data"], 5)
+        self.assertEqual(hub.store["numbers"], {})
+
+        def no_strip(raw):
+            raw["entities"] = [e for e in raw["entities"] if e["entity_id"] != "light.strip"]
+        hub = house(NEW, OTHER, change=no_strip)                                                   # the bridge was there, only the light comes late
+        hub.start_over.restore(backup.read(json.dumps(data)))
+        hub = house(NEW, OTHER, settings=hub.store.data)
+        self.assertEqual(hub.store["numbers"], {})                                                 # the bridge has told that Oak 10 has the 10
+
+    async def test_it_waits_for_a_key_change(self):
+        """That has its own list of the bridges."""
+        hub = house(NEW, OTHER, without=(NORTH,))
+        hub.start_over.restore(self.found)
+        network = hub.networks.all()[0]
+        hub.networks._networks[network.id] = networks.replace(network, change=Change(b"\1\2\3\4"))
+        hub = house(NEW, OTHER, settings=hub.store.data, networks=hub.networks)
+        self.assertEqual(hub.store["bridges"][NORTH], "waiting")
+        hub.networks._networks[network.id] = network
+        hub.see_again()
+        self.check(hub)
+
+    async def test_the_same_home_assistant_keeps_its_ids(self):
+        """A light that has another name at the bridge by now is still the same entity. One that is away comes back under its own ID."""
+        def renamed(raw):
+            next(e for e in raw["entities"] if e["entity_id"] == "light.oak_1")["unique_id"] = "made-up-light-big_oak"
+            raw["entities"] = [e for e in raw["entities"] if e["entity_id"] != "light.oak_2"]
+        hub = house(change=renamed)
+        self.assertEqual(hub.start_over.summary(self.found)["bridges"]["missing"], [])
+        hub.start_over.restore(self.found)
+        self.check(hub, NORTH, {})
+
+    async def test_a_light_that_was_gone_already(self):
+        """Its ID can be that of another light in the new Home Assistant."""
+        data = self.file(house(settings={**MINE, "numbers": {"light.front_door": 9}}))
+        self.assertNotIn("light.front_door", data["lights"])
+        hub = house(NEW, OTHER)
+        hub.start_over.restore(backup.read(json.dumps(data)))
+        self.assertNotIn("light.front_door", hub.store["numbers"])
+
+    async def test_removed_lights_stay_removed(self):
+        slot = {"type": "rgbw", "key": 0, "name": "Old", "at": 5}
+        gone = {"light:light.oak_1": {"of": "light.oak_1", "name": "Oak 1", "bridge": "North", "uid": None},
+                f"slot:{NORTH}/40": {"of": f"slot:{NORTH}/40", "name": "Old", "bridge": "North", "uid": None, "slot": slot}}
+        before = house(settings={**MINE, "removed": gone})
+        self.assertNotIn("light.oak_1", [l["id"] for l in before.view()["lamps"]])
+        hub = house(NEW, OTHER)
+        hub.start_over.restore(backup.read(json.dumps(self.file(before))))
+        self.assertEqual({k: v["of"] for k, v in hub.store["removed"].items()}, {"light:light.oak_2": "light.oak_2", "slot:dev-new-1/40": "slot:dev-new-1/40"})
+        lamps = [l["id"] for l in hub.view()["lamps"]]
+        self.assertTrue("light.oak_1" in lamps and "light.oak_2" not in lamps)
+
+    async def test_lights_of_this_computer(self):
+        """They are in Home Assistant only after the networks are."""
+        network = "a1b2c3d4"
+        before = house(change=lambda raw: own_light(raw, network), settings={"places": {"light.own": {"x": .5, "y": .5}}, "order": ["light.own"]})
+        data = self.file(before)
+        self.assertEqual(data["lights"]["light.own"], {"bridge": "", "ref": ["own", network, "30"]})
+        hub = house(NEW)
+        hub.start_over.restore(backup.read(json.dumps(data)))
+        self.assertEqual(list(hub.store["later"]), [""])
+        self.assertNotIn("light.own", hub.store["places"])
+
+        def own(raw):
+            own_light(raw, network)
+            raw["entities"][-1].update(entity_id="light.shed_2", device_id="dev-own-2")
+            raw["devices"][-1]["id"] = "dev-own-2"
+        hub = house(NEW, change=own, settings=hub.store.data)
+        self.assertEqual((hub.store["places"], hub.store["order"], hub.store["later"]), ({"light.shed_2": {"x": .5, "y": .5}}, ["light.shed_2"], {}))
+
+    async def test_a_file_without_the_new_fields(self):
+        """As before: only the IDs count."""
+        old = {**{k: v for k, v in self.data.items() if k != "lights"}, "bridges": [{k: b[k] for k in ("id", "name")} for b in self.data["bridges"]]}
+        found = backup.read(json.dumps(old))
+        self.assertEqual((found.marks, found.lights, found.bad), ({}, {}, 0))
+        hub = house()
+        hub.start_over.restore(found)
+        self.check(hub, NORTH, {})
+        hub = house(NEW, OTHER)
+        self.assertEqual(hub.start_over.summary(found)["bridges"]["missing"], [b["name"] for b in old["bridges"]])
+        hub.start_over.restore(found)
+        self.assertEqual((hub.store["numbers"], hub.store["later"]), (MINE["numbers"], {}))
+
+    async def test_damaged_new_fields(self):
+        rows = [{**self.data["bridges"][0], "mac": "0" * 12, "node": 5}, {**self.data["bridges"][1], "mac": ["x"], "node": "x" * 256}]
+        found = self.read(bridges=rows)
+        self.assertEqual(list(found.marks.values()), [{"mac": None, "node": None}] * 2)
+        good = {"bridge": NORTH, "ref": ["id", "0", "oak_1"]}
+        found = self.read(lights={"light.a": good, "light.b": {**good, "ref": "x"}, "light.c": {**good, "ref": ["id", "0"]}, "light.d": {**good, "ref": ["x", "0", "a"]}, "light.e": {**good, "bridge": []},
+                                  "light.f": 5, "": good, "light.g": {"bridge": NORTH}, "light.h": {**good, "ref": None}, "light.i": {**good, "bridge": "dev-nobody"}})
+        self.assertEqual((list(found.lights), found.bad), (["light.a", "light.h"], 7))
+        with self.assertRaisesRegex(brmesh.ExportError, "damaged"):
+            self.read(lights=[])
+        with self.assertRaisesRegex(brmesh.ExportError, "too many"):
+            self.read(lights={f"light.a{i}": good for i in range(backup.MAX_ENTRIES + 1)})
+        loaded = Store()
+        loaded.load({"later": {"a": {"mac": "x", "node": None, "lights": {}}, "b": {"mac": None, "node": None, "lights": {"light.a": 5}}, "c": {"mac": None, "node": None, "lights": {"light.a": None}}}})
+        self.assertEqual(list(loaded["later"]), ["c"])
+
+    async def test_all_or_nothing(self):
+        for late in (False, True):
+            hub = house(NEW, OTHER, without=(NORTH,) if late else ())
+            data = copy.deepcopy(hub.store.data)
+            with mock.patch.object(hub.networks, "add_again", side_effect=NotSaved("no")), self.assertRaises(NotSaved):
+                hub.start_over.restore(self.found)
+            self.assertEqual((hub.store.data, hub.networks.all()), (data, []))
+        hub = house(NEW, OTHER, without=(NORTH,))
+        hub.start_over.restore(self.found)
+        full, networks = copy.deepcopy(hub.store.data), hub.networks
+        with mock.patch.object(networks, "_save", side_effect=NotSaved("no")):                     # the networks cannot be saved when the bridge comes: all of it waits
+            hub = house(NEW, OTHER, settings=full, networks=networks)
+        self.assertEqual((hub.store["bridges"][NORTH], hub.store["later"]), ("waiting", full["later"]))
+        hub.see_again()
+        self.check(hub)
+
+    async def test_who_gets_the_address(self):
+        """The config has it. An export without keys, the support bundle and the log do not, also while the bridge is not there yet."""
+        hub = house(NEW, OTHER, without=(NORTH,))
+        with self.assertLogs("lampui", "DEBUG") as logs:
+            logging.getLogger("lampui").debug("made up")
+            hub.start_over.restore(self.found)
+            hub.start_over.summary(self.found)
+        there = self.before
+        texts = [*logs.output, exporting.write(there.networks.all(), lambda b: None, keys=False), json.dumps(hub.view()), json.dumps(hub.start_over.summary(self.found))]
+        known = support.known_secrets(hub)                                                         # what the bundle takes out
+        self.assertTrue(all(known.inside(text) for text in (PLAIN[NORTH], MACS[NORTH], MACS[NORTH].replace(":", "-"), NORTH, "dev-new-2")))
+        for text in texts:
+            for mac in (*PLAIN.values(), *MACS.values()):
+                self.assertNotIn(mac.lower(), text.lower())
 
 
 class Saved(unittest.TestCase):

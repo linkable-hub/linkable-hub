@@ -20,7 +20,8 @@ Experimental features that live on unreleased branches are listed once they reac
   is on a light's page. A lamp in a bridge's lamp slot is removed there (`fastcon_slot_remove`): the bridge restarts, nothing is sent to the lamp, and its
   number stays taken. "Add" under "Removed lights" gives it back to the bridge (`fastcon_slot_add`) without a reset, as a new light in Home Assistant. A light of the ESPHome configuration only leaves the add-on. All lights of one lamp go together.
 - **Add-on: import and export the config,** instead of "Backup and start over" and the import and export on the Networks page. One file, one import page for
-  every kind of file, and an import adds its bridges, also those that appear later. The file has a new list of bridges; the format version stays 1, and older files
+  every kind of file, and an import adds its bridges, also those that appear later and those that have new IDs because
+  Home Assistant was installed again. The file has a new list of bridges, with their hardware addresses; the format version stays 1, and older files
   still work. "Reset app" empties the add-on. See [Config](addon/DOCS.md#config).
 - **Add-on: the mesh key is no longer hidden from you.** A network's page shows and copies it on request, and takes a typed one if none is saved. "Lines for
   ESPHome" has the line for `secrets.yaml`, and Export no longer asks twice because of the key. Logs and support bundles still never have it.

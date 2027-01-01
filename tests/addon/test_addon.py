@@ -1340,7 +1340,8 @@ class Rest(unittest.TestCase):
                 "running": {"light.a": {"preset": "r_jump", "speed": 5, "at": 5, "look": {"on": True, "brightness": 5, "color": None}}},
                 "same": {"light.a|light.b": "same", "light.a|light.c": "not"}, "pins": {"light.a": 5}, "chosen": {"light.b": 5},
                 "ground": {"light.a": {"lat": -40.5, "lon": 180}}, "moved": {"d": 5}, "imagery": {"source": {"preset": "usgs"}}, "lengths": {"d/main": 70},
-                "removed": {"light:light.a": {"of": "light.a", "name": "A", "bridge": "B", "uid": None}, "slot:d/5": {"of": "light.b", "name": "", "bridge": "B", "uid": "x"}}}
+                "removed": {"light:light.a": {"of": "light.a", "name": "A", "bridge": "B", "uid": None}, "slot:d/5": {"of": "light.b", "name": "", "bridge": "B", "uid": "x"}},
+                "later": {"w": {"mac": "be284a000001", "node": "p", "lights": {"later:w/light.a": ["id", "0", "a"], "later:w/light.b": None}}}}
         store = Store()
         store.load(copy.deepcopy(good))
         self.assertEqual(store.data, good)                                       # nothing good is lost

@@ -12,10 +12,11 @@ import json
 import logging
 import secrets
 
-from . import backup, imagery
-from .networks import NotSaved, saved_form
+from . import backup, identity, imagery
+from .networks import NotSaved, renamed_bridges, saved_form
 from .pairing import ACTIVE
 from .store import EMPTY
+from .world import World
 
 LOG = logging.getLogger("lampui.start_over")
 ADDED, REMOVED = "added", "removed"
@@ -144,7 +145,13 @@ class StartOver:
         self.check()
         there, table = self.hub.there(), self.hub.store["bridges"]
         bridges = {**dict.fromkeys(b for b, how in table.items() if how == WAITING), **{b: "" if there.own_radio(b) else there.bridge_name(b)[:backup.MAX_VALUE] for b in there.bridges}}
-        return self.mark(), (copy.deepcopy(self.hub.store.data), self.hub.networks.all(), self.hub.picture.data, bridges)
+        later, lights = self.hub.store["later"], {}
+        for light in identity.mentioned(self.hub.store.data):
+            if light in there.every:
+                lights[light] = dict(zip(("bridge", "ref"), identity.light_facts(there, light)))
+        lights |= {i: {"bridge": b, "ref": ref} for b, entry in later.items() for i, ref in entry["lights"].items()}
+        marks = {b: identity.bridge_facts(there, b) if b in there.bridges else {k: later[b][k] for k in ("mac", "node")} for b in bridges if b in there.bridges or b in later}
+        return self.mark(), (copy.deepcopy(self.hub.store.data), self.hub.networks.all(), self.hub.picture.data, bridges, marks, {i: l for i, l in lights.items() if l["bridge"] in (*marks, identity.OWN)})
 
     # -- start over ----------------------------------------------------------------------------------------------------
 
@@ -201,15 +208,75 @@ class StartOver:
         """What a backup would bring back, for the page. No key and no IDs."""
         hub, tables = self.hub, found.tables
         there, keys = hub.there(), {k for n in hub.networks.all() for k in n.keys}
-        missing = [name for i, name in found.bridges.items() if name != "" and i not in there.bridges and i not in there.found]
-        if unnamed := missing.count(None):
-            missing = [n for n in missing if n] + [f"{unnamed} {'bridge' if unnamed == 1 else 'bridges'}"]
+        known, lights = self._recognized(found.bridges, found.marks, found.lights, tables)
+        missing = [name for i, name in found.bridges.items() if name != "" and i not in known]
+        some = lambda n, what: [f"{n} {what}{'' if n == 1 else 's'}"] if n else []
+        # Lights of a bridge that is not there are not counted: its name says it.
+        missing = [n for n in missing if n] + some(missing.count(None), "bridge") + some(sum(
+            new.startswith(identity.PARKED) and i in found.lights and found.lights[i]["bridge"] in known for i, new in lights.items()), "light")
         return {
             "created": found.created, "bad": found.bad, "order": len(tables["order"]), "numbers": len(tables["numbers"]), "kinds": len(tables["kinds"]),
             "same": len(tables["same"]), "pins": len(tables["pins"]), "places": len(tables["places"]), "ground": len(tables["ground"]),
             "picture": found.picture is not None, "source": imagery.hosts(tables["imagery"].get("source")), 
-            "bridges": {"here": [(there.bridge_name if i in there.bridges else there.found_name)(i) for i in found.bridges if i in there.bridges or i in there.found], "missing": missing},
+            "bridges": {"here": [(there.bridge_name if i in there.bridges else there.found_name)(i) for i in known.values()], "missing": missing},
             "networks": [{"name": n.name, "lamps": len(n.lamps), "here": hub.networks.get(n.id) is not None or bool(keys & set(n.keys))} for n in found.networks]}
+
+    def _everything(self):
+        """A World in which every bridge and light counts, also those that are not added."""
+        hub = self.hub
+        devices, entities, areas, services, scripts = hub.registry
+        return World(devices, entities, hub.world.states if hub.world else {}, areas, services, scripts, hub.show_prefix, hub.store["prefixes"])
+
+    def _recognized(self, listed, marks, lights, tables):
+        """({bridge in the file: bridge here}, {ID of a light in the file: ID for its settings here}). A light that is not recognized gets an ID that no other light has."""
+        there = self._everything()
+        known = identity.bridges({b: marks.get(b, {"mac": None, "node": None}) for b in listed}, there)
+        found, new = identity.lights(lights, known, there), {}
+        for light, entry in lights.items():
+            # In the same Home Assistant a light that is away right now comes back under its own ID.
+            stays = known.get(entry["bridge"]) == entry["bridge"] and light not in there.every and light not in found.values()
+            new[light] = found.get(light) or (light if stays else identity.parked(entry["bridge"], light))
+        if lights:                               # lights that were gone already when the file was made: here their IDs can be those of others
+            elsewhere = not any(a == b for a, b in known.items())
+            new |= {i: identity.parked("gone", i) for i in identity.mentioned(tables) - set(lights) if i in new.values() or elsewhere and i in there.every}
+        return known, new
+
+    def recognize(self):
+        """Before the page is made from what Home Assistant has now: bridges and lights of an imported config that have come since get their settings. What the user
+        has set for them meanwhile stays."""
+        store = self.hub.store
+        later, table = store["later"], store["bridges"]
+        if not later or any(n.change for n in self.hub.networks.all()):
+            return
+        there = self._everything()
+        known = identity.bridges({b: e for b, e in later.items() if b != identity.OWN}, there)
+        for old, entry in list(later.items()):
+            new = identity.OWN if old == identity.OWN else known.get(old)
+            if new is None:
+                continue
+            try:
+                if new != old:
+                    self.hub.networks.rename_bridge(old, new)
+            except NotSaved:                     # tried again the next time
+                continue
+            lights = identity.lights({i: {"bridge": old, "ref": ref} for i, ref in entry["lights"].items()}, known, there)
+            if lights or new != old:
+                numbers = store["numbers"]
+                self.restored.update({b: numbers[a] for a, b in lights.items() if a in numbers and b not in numbers})
+                identity.rename(store.data, {**lights, **({old: new} if new != old else {})})
+                store.dirty = True
+            if table.get(old) == WAITING:
+                del table[old]
+                if table.get(new) != REMOVED:    # the user has taken it off the page since
+                    table[new] = ADDED
+                    self.fresh.add(new)
+                store.dirty = True
+            rest = {i: ref for i, ref in entry["lights"].items() if i not in lights}
+            if new != old or rest != entry["lights"] or not rest:
+                del later[old]
+                if rest:
+                    later[new] = {**entry, "lights": rest}
+                store.dirty = True
 
     def restore(self, found):
         """Puts back what is in the config, and adds its bridges: one that is not in Home Assistant yet as soon as it is. What is not in the file stays, also a
@@ -217,19 +284,29 @@ class StartOver:
         hub, store = self.hub, self.hub.store
         there = hub.there()
         self.check()
-        old, wanted = store.data, found.tables["numbers"]
+        tables = copy.deepcopy(found.tables)
+        known, lights = self._recognized(found.bridges, found.marks, found.lights, tables)
+        identity.rename(tables, {**known, **lights})
+        old, wanted = store.data, tables["numbers"]
         new = copy.deepcopy(old)
         for name in backup.MINE:
             if name not in ("order", "numbers"):
-                new[name].update(copy.deepcopy(found.tables[name]))
-        if found.tables["order"]:
-            new["order"] = list(dict.fromkeys([*found.tables["order"], *old["order"]]))
-        back = [b for b in found.bridges if b in there.found]
-        new["bridges"].update({b: ADDED if b in there.bridges or b in there.found else WAITING for b, name in found.bridges.items() if name != "" or b in there.found})
+                new[name].update(tables[name])
+        if tables["order"]:
+            new["order"] = list(dict.fromkeys([*tables["order"], *old["order"]]))
+        listed = {known.get(b, b): name for b, name in found.bridges.items()}
+        back = [b for b in listed if b in there.found]
+        new["bridges"].update({b: ADDED if b in there.bridges or b in there.found else WAITING for b, name in listed.items() if name != "" or b in there.found})
+        for bridge in {*found.marks, *(l["bridge"] for l in found.lights.values())}:
+            rest = {lights[i]: l["ref"] for i, l in found.lights.items() if l["bridge"] == bridge and lights[i].startswith(identity.PARKED)}
+            if rest or bridge not in known and bridge != identity.OWN and found.bridges[bridge] != "":
+                at = known.get(bridge, bridge)
+                new["later"][at] = {"mac": None, "node": None, **found.marks.get(bridge, {}), "lights": {**new["later"].get(at, {}).get("lights", {}), **rest}}
+        networks = [renamed_bridges(n, known) for n in found.networks]
         store.data = new
         self._put_numbers(wanted, old["numbers"])
         count = len(hub.networks.all())
-        self._all_or_nothing(old, (lambda: hub.networks.add_again(found.networks),), lambda: found.picture and hub.picture.save(*found.picture))
+        self._all_or_nothing(old, (lambda: hub.networks.add_again(networks),), lambda: found.picture and hub.picture.save(*found.picture))
         # What a bridge tells from now on may still say that a number is taken. One that was there before is not from the backup.
         self.restored.update({i: n for i, n in wanted.items() if store["numbers"].get(i) == n != old["numbers"].get(i)})
         self.fresh.update(back)

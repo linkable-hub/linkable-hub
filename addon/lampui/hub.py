@@ -1338,6 +1338,7 @@ class Hub:
 
     def _new_world(self, states):
         devices, entities, areas, services, scripts = self.registry
+        self.start_over.recognize()
         self.world = world.World(devices, entities, states, areas, services, scripts, self.show_prefix, self.store["prefixes"], self.store["bridges"], self.store["removed"])
         self.start_over.know_bridges()
         self.start_over.settle_numbers()

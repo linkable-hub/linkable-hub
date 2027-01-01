@@ -407,6 +407,8 @@ def known_secrets(hub):
     for device_id, device in {**world.bridges, **{b: f["device"] for b, f in world.found.items()}}.items() if world else ():
         words.append(device_id)
         keys += [pair[1] for pair in device.get("connections") or () if isinstance(pair, (list, tuple)) and len(pair) == 2 and type(pair[1]) is str]
+    keys += [entry["mac"] for entry in hub.store["later"].values()]
+    words += [b for b in hub.store["later"] if b]
     for device_id in world.bridges if world else ():
         keys += re.findall(r"\b[0-9a-f]{12}\b", world._sensor(device_id, "FastCon pairing")[0] or "")
         for sensor in world.sensors[device_id]:

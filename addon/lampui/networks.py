@@ -369,6 +369,13 @@ def _write(path, text):
         os.close(folder)
 
 
+def renamed_bridges(network, new):
+    """The network as it is where its bridges have other IDs. new: {old ID: new ID}."""
+    there = lambda x: replace(x, bridge=new[x.bridge]) if x.bridge in new else x
+    return replace(network, lamps=tuple(map(there, network.lamps)), unsure={n: there(u) for n, u in network.unsure.items()},
+                   removed={n: replace(r, lamp=there(r.lamp)) for n, r in network.removed.items()}, flash={new.get(b, b): n for b, n in network.flash.items()})
+
+
 class Networks:
     def __init__(self, path=None):
         """path None: keep everything in memory only."""
@@ -465,6 +472,12 @@ class Networks:
         except NotSaved:
             return False
         return True
+
+    def rename_bridge(self, old, new):
+        """The bridge has another ID here (identity.py)."""
+        networks = {n.id: renamed_bridges(n, {old: new}) for n in self._networks.values()}
+        if networks != self._networks:
+            self._save(networks, self.pending)
 
     def _quiet(self):
         self.settle()

@@ -6,7 +6,7 @@ import logging
 import os
 import pathlib
 
-from . import imagery, sender
+from . import identity, imagery, sender
 from .calls import SLOT_TYPES
 from .effects import PRESETS, SPEED_MAX
 
@@ -20,6 +20,7 @@ EMPTY = {"bridges": {},          # which bridges the page shows: "added", "remov
          "places": {},                # on the picture of the property: lamp or bridge -> its place, as parts of the width and height
          # The satellite map: lamp or bridge -> latitude and longitude, when a bridge was really moved, and {"source": the map service} if the user turned it on
          "ground": {}, "moved": {}, "imagery": {},
+         "later": {},                 # of bridges in an imported config: what they and their lights are recognized by (identity.py), until they are
          "removed": {}}               # lights that the user has removed from the app, and the numbers that their lamps keep (removal.py)
 VERDICTS = ("confirmed", "different", "asking", "no_answer", "unknown")
 MEMBERS_MAX = 255
@@ -123,10 +124,15 @@ def _removed(value):
             and _maybe(lambda v: _text(v) and len(v) <= 600, value["uid"]))
 
 
+def _later(value):
+    return (type(value) is dict and set(value) == {"mac", "node", "lights"} and _maybe(identity.good_mac, value["mac"]) and _maybe(lambda v: _text(v) and len(v) <= 255, value["node"])
+            and type(value["lights"]) is dict and all(len(k) <= 600 and _maybe(identity.good_ref, v) for k, v in value["lights"].items()))
+
+
 ENTRY = {"bridges": lambda v: v in ("added", "waiting", "removed"), "numbers": lambda v: _whole(v, 1, 255), "kinds": lambda v: v in ("lamp", "group"), "prefixes": _text, "partners": _text, "stats": _stats, "info": _info,
          "replies": lambda v: _look(v) and len(v) == 4, "asked": _look, "reports": _report, "earlier": _time, "entities": good_entity,
          "running": _running, "lengths": lambda v: _whole(v, 1, 86_400), "bluetooth": _text, "same": lambda v: v in ("same", "not"), "pins": _time, "chosen": _time, "places": good_place,
-         "ground": good_spot, "moved": _time, "imagery": imagery.good_source, "removed": _removed}
+         "ground": good_spot, "moved": _time, "imagery": imagery.good_source, "removed": _removed, "later": _later}
 
 
 def clean(saved):
