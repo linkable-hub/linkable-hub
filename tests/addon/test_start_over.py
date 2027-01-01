@@ -404,6 +404,11 @@ class Linked(unittest.IsolatedAsyncioTestCase):
             raw["settings"]["prefixes"] = {NORTH: saved}
             prefix = hubs.FixtureHub(Store(), raw, "garden").world.prefix
             self.assertEqual((prefix.get(NORTH), prefix[SOUTH]), (wanted, south))
+        raw["devices"].append({"id": "dev-lamp", "name": "Other prefix", "via_device_id": SOUTH})          # a lamp with a device of its own is no bridge
+        raw["entities"].append({"entity_id": "light.other_prefix", "platform": "esphome", "device_id": "dev-lamp", "original_name": None, "unique_id": "x/7/light/"})
+        raw["devices"] = [{**d, "name": "Old one"} if d["id"] == NORTH else d for d in raw["devices"] if d["id"] != "dev-old-board"]
+        raw["settings"]["prefixes"] = {NORTH: "other_prefix"}
+        self.assertEqual(hubs.FixtureHub(Store(), raw, "garden").world.prefix.get(NORTH), "other_prefix")
 
     async def test_who_may_be_the_other_end(self):
         def apart(change=lambda raw: None, removed=(SOUTH,)):

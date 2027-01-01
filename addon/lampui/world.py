@@ -219,7 +219,7 @@ class World:
         with_entities = {e["device_id"] for e in esphome}
         # Also with a sensor that is switched off in Home Assistant: the link itself goes on
         self.linked = {e["device_id"] for e in entities if e.get("platform") == "esphome" and e.get("original_name") == "Bridge link" and e.get("device_id")}
-        named = {slug(d.get("name")) for d in devices if d["id"] in with_entities}
+        named = {slug(d.get("name")) for d in devices if d["id"] in marked}        # only bridges: a lamp with its own device can have any name
         for device in devices:
             key = device["id"]
             name = slug(device.get("name"))
