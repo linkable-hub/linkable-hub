@@ -221,28 +221,71 @@ class Shows(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(row(hub, DICE))                                     # most likely what the script plays
         await hub.stop()
 
+    def scripts(self):
+        """Both bridges tell and can pause, and the script runs since a second ago. What the bridges tell comes from the test alone."""
+        hub = make(prefix="garden", services=[f"south_light_show_{a}" for a in ("start", "stop", "pause", "resume", "list")])
+        hub._show = lambda call: None
+        began = hubs.now_ms() - 1000
+        state = hub.world.states["script.garden_show_sparkle"]
+        state["state"], state["attributes"]["last_triggered"] = "on", datetime.fromtimestamp(began / 1000, timezone.utc).isoformat()
+        return hub, began
+
     async def test_a_script_whose_show_the_bridge_tells(self):
-        hub, now = make(prefix="garden", services=[f"south_light_show_{a}" for a in ("start", "stop", "pause", "resume", "list")]), hubs.now_ms()
         sparkle = "script.garden_show_sparkle"
-        await hub.play(sparkle)
+        hub, began = self.scripts()
         self.assertFalse(row(hub, sparkle)["canPause"] or await hub.pause_show(sparkle, True))      # no bridge says that it plays
-        self.tell(hub, "playing", now, elapsed_s="4", length_s="70")
-        show = row(hub, sparkle, now)
-        self.assertEqual((show["canPause"], show["startedAt"], show["pausedAt"], show["length"]["s"]), (True, now - 4000, None, 70))
+        self.tell(hub, "playing", began + 500, length_s="70")
+        show = row(hub, sparkle, began + 500)
+        self.assertEqual((show["canPause"], show["startedAt"], show["pausedAt"], show["length"]["s"]), (True, began + 500, None, 70))
         self.assertTrue(await hub.pause_show(sparkle, True))
         self.assertEqual(texts(hub)[-1], "north_light_show_pause")
-        self.tell(hub, "paused", now + 5000, elapsed_s="9", length_s="70")
-        self.assertEqual(row(hub, sparkle, now + 9000)["pausedAt"], now + 5000)
-        self.assertGreaterEqual(hub.shows.cut_at, now + 5000)                 # how long the script runs now is not the length of the show
+        self.tell(hub, "paused", began + 9500, elapsed_s="9", length_s="70")
+        self.assertEqual(row(hub, sparkle, began + 20_000)["pausedAt"], began + 9500)
+        self.assertEqual(hub.shows.cut_at, began + 9500)                      # how long the script runs now is not the length of the show
         self.assertTrue(await hub.pause_show(sparkle, False))
         self.assertEqual(texts(hub)[-1], "north_light_show_resume")
-        self.tell(hub, "playing", now)
-        self.tell(hub, "playing", now, bridge=SOUTH)                          # two bridges: nobody knows which one is the script's
-        self.assertFalse(row(hub, sparkle, now)["canPause"])
-        self.tell(hub, "off", now, bridge=SOUTH)
-        self.assertTrue(row(hub, sparkle, now)["canPause"])
-        hub.world.states["script.garden_show_breathing"]["state"] = "on"      # two scripts
-        self.assertFalse(row(hub, sparkle, now)["canPause"])
+        self.tell(hub, "playing", began + 200_000, elapsed_s="9", length_s="70")                    # after a long pause it is still this one
+        show = row(hub, sparkle, began + 200_000)
+        self.assertEqual((show["canPause"], show["startedAt"]), (True, began + 191_000))
+        self.tell(hub, "off", began + 262_000)                                # the script has not ended yet: its own time would count the pause
+        show = row(hub, sparkle, began + 263_000)
+        self.assertEqual((show["playing"], show["canPause"], show["startedAt"], show["length"]), (True, False, None, None))
+        await hub.stop()
+
+    async def test_a_show_that_is_not_the_scripts(self):
+        sparkle = "script.garden_show_sparkle"
+        for what, late, can in (("with it", 1000, True), ("a little late", 14_000, True), ("long after it", 16_000, False), ("before it", -60_000, False)):
+            hub, began = self.scripts()
+            self.tell(hub, "playing", began + max(late, 0), elapsed_s=str(max(-late, 0) / 1000))
+            show = row(hub, sparkle, began + 20_000)
+            self.assertEqual((show["canPause"], show["startedAt"]), (can, began + late if can else began), what)
+        # Played again, it began anew; without the actions for it, or with one of them, there is no pause.
+        hub, began = self.scripts()
+        self.tell(hub, "playing", began - 60_000)
+        self.tell(hub, "playing", began + 100)
+        self.assertTrue(row(hub, sparkle)["canPause"])
+        hub.world.services -= {"ble_bridge_north_light_show_resume"}
+        self.assertFalse(row(hub, sparkle)["canPause"])
+        # Two bridges, a bridge that does not tell, or two scripts: nobody knows.
+        hub, began = self.scripts()
+        for bridge in (NORTH, SOUTH):
+            self.tell(hub, "playing", began, bridge=bridge)
+        self.assertFalse(row(hub, sparkle)["canPause"])
+        self.tell(hub, "off", began, bridge=SOUTH)
+        self.assertTrue(row(hub, sparkle)["canPause"])
+        hub.shows.runs[NORTH, "light_show"]["told"] = False
+        self.assertFalse(row(hub, sparkle)["canPause"])
+        hub.shows.runs[NORTH, "light_show"]["told"] = True
+        breathing = hub.world.states["script.garden_show_breathing"]
+        breathing["state"], breathing["attributes"]["last_triggered"] = "on", hub.world.states[sparkle]["attributes"]["last_triggered"]
+        self.assertFalse(any(s["canPause"] for s in hub.view()["shows"]))
+        breathing["state"] = "off"
+        self.assertFalse(row(hub, sparkle, began + 100_000)["canPause"])      # 64 s long: its end was missed
+        # The length that the bridge told is not kept as what the script took.
+        self.tell(hub, "playing", began, length_s="600")
+        hub.store["lengths"].clear()
+        hub.shows.replaced(row(hub, sparkle), began + 2000)
+        self.assertEqual(hub.store["lengths"], {})
         await hub.stop()
 
 

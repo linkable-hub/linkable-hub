@@ -699,6 +699,28 @@ class Browser(unittest.TestCase):
         expect(show.get_by_role("button", name="Stop")).to_be_visible()
         expect(page.get_by_role("status")).to_have_text("The bridge did not say that the show started.")
         expect(show.get_by_role("button", name="Play")).to_be_visible()
+        page.wait_for_timeout(1000)
+        page.get_by_role("button", name="Play Roll the Dice").click()                   # Stop ends the waiting
+        page.wait_for_timeout(1000)
+        expect(show).to_contain_text("Starting…")
+        show.get_by_role("button", name="Stop").click()
+        expect(page.locator(".playing")).to_have_count(0)
+        page.wait_for_timeout(1000)
+        page.get_by_role("button", name="Play Chase", exact=True).click()                           # the next show of the same bridge takes its place
+        page.get_by_role("button", name="Play Roll the Dice").click()
+        expect(page.locator(".playing h2")).to_have_text(["Roll the Dice"])
+        page.get_by_role("button", name="Play Breathing").click()                       # of another player: both are starting
+        expect(page.locator(".playing .end").first).to_have_text("Stop all")
+        page.unroute("**/api/shows/play")
+        page.wait_for_timeout(1000)
+        page.locator(".playing .end").first.click()
+        expect(page.locator(".playing")).to_have_count(0)
+        page.wait_for_timeout(1000)
+        page.evaluate("window.said = []; new MutationObserver(() => said.push(document.getElementById('toast').textContent)).observe(document.getElementById('toast'), {childList: true, subtree: true, characterData: true})")
+        page.get_by_role("button", name="Play Roll the Dice").click()                   # one that starts as it should: no such message
+        page.wait_for_timeout(7000)
+        self.assertNotIn("The bridge did not say", " ".join(page.evaluate("said")))
+        self.assertIn("Sent.", page.evaluate("said"))
 
     def test_stop_says_when_it_ends_more_than_one(self):
         self.serve(self.newer, "")

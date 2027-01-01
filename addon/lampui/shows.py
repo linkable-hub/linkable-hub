@@ -22,6 +22,7 @@ LIST_MS = 10_000             # a bridge tells its list within this time; what is
 SHOWS_PER_BRIDGE = 32
 LENGTH_MAX_S = 86_400
 PAUSE_MAX_MS = 3_600_000     # no bridge pauses longer: the longest time a show may run
+BEHIND_MS = -2000, 15_000   # a show that a script starts begins this long after the script
 LATE_MS = 15_000             # a show may end this much later than its length says
 MEASURED_S = 3, 3600         # shorter is no show; longer is a restart in between
 KEYS = {str(number): key for key, (number, *_) in world.SHOWS.items()}
@@ -36,7 +37,8 @@ class Shows:
     def __init__(self, hub):
         self.hub = hub
         self.listed = {}         # (bridge, kind) -> {show: {"name", "length", "at"}}
-        self.runs = {}           # (bridge, kind) -> {"show", "name", "startedAt", "pausedAt", "length", "told": whether the bridge said so}
+        self.runs = {}           # (bridge, kind) -> {"show", "name", "startedAt", "pausedAt", "length", "told": whether the bridge said so}; startedAt moves on with each pause, beganAt does not
+        self.matched = None      # (script, when it started) whose show a bridge told
         self.cut_at = 0          # when a show was last stopped or replaced from here, or paused: how long one from before it ran is not its length
 
     # -- what the bridges tell -----------------------------------------------------------------------------------------
@@ -67,7 +69,10 @@ class Shows:
             self.cut_at = max(self.cut_at, at)       # a script that waits for its show now takes longer than the show
         if state in ("playing", "paused"):
             if show:
-                self.runs[bridge, kind] = {"show": show, "name": name, "startedAt": round(at - (_seconds(data.get("elapsed_s")) or 0) * 1000),
+                before, elapsed = self.runs.get((bridge, kind)), _seconds(data.get("elapsed_s")) or 0
+                started = round(at - elapsed * 1000)
+                began = before["beganAt"] if before and before["show"] == show and elapsed >= 1 else started
+                self.runs[bridge, kind] = {"show": show, "name": name, "startedAt": started, "beganAt": began,
                                            "pausedAt": at if state == "paused" else None, "length": length, "told": True}
         elif state in ("restoring", "off"):
             self.runs.pop((bridge, kind), None)
@@ -106,13 +111,13 @@ class Shows:
     def replaced(self, show, now):
         """A show script is about to start, and may end another. Home Assistant forgets how long its last run was."""
         self.cut_at = now
-        if show["length"]:
+        if show["length"] and show["length"]["by"] == "last":
             self._measured(show["script"], show["length"]["s"] * 1000)
 
     def started(self, show, now):
         """A show of a bridge was started from here. One that tells it says so itself."""
         if show["script"] is None and show["kind"] == OWN:
-            self.runs[show["bridge"], OWN] = {"show": show["key"], "name": None, "startedAt": now, "pausedAt": None, "length": None, "told": False}
+            self.runs[show["bridge"], OWN] = {"show": show["key"], "name": None, "startedAt": now, "beganAt": now, "pausedAt": None, "length": None, "told": False}
 
     def stopped(self):
         """Stop has reached everything. Bridges that tell it say so themselves, once the lamps have got back what they showed."""
@@ -154,13 +159,19 @@ class Shows:
         return all(f"{there.prefix[bridge]}_{kind}_{what}" in there.services for what in ("pause", "resume"))
 
     def _behind(self, scripts, now):
-        """One script runs and one bridge tells that it plays: that is the script's show, and the bridge can pause it. With more of either nobody knows."""
+        """One script runs, and one bridge tells of a show that began when the script did: that is the script's, and the bridge can pause it."""
         playing = [s for s in scripts if s["playing"]]
         runs = [(key, run) for key in list(self.runs) if key[0] in self.hub.there().prefix and (run := self._running(*key, now)) and run["told"]]
-        if len(playing) == len(runs) == 1:
+        if len(playing) != 1:
+            return
+        show, began = playing[0], playing[0]["startedAt"]
+        if not runs and self.matched == (show["script"], began):
+            show.update(startedAt=None, length=None)         # the show is over and the script is not: both times were those of the show
+        if len(runs) == 1 and began and BEHIND_MS[0] <= runs[0][1]["beganAt"] - began <= BEHIND_MS[1]:
             (bridge, kind), run = runs[0]
-            playing[0].update(bridge=bridge, kind=kind, startedAt=run["startedAt"], pausedAt=run["pausedAt"], length=run["length"] or playing[0]["length"],
-                              canPause=self._can_pause(bridge, kind))
+            self.matched = show["script"], began
+            show.update(bridge=bridge, kind=kind, startedAt=run["startedAt"], pausedAt=run["pausedAt"], length=run["length"] or show["length"],
+                        canPause=self._can_pause(bridge, kind))
 
     def _last(self, key):
         took = self.hub.store["lengths"].get(key)

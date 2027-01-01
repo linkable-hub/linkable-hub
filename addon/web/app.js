@@ -158,10 +158,12 @@ const act = {
     const sent = post("shows/play", {show}, () => {
       const mine = {};
       waits.set(show, mine);
-      setTimeout(() => {
+      setTimeout(async () => {
+        const away = document.hidden;             // then the page does not know what happened
+        if (waits.get(show) === mine && !away) await load();
         if (waits.get(show) !== mine) return;
         waits.delete(show);
-        if (!show.startsWith("script.")) toast("The bridge did not say that the show started.");      // a script may be over already
+        if (!away && !show.startsWith("script.")) toast("The bridge did not say that the show started.");      // a script may be over already
         render();
       }, START_MS);
       return "Sent.";
