@@ -424,6 +424,15 @@ async def post_play(request):
     return web.json_response({"done": 1})
 
 
+def post_pause(pause):
+    async def handler(request):
+        show = (await body(request, "show"))["show"]
+        if type(show) is not str or not await ready(request).pause_show(show, pause):
+            raise BadRequest("This show does not run any more.")
+        return web.json_response({"done": 1})
+    return handler
+
+
 async def post_stop(request):
     await body(request)
     hub = ready(request)
@@ -743,7 +752,7 @@ def make_app(hub, preview_port=None):
     app.router.add_get("/api/map/frame", get_frame)
     for path, handler in {
         "light": post_light, "ask": lamp_action("ask"), "identify": lamp_action("identify"), "stats": lamp_action("read_stats"),
-        "info": lamp_action("read_info"), "shows/play": post_play, "shows/stop": post_stop, "order": post_order,
+        "info": lamp_action("read_info"), "shows/play": post_play, "shows/pause": post_pause(True), "shows/resume": post_pause(False), "shows/stop": post_stop, "order": post_order,
         "lamp": post_lamp, "same": post_same, "way": post_way, "lamp/sender": post_sender, "map/picture": post_picture, "map/place": post_place, "map/source": post_source, "map/spot": post_spot, "bridge": post_bridge, "import/read": post_import_read, "import/save": post_import_save, "networks/block": post_block,
         "networks/start-over": post_start_over, **network_api.ROUTES, **start_over_api.ROUTES,
         "pair/search": post_pair_search, "pair/join": post_pair_join, "pair/stop": post_pair_stop, "pair/end": post_pair_end,

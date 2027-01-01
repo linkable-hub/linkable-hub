@@ -16,7 +16,7 @@ from itertools import zip_longest
 
 import aiohttp
 
-from . import calls, imagery, netmap, offers, sender, twins, world
+from . import calls, imagery, netmap, offers, sender, shows, twins, world
 from .calls import AreaChange, Call, NotReady, NotTaken, Refused, check, check_area
 from .history import EVENTS as MORE_EVENTS, History
 from .networks import Networks
@@ -24,6 +24,7 @@ from .offers import Offers
 from .pairing import Pairing, kind_text
 from .picture import Picture
 from .rekey import Rekey
+from .shows import Shows
 from .start_over import StartOver
 from .store import VERDICTS, good_entity, good_spot
 from .twins import pair
@@ -121,11 +122,12 @@ class Hub:
         self.offers = Offers(self)
         self.rekey = Rekey(self)
         self.start_over = StartOver(self)
+        self.shows = Shows(self)
         self.steps = []              # long steps of requests, for the page: [{"id", "working", and at the end "answer" or "error"}] (network_api.py)
         self.show_prefix = show_prefix
         self.world = None
         self.asking = {}         # entity id -> when it was asked
-        self.told = set()        # prefixes of the bridges that were asked for their reports
+        self.told = set()        # (prefix, action) of the bridges that were asked to tell again what they know
         self.effect_stops = 0    # how often Stop was pressed for effects, and
         self.stopped = {}        # entity id -> which of these was the last one for this lamp: a start asked for before it must not go on
         self.commands = {}       # entity id -> how many commands and effects it got, without those of Stop
@@ -911,36 +913,42 @@ class Hub:
         return await self._bridge_action(self.there().all_ways(lamps), "fastcon_lamp_info")
 
     async def read_reports(self):
-        """Each bridge tells again which lamps its lights stand for and what it last knew of every lamp: such events are not kept, so what came
-        before the add-on listened is lost. Sends nothing to a lamp."""
+        """Each bridge tells again which lamps its lights stand for, what it last knew of every lamp, its shows and what runs: such events are
+        not kept, so what came before the add-on listened is lost. Sends nothing to a lamp."""
         for prefix in sorted(self.there().prefix.values()):
-            action = f"{prefix}_fastcon_lamp_report"
-            if action in self.there().services and prefix not in self.told:
-                self.told.add(prefix)
-                error = await self._try(Call("esphome", action, {"light_ids": []}))
-                if error:
-                    self.told.discard(prefix)        # once more when Home Assistant has news of the bridge
+            for action, data in (("fastcon_lamp_report", {"light_ids": []}), *((a, {}) for a in shows.ASK.values())):
+                if f"{prefix}_{action}" in self.there().services and (prefix, action) not in self.told:
+                    self.told.add((prefix, action))
+                    error = await self._try(Call("esphome", f"{prefix}_{action}", data))
+                    if error:
+                        self.told.discard((prefix, action))        # once more when Home Assistant has news of the bridge
 
     async def play(self, show_id, stops=None):
         """stops: self.stops when the user asked for the show."""
         if stops is not None and stops != self.stops:
             raise Stopped
-        show = next((s for s in self.there().shows() if s["id"] == show_id), None)
+        show = next((s for s in self.shows.view(now_ms()) if s["id"] == show_id), None)
         if show is None or not show["usable"]:
             return False
         if show["script"]:
+            self.shows.replaced(show, now_ms())
             await self.call(Call("script", "turn_on", {"entity_id": show["script"]}))
         else:
-            number = world.SHOWS[show["key"]][0]
-            await self.call(Call("esphome", f"{self.world.show_bridge()}_lamp_show_pick",
-                                 {"show": number, "hold_s": calls.SHOW_HOLD_S}))
+            await self.call(self.shows.start_call(show))
+            if stops is None or stops == self.stops:         # else Stop came meanwhile
+                self.shows.started(show, now_ms())
         return True
+
+    async def pause_show(self, show_id, pause):
+        """Like Stop it never waits for its turn."""
+        return await self.shows.pause(show_id, pause, now_ms())
 
     async def stop_shows(self):
         """Never waits for its turn. Runs the script that stops, or without one ends every show script (Home Assistant may not have
         told yet which one runs), and always ends the bridges' own shows as well.
         Returns what to tell the user, or None if there is nothing to stop shows with."""
         self.stops += 1
+        self.shows.cut_at = now_ms()
         there = self.there()
         script = there.stop_script()
         stops = [(script, False, Call("script", "turn_on", {"entity_id": script}))] if script else [
@@ -965,6 +973,7 @@ class Hub:
         refused, waiting, unreached = (list(dict.fromkeys(names)) for names in (refused, waiting, unreached))       # a bridge can have two of these actions
         unreached = " ".join(f"{name} could not be reached; if it was running a show of its own, that may go on." for name in unreached)
         if not refused and not waiting:
+            self.shows.stopped()
             return f"Stopped. {unreached}".strip()
         raise PartlyDone(" ".join(filter(None, [
             refused and f"Not everything stopped. No success with: {', '.join(refused)}. Try again.",
@@ -988,6 +997,8 @@ class Hub:
             return
         if kind == "esphome.fastcon_light_entity":
             self._on_entity(device_id, data)
+            return
+        if self.shows.on_event(kind, device_id, data, at):
             return
         number = world.number_or_none(data.get("light") if kind == "esphome.fastcon_lamp_info" else data.get("light_id"))
         if number is None or not 1 <= number <= 255:
@@ -1216,9 +1227,13 @@ class Hub:
             return {"ready": self.world is not None, "preview": self.preview, "now": now, "networks": self._networks_view(), "steps": self.steps,
                     "map": {**netmap.view(self.world, self.store, now, changes), "picture": self.picture.about, "satellite": self._satellite()} if self.world else None,
                     "networksProblem": self.networks.locked and {"text": self.networks.locked, "startOver": self.networks.damaged},
-                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), "startOver": self.start_over.view(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges()} if self.world else {})}
+                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), **self._shows_view(now), "startOver": self.start_over.view(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges()} if self.world else {})}
         finally:
             self.looking = False
+
+    def _shows_view(self, now):
+        rows = self.shows.view(now)
+        return {"shows": [{k: v for k, v in s.items() if k not in ("script", "kind", "bridge")} for s in rows], "showsBy": self.shows.by(rows), "showsMissed": self.shows.can_miss()}
 
     def _with_waiting(self, view):
         lit = self._lamps_with_a_light()
@@ -1379,6 +1394,7 @@ class FixtureHub(Hub):
                   list(raw.get("esphome_services") or {}), raw.get("script_services"))
         self.offering = raw.get("offering", [])      # made-up lamps that wait to be paired
         self.pairs = 0
+        self.playing = {}            # (bridge, kind of show) -> what it would play
         self.keys, self.key_lights = {}, {}          # bridge -> what it would have in its key ring, and which lamp is on which key
         self.events = raw.get("events", [])
         self._tell(self.events)
@@ -1404,11 +1420,13 @@ class FixtureHub(Hub):
 
     def _set(self, entity_id, value, **attributes):
         state, old = self.world.states[entity_id], self.world.look(entity_id) if entity_id in self.world.lamps else None
-        at = datetime.now(timezone.utc).isoformat()
+        at, was_on = datetime.now(timezone.utc).isoformat(), state["state"] == "on"
         if state["state"] != value:
             state["last_changed"] = at
         state.update(state=value, last_updated=at, last_reported=at)
         state["attributes"].update(attributes)
+        if was_on and entity_id in self.world.show_scripts():
+            self.shows.script_ended(entity_id)
         self._look_changed(entity_id, old)
         self._look_at_lists()
         self.history.changed(self.world, entity_id)
@@ -1433,8 +1451,44 @@ class FixtureHub(Hub):
         elif call.service.endswith("_fastcon_lamp_report"):
             bridge = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_fastcon_lamp_report")
             self._tell(e for e in self.events if e["type"] in ("esphome.fastcon_light_entity", "esphome.fastcon_lamp_report") and e["data"].get("device_id") == bridge)
+        elif re.search(r"_(lamp|light)_show_\w+$", call.service):
+            self._show(call)
         else:
             self._key(call)
+
+    def _show(self, call):
+        """What a bridge that tells its shows would answer. An older one only plays."""
+        bridge, kind, what = next((b, k, call.service.removeprefix(f"{p}_{k}_")) for b, p in self.world.prefix.items() for k in shows.ASK if call.service.startswith(f"{p}_{k}_"))
+        if f"{self.world.prefix[bridge]}_{shows.ASK[kind]}" not in self.world.services:
+            return
+        listed = {e["data"]["show"]: e["data"] for e in self.events if shows.EVENTS.get(e["type"]) == kind and e["data"]["device_id"] == bridge}
+        run, now = self.playing.get((bridge, kind)), now_ms()
+
+        def tell(state, show="", **more):
+            self.on_event(f"esphome.{kind}", {"elapsed_s": "0", "length_s": "0", "until_stopped": "false", **listed.get(show, {}), "device_id": bridge, "show": show, "state": state, **more}, now_ms())
+        if what == "list":
+            for show in listed:
+                tell("listed", show)
+        if what in ("start", "pick"):
+            run = self.playing[bridge, kind] = {"show": str(call.data["show"]), "at": now, "paused": None}
+            self._later(self._show_ends(bridge, kind, run, tell, float(listed.get(run["show"], {}).get("length_s", 20))))
+        elif what == "stop":
+            self.playing.pop((bridge, kind), None)
+        elif what == "pause" and run and not run["paused"]:
+            run["paused"] = now
+        elif what == "resume" and run and run["paused"]:
+            run["at"], run["paused"] = run["at"] + now - run["paused"], None
+        run = self.playing.get((bridge, kind))
+        tell(*(("paused" if run["paused"] else "playing", run["show"]) if run else ("off",)),
+             **({"elapsed_s": str(((run["paused"] or now) - run["at"]) / 1000)} if run else {}))
+
+    async def _show_ends(self, bridge, kind, run, tell, seconds):
+        while self.playing.get((bridge, kind)) is run:
+            if not run["paused"] and now_ms() - run["at"] >= seconds * 1000:
+                del self.playing[bridge, kind]
+                tell("off", run["show"])
+                return
+            await asyncio.sleep(0.2)
 
     def _send_from(self, call):
         """What a bridge would answer: which one sends for this light now."""
@@ -1554,7 +1608,8 @@ class FixtureHub(Hub):
 class LiveHub(Hub):
     """Home Assistant's WebSocket API. Reads the registries and states, keeps them up to date, sends allowed calls."""
     EVENTS = ("state_changed", "esphome.fastcon_link_stats", "esphome.fastcon_lamp_info", "esphome.bridge_link_reply",
-              "esphome.fastcon_lamp_report", "esphome.fastcon_light_entity", "device_registry_updated", "entity_registry_updated", "area_registry_updated", "service_registered",
+              "esphome.fastcon_lamp_report", "esphome.fastcon_light_entity", *shows.EVENTS, shows.DONE,
+              "device_registry_updated", "entity_registry_updated", "area_registry_updated", "service_registered",
               "service_removed")
     READS = {"get_states", "get_services", "config/device_registry/list", "config/entity_registry/list",
              "config/area_registry/list", "subscribe_events"}
@@ -1760,6 +1815,8 @@ class LiveHub(Hub):
             self.world.states.pop(entity_id, None)
         elif world.good_state(new) and not (old and newer(old, new)):
             self.world.states[entity_id] = new
+            if old and old["state"] == "on" and entity_id in self.world.show_scripts():
+                self.shows.script_ended(entity_id)
             self._look_changed(entity_id, look)
             if entity_id not in self.world.lamps:
                 self._look_at_lists()

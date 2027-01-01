@@ -7,7 +7,7 @@ import {lampsPage, list, wide} from "./lamps.js";
 import {groupPage, groupsPage} from "./groups.js";
 import {effectsPage} from "./effects.js";
 import {forgetColors, lampPage, severalPage} from "./lamp.js";
-import {leaveOrder, orderPage, showsPage} from "./shows.js";
+import {leaveOrder, orderPage, showsPage, tickShows} from "./shows.js";
 import {bridgesPage} from "./bridges.js";
 import {forgetImport, importPage, networksPage} from "./networks.js";
 import {exportPage, forgetExport} from "./export.js";
@@ -21,10 +21,13 @@ import {forgetSupport, supportLink, supportPage} from "./support.js";
 
 const app = document.getElementById("app");
 const POLL_MS = 2000;
+const START_MS = 6000;         // a bridge says within this time that a show has started
 let view = null, revision = "", clock = 0, lost = false, held = false, wanted = false, epoch = 0, queue = Promise.resolve(), busy = 0, pressed = false;
 let asked = 0, seen = 0;         // requests for the state are counted: the last one, and the one whose answer is shown
 const questions = new Map();  // requests on the way that may be answered with a question -> how many alike, and whether one was asked
 const plays = new Set();      // the shows that were asked for and did not start yet; Stop ends them
+const waits = new Map();      // shows that were sent, until the bridge says that they play; each for START_MS at most
+const player = show => show.startsWith("script.") ? "" : show.slice(0, show.lastIndexOf(":"));      // who plays it: one at a time
 const starts = new Map();     // the same for effects: with their lamps, because Stop is for some lamps only
 const withMembers = ids => ids.flatMap(id => [id, ...(view.lamps.find(l => l.id === id)?.members || []).map(m => m.id)]);
 
@@ -54,6 +57,7 @@ async function load() {
     clock = answer.now - performance.now();
     lost = false;
     if (answer.view) { view = answer.view; revision = answer.revision; }
+    for (const s of view?.shows || []) if (s.playing) waits.delete(s.id);
     settle(true);
     if (answer.view || first || Math.abs(clock - old) > 5000) render();
   } catch {
@@ -69,10 +73,11 @@ function post(path, data, done, atOnce, again, failed = toast) {
   const weight = ["lamp/sender", "way"].includes(path) ? 0 : 1;      // these wait for a bridge for seconds: neither commands nor the page wait for them
   busy += weight;
   const ends = new AbortController();
-  if (path === "shows/play") plays.add(ends);
+  if (path === "shows/play") { ends.show = data.show; plays.add(ends); }
   if (path === "shows/stop") {
     for (const play of plays) play.abort();
     plays.clear();
+    waits.clear();
   }
   if (path === "effects/start") starts.set(ends, withMembers(data.lamps));
   if (path === "effects/stop") {
@@ -148,10 +153,30 @@ const act = {
     toast("Stopping…");
     post("effects/stop", {lamps: ids}, answer => `Stop sent to ${count(answer.done, "light")}. ${answer.note}`.trim(), true);
   },
-  play: show => post("shows/play", {show}, () => "Show started."),
+  play: show => {
+    for (const other of waits.keys()) if (player(other) === player(show)) waits.delete(other);       // this one ends it
+    const sent = post("shows/play", {show}, () => {
+      const mine = {};
+      waits.set(show, mine);
+      setTimeout(async () => {
+        const away = document.hidden;             // then the page does not know what happened
+        if (waits.get(show) === mine && !away) await load();
+        if (waits.get(show) !== mine) return;
+        waits.delete(show);
+        if (!away && !show.startsWith("script.")) toast("The bridge did not say that the show started.");      // a script may be over already
+        render();
+      }, START_MS);
+      return "Sent.";
+    });
+    render();                 // it can be stopped from now on
+    return sent;
+  },
+  pause: show => post("shows/pause", {show}, null, true),
+  resume: show => post("shows/resume", {show}, null, true),
   stop: () => {
     toast("Stopping…");
     post("shows/stop", {}, answer => answer.text, true);     // never behind other requests
+    render();
   },
   order: order => post("order", {order}),
   call: (path, data, atOnce, again) => post(path, data, null, atOnce, again),     // resolves to the answer, or to null after telling what went wrong
@@ -227,7 +252,7 @@ function render() {
   const active = document.activeElement, focus = active?.dataset?.k;
   const caret = ["search", "text", "textarea", "password"].includes(active?.type) ? [active.selectionStart, active.selectionEnd] : null;
   const [page, id, tab] = route();
-  const context = {view, now: clock + performance.now(), act, render, hold, go: hash => { location.hash = hash; }};
+  const context = {view, now: clock + performance.now(), act, render, hold, starting: new Set([...[...plays].map(p => p.show), ...waits.keys()]), go: hash => { location.hash = hash; }};
   const parts = !view ? {top: topBar(lost ? "No connection" : "Loading"), body: h("p", {class: "empty"}, lost ? "The add-on does not answer. Trying again." : "")}
     : !view.ready && page !== supportPage ? {top: topBar("Waiting for Home Assistant"), body: h("div", {class: "page"},
       h("p", {class: "empty"}, "The add-on has no connection to Home Assistant yet. It keeps trying."), supportLink())}
@@ -283,6 +308,7 @@ addEventListener("keydown", e => {
 });
 history.scrollRestoration = "manual";
 setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
+setInterval(() => tickShows(clock + performance.now()), 1000);
 setInterval(() => { if (view && !document.hidden) { theme(); render(); } }, 20000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { theme(); load(); } });
 render();

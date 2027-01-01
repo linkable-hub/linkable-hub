@@ -274,6 +274,129 @@ static void test_max_time() {
   CHECK(!o.player.running() && given_back(o), "over the end of the clock");
 }
 
+static std::vector<Data> picture(const World &w) {
+  std::vector<Data> p;
+  for (const auto &l : w.lamps) p.push_back(l.last);
+  return p;
+}
+
+static void test_pause() {
+  const Show chase = show({step(Op::SPIN, 3000, 1500), step(Op::CHASE, 4000, 250, 100, 20, {Color::RGB, 255, 0, 0}),
+                           step(Op::LAND, 1000, 300)});
+  World plain;
+  plain.setup(rgbw(6));
+  light_up(plain);
+  plain.player.start(chase, plain.now, FOREVER, 5);
+  const uint32_t from = plain.now;
+  CHECK(plain.run_out(60000), "without a pause");
+  const uint32_t whole = plain.now - from;
+  for (int when = 5; when < 1300; when += 41) {  // in every phase
+    World w;
+    w.setup(rgbw(6));
+    light_up(w);
+    w.player.start(chase, w.now, FOREVER, 5);
+    const uint32_t t0 = w.now;
+    for (int i = 0; i < when; i++) w.pass();
+    const auto phase = w.player.phase();
+    const bool can = phase != ShowPlayer::Phase::OFF && phase != ShowPlayer::Phase::OUT && phase != ShowPlayer::Phase::RESTORE;
+    CHECK(w.player.pause(w.now) == can, "after %d passes", when);
+    CHECK(w.player.paused() == can && !w.player.pause(w.now), "after %d passes: once", when);
+    if (!can) continue;
+    const uint32_t played = w.player.elapsed(w.now);
+    w.run(2500);  // the lamps hear the picture a few times
+    const auto held = picture(w);
+    const size_t frames = w.air.size();
+    w.run(60000);
+    CHECK(w.air.size() == frames, "after %d passes: %zu commands in the pause", when, w.air.size() - frames);
+    CHECK(picture(w) == held && w.player.phase() == phase && w.player.elapsed(w.now) == played, "after %d passes: stands still", when);
+    CHECK(w.player.resume(w.now) && !w.player.paused() && !w.player.resume(w.now), "after %d passes: goes on", when);
+    CHECK(w.run_out(60000) && given_back(w), "after %d passes: ends", when);
+    const int off = static_cast<int>(w.now - t0 - 62500 - whole);
+    CHECK(off > -600 && off < 600, "after %d passes: as long as without the pause, %d ms off", when, off);
+  }
+  // The picture is that of the moment, on all lamps, also if some missed it.
+  World w;
+  w.loss = 0.3;
+  w.setup(rgbw(6));
+  light_up(w);
+  w.player.start(show({step(Op::FADE, 8000, 0, 100, 25, {Color::RGB, 0, 0, 255})}), w.now, FOREVER, 1);
+  w.run(7000);
+  w.player.pause(w.now);
+  w.run(5000);
+  size_t same = 0;
+  for (const auto &l : w.lamps) same += l.last == w.lamps[0].last;
+  CHECK(same >= 5, "%zu of 6 lamps hold the same", same);
+  // Stop, another show and a taken lamp are as without a pause.
+  for (int what = 0; what < 3; what++) {
+    World s;
+    s.setup(rgbw(6));
+    light_up(s);
+    s.player.start(chase, s.now, FOREVER, 5);
+    s.run(5000);
+    s.player.pause(s.now);
+    s.run(20000);
+    const Data mine = data({0x90, 0, 255, 0, 0, 0});
+    const uint32_t at = s.now;
+    if (what == 0) s.player.stop(s.now);
+    if (what == 1) s.player.start(show({step(Op::HOLD, 1000)}), s.now, FOREVER, 5);
+    if (what == 2) {
+      s.player.release(2);
+      s.lamps[2].on = true;
+      s.lamps[2].hear(mine);
+      s.player.set_before(2, mine);
+      s.run(3000);
+      CHECK(s.lamps[2].last == mine && s.player.paused(), "taken in the pause");
+      s.player.stop(s.now);
+    }
+    CHECK(!s.player.paused(), "%d: no pause any more", what);
+    CHECK(s.run_out(10000) && s.now - at < (what == 1 ? 8000u : 5500u), "%d: over after %u ms", what, s.now - at);
+    CHECK(given_back(s, [&](int i) { return what == 2 && i == 2 ? mine : before_of(i); }), "%d: given back", what);
+  }
+  // Lamps of the show before get back what they had, also while this one is paused.
+  World o;
+  o.setup(rgbw(6));
+  light_up(o);
+  o.player.start(chase, o.now, FOREVER, 5, {0, 1, 2});
+  o.run(5000);
+  o.player.start(chase, o.now, FOREVER, 5, {3, 4, 5});
+  o.player.pause(o.now);
+  o.run(3000);
+  for (int i = 0; i < 3; i++) CHECK(o.lamps[i].last == before_of(i) && o.player.released(i), "lamp %d is given back in the pause", i);
+  // The time it may run is without the pause.
+  World m;
+  m.setup(rgbw(4));
+  light_up(m);
+  m.player.start(show({step(Op::BREATHE, 60000, 3000, 100, 20, WHITE)}, 0), m.now, 10000, 1);
+  m.run(6000);
+  m.player.pause(m.now);
+  m.run(30000);
+  m.player.resume(m.now);
+  m.run(2500);
+  CHECK(m.player.phase() == ShowPlayer::Phase::PLAY, "still time left");
+  CHECK(m.run_out(4000), "and then over");
+}
+
+static void test_length() {
+  const std::pair<Show, std::vector<uint8_t>> shows[] = {
+      {show({step(Op::HOLD, 3000)}), {}},
+      {show({step(Op::SPIN, 3000, 1500), step(Op::LAND, 2000, 700)}, 2), {}},
+      {show({step(Op::SPIN, 3000, 1500), step(Op::LAND, 2000, 700)}, 2), {1, 4}}};
+  for (const auto &s : shows) {
+    World w;
+    w.setup(rgbw(6));
+    light_up(w);
+    const uint32_t says = w.player.length_ms(s.first, s.second), t0 = w.now;
+    w.player.start(s.first, w.now, FOREVER, 5, s.second);
+    CHECK(w.run_out(120000), "ends");
+    const int off = static_cast<int>(w.now - t0 - says);
+    CHECK(off > -1000 && off < 1500, "says %u ms, %d ms off", says, off);
+  }
+  World w;
+  w.setup(rgbw(6));
+  CHECK(w.player.length_ms(show({step(Op::HOLD, 3000)}, 0)) == 0, "until stopped");
+  CHECK(w.player.length_ms(show(std::vector<Step>(60, step(Op::HOLD, 600000)), 1000)) == UINT32_MAX, "no overflow");
+}
+
 static void test_released() {
   // The user takes lamp 3 in the middle of the show: the show never touches it again, also not as part of a group.
   for (int when = 10; when < 1200; when += 37) {
@@ -1012,7 +1135,7 @@ int main() {
   const std::pair<const char *, void (*)()> tests[] = {
       {"start and end", test_start_and_end}, {"timing under load", test_timing_under_load}, {"commands a second", test_budget},
       {"shared commands", test_shared_commands}, {"more lamps than one command", test_more_lamps_than_one_command},
-      {"chase and land", test_chase_and_land}, {"no lamp starves", test_no_lamp_starves}, {"stop at every moment", test_stop_everywhere}, {"longest time", test_max_time},
+      {"chase and land", test_chase_and_land}, {"no lamp starves", test_no_lamp_starves}, {"stop at every moment", test_stop_everywhere}, {"longest time", test_max_time}, {"pause", test_pause}, {"length", test_length},
       {"lamps the user takes", test_released}, {"unknown lamps, restarts", test_unknown_and_restart},
       {"chosen lamps", test_chosen_lamps}, {"parts of chosen lamps", test_parts_of_chosen_lamps},
       {"other lamps take over", test_other_lamps_take_over}, {"lamps that leave", test_leaving_details}, {"random choices", test_random_choices},

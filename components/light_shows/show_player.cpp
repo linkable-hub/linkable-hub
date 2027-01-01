@@ -58,16 +58,15 @@ void ShowPlayer::set_lamp(uint8_t index, uint16_t type_code, uint8_t key) {
   this->lamps_[index].key = key;
 }
 
-void ShowPlayer::make_parts_() {
-  for (size_t p = 0; p < PARTS; p++) {
-    this->playing_[p].clear();
+ShowPlayer::Parts ShowPlayer::parts_of_(const std::vector<bool> &chosen) const {
+  Parts out;
+  for (size_t p = 0; p < PARTS; p++)
     for (uint8_t i : this->parts_[p])
-      if (i < this->chosen_.size() && this->chosen_[i])
-        this->playing_[p].push_back(i);
-  }
-  const auto &all = this->playing_[static_cast<size_t>(Part::ALL)];
-  auto &a = this->playing_[static_cast<size_t>(Part::A)], &b = this->playing_[static_cast<size_t>(Part::B)];
-  auto &accent = this->playing_[static_cast<size_t>(Part::ACCENT)];
+      if (i < chosen.size() && chosen[i])
+        out[p].push_back(i);
+  const auto &all = out[static_cast<size_t>(Part::ALL)];
+  auto &a = out[static_cast<size_t>(Part::A)], &b = out[static_cast<size_t>(Part::B)];
+  auto &accent = out[static_cast<size_t>(Part::ACCENT)];
   const bool no_a = a.empty(), no_b = b.empty();
   for (size_t k = 0; k < all.size(); k++) {
     if (k % 2 == 0 ? no_a : no_b)
@@ -75,6 +74,7 @@ void ShowPlayer::make_parts_() {
   }
   if (accent.empty() && !all.empty())
     accent.push_back(all[0]);
+  return out;
 }
 
 void ShowPlayer::make_groups_() {
@@ -128,6 +128,7 @@ bool ShowPlayer::needs_power_(uint8_t index) const {
 void ShowPlayer::start(const Show &show, uint32_t now, uint32_t max_ms, uint32_t seed,
                        const std::vector<uint8_t> &chosen) {
   const bool again = this->running();
+  this->paused_ = false;
   this->show_ = show;
   this->start_at_ = now;
   this->max_ms_ = std::max<uint32_t>(max_ms, 1000);
@@ -137,7 +138,7 @@ void ShowPlayer::start(const Show &show, uint32_t now, uint32_t max_ms, uint32_t
   this->chosen_.assign(this->lamps_.size(), chosen.empty());
   for (uint8_t i : chosen)
     this->chosen_[i] = true;
-  this->make_parts_();
+  this->playing_ = this->parts_of_(this->chosen_);
   for (size_t i = 0; i < this->lamps_.size(); i++) {
     State &s = this->state_[i];
     if (!this->chosen_[i]) {
@@ -164,11 +165,48 @@ void ShowPlayer::start(const Show &show, uint32_t now, uint32_t max_ms, uint32_t
 }
 
 void ShowPlayer::stop(uint32_t now) {
+  if (this->paused_)
+    this->start_at_ += now - this->paused_at_;  // elapsed() is without the pause
+  this->paused_ = false;
   if (this->running() && this->phase_ != Phase::RESTORE)
     this->enter_(Phase::RESTORE, now);
 }
 
+bool ShowPlayer::pause(uint32_t now) {
+  if (!this->running() || this->paused_ || this->phase_ == Phase::OUT || this->phase_ == Phase::RESTORE)
+    return false;
+  this->paused_ = true;
+  this->paused_at_ = now;
+  return true;
+}
+
+bool ShowPlayer::resume(uint32_t now) {
+  if (!this->paused_)
+    return false;
+  const uint32_t away = now - this->paused_at_;
+  this->paused_ = false;
+  this->phase_at_ += away;
+  this->start_at_ += away;
+  this->step_at_ += away;
+  return true;
+}
+
+uint32_t ShowPlayer::length_ms(const Show &show, const std::vector<uint8_t> &chosen) const {
+  if (show.repeat == 0)
+    return 0;
+  std::vector<bool> in(this->lamps_.size(), chosen.empty());
+  for (uint8_t i : chosen)
+    in[i] = true;
+  const Parts parts = this->parts_of_(in);
+  uint64_t ms = 0;
+  for (const Step &s : show.steps)
+    ms += step_ms_(s, parts);
+  ms = ms * show.repeat + DIM_MS + SETTLE_MS + RISE_MS + OUT_MS;
+  return static_cast<uint32_t>(std::min<uint64_t>(ms, UINT32_MAX));
+}
+
 void ShowPlayer::restore(uint32_t now, const std::vector<uint8_t> &lamps) {
+  this->paused_ = false;
   std::vector<bool> in(this->lamps_.size(), false);
   for (uint8_t i : lamps)
     in[i] = true;
@@ -216,10 +254,9 @@ void ShowPlayer::enter_(Phase phase, uint32_t now) {
   }
 }
 
-uint32_t ShowPlayer::step_ms_() const {
-  const Step &s = this->show_.steps[this->step_];
+uint32_t ShowPlayer::step_ms_(const Step &s, const Parts &parts) {
   if (s.op == Op::LAND)  // `time` is how long it stays after the last lamp stopped
-    return s.time + static_cast<uint32_t>(s.ms) * this->playing_[static_cast<size_t>(s.part)].size();
+    return s.time + static_cast<uint32_t>(s.ms) * parts[static_cast<size_t>(s.part)].size();
   return s.time;
 }
 
@@ -381,7 +418,7 @@ bool ShowPlayer::settled_(uint32_t now) const {
 
 // While the steps play, and only for lamps that are still in the show.
 bool ShowPlayer::select_again_(uint32_t now) const {
-  return this->phase_ == Phase::PLAY && !this->selected_.empty() && this->selects_sent_ >= this->selects_ &&
+  return this->phase_ == Phase::PLAY && !this->paused_ && !this->selected_.empty() && this->selects_sent_ >= this->selects_ &&
          now - this->selected_at_ >= SELECT_AGAIN_MS &&
          std::none_of(this->selected_.begin(), this->selected_.end(),
                       [this](uint8_t i) { return this->state_[i].released; });
@@ -398,6 +435,8 @@ void ShowPlayer::tick(uint32_t now) {
     s.released = true;
     this->given_back_.push_back(static_cast<uint8_t>(i));
   }
+  if (this->paused_)
+    return;
   if (this->phase_ != Phase::OUT && this->phase_ != Phase::RESTORE &&
       now - this->start_at_ + OUT_MS >= this->max_ms_)
     this->enter_(Phase::OUT, now);
@@ -444,7 +483,7 @@ void ShowPlayer::tick(uint32_t now) {
 bool ShowPlayer::can_share_(const std::vector<uint8_t> &group, uint32_t now) const {
   if (this->select_unused_ && this->selected_ != group)
     return false;
-  const uint32_t then = now + this->selects_ * FRAME_MS;
+  const uint32_t then = this->paused_ ? now : now + this->selects_ * FRAME_MS;
   const Data first = this->want_(group[0], then);
   return std::all_of(group.begin(), group.end(), [&](uint8_t i) { return this->want_(i, then) == first; });
 }
@@ -454,9 +493,10 @@ bool ShowPlayer::next(uint32_t now, Frame &out) {
   if (!this->running() || (this->frame_seen_ && now - this->frame_at_ < FRAME_MS))
     return false;
   const size_t n = this->lamps_.size();
+  const uint32_t at = this->clock_(now);
   std::vector<Data> want(n);
   for (size_t i = 0; i < n; i++)
-    want[i] = this->want_(i, now);
+    want[i] = this->want_(i, at);
   auto is_new = [&](size_t i) {
     return want[i].n != 0 &&
            (want[i] != this->state_[i].sent || (this->phase_ == Phase::WHITE && this->state_[i].power != 0));
@@ -501,7 +541,7 @@ bool ShowPlayer::next(uint32_t now, Frame &out) {
       std::sort(group.begin(), group.end(),
                 [this](uint8_t a, uint8_t b) { return this->lamps_[a].id < this->lamps_[b].id; });
       const bool selected = this->selects_sent_ >= this->selects_ && this->selected_ == group;
-      if (open < (selected ? 2 : GROUP_MIN) || (!selected && !this->can_share_(group, now)))
+      if (open < (selected ? 2 : GROUP_MIN) || (!selected && !this->can_share_(group, at)))
         group = {static_cast<uint8_t>(i)};
       lamps = group;
       copy = copies;

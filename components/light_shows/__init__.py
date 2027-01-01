@@ -16,9 +16,10 @@ from pathlib import Path
 import esphome.codegen as cg
 import esphome.config_validation as cv
 import esphome.final_validate as fv
+from esphome import automation
 from esphome.components import text_sensor
 from esphome.components.fastcon.fastcon_controller import CONF_TYPE_CODE, FastconController
-from esphome.const import CONF_ID, CONF_LIGHT, CONF_LIGHT_ID, CONF_PLATFORM, CONF_STATUS, ENTITY_CATEGORY_DIAGNOSTIC
+from esphome.const import CONF_ID, CONF_LIGHT, CONF_LIGHT_ID, CONF_PLATFORM, CONF_STATUS, CONF_TRIGGER_ID, ENTITY_CATEGORY_DIAGNOSTIC
 from esphome.core import CORE
 
 from . import show_file
@@ -30,6 +31,7 @@ CONF_CONTROLLER_ID = "controller_id"
 CONF_LAMPS = "lamps"
 CONF_LIGHT_TYPE = "light_type"
 CONF_MAX_RUN_TIME = "max_run_time"
+CONF_ON_SHOW = "on_show"  # a show starts, pauses, goes on or ends; also each show after announce()
 CONF_PARTS = "parts"
 CONF_SHOWS = "shows"
 
@@ -43,6 +45,8 @@ TYPE_CODES = {"rgbw": 43169}
 
 ns = cg.esphome_ns.namespace("light_shows")
 LightShows = ns.class_("LightShows", cg.Component)
+ShowReportConstRef = ns.struct("ShowReport").operator("ref").operator("const")
+ShowTrigger = ns.class_("ShowTrigger", automation.Trigger.template(ShowReportConstRef))
 
 
 def _lamp(value):
@@ -112,6 +116,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_STATUS): text_sensor.text_sensor_schema(
                 entity_category=ENTITY_CATEGORY_DIAGNOSTIC, icon="mdi:string-lights"
             ),
+            cv.Optional(CONF_ON_SHOW): automation.validate_automation({cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(ShowTrigger)}),
         }
     ).extend(cv.COMPONENT_SCHEMA),
     _check,
@@ -168,3 +173,6 @@ async def to_code(config):
         cg.add(var.add_show(Path(path).stem, show["name"], data, len(show["data"])))
     if CONF_STATUS in config:
         cg.add(var.set_status_sensor(await text_sensor.new_text_sensor(config[CONF_STATUS])))
+    for conf in config.get(CONF_ON_SHOW, []):
+        trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
+        await automation.build_automation(trigger, [(ShowReportConstRef, "show")], conf)
