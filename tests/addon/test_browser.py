@@ -426,6 +426,7 @@ class Browser(unittest.TestCase):
         go = self.held(page, "shows/play")
         page.get_by_role("button", name="Play Garden show: Breathing").click()
         page.get_by_role("button", name="Play Garden show: Sparkle").click()
+        page.wait_for_timeout(1000)                                                     # a double tap on Play does not stop it
         with page.expect_response("**/api/shows/stop") as answer:
             page.get_by_role("button", name="Stop Garden show: Breathing").click()      # it can be stopped although it did not start yet
         self.assertEqual(answer.value.status, 200)
@@ -433,6 +434,7 @@ class Browser(unittest.TestCase):
         go()
         self.assertEqual(len(self.sent("shows/play")), 1)
         expect(page.locator(".playing")).to_have_count(0)
+        page.wait_for_timeout(1000)
         page.get_by_role("button", name="Play Garden show: Sparkle").click()             # asked for afterwards
         expect(page.locator(".playing")).to_contain_text("Sparkle")
         self.problems = [p for p in self.problems if "ERR_ABORTED" not in p]
@@ -442,8 +444,9 @@ class Browser(unittest.TestCase):
             page = self.open("#/shows", width=width, height=height)
             page.get_by_role("button", name="Play Garden show: Breathing").click()
             toast = page.get_by_role("status")
-            expect(toast).to_have_text("Show started.")
+            expect(toast).to_have_text("Sent.")
             expect(page.locator(".playing")).to_have_count(1)                           # drawn anew after the toast came
+            page.wait_for_timeout(1000)                                                 # Stop is where Play was
             box, over = box_of(page.get_by_role("button", name="Stop Garden show: Breathing")), box_of(toast)
             spot = over["x"] + over["width"] / 2, over["y"] + over["height"] / 2
             self.assertNotEqual(page.evaluate("([x, y]) => document.elementFromPoint(x, y).id", spot), "toast")
@@ -467,6 +470,7 @@ class Browser(unittest.TestCase):
         page.get_by_role("link", name="Shows").click()
         page.get_by_role("button", name="Play Garden show: Breathing").click()
         expect(page.locator(".playing")).to_contain_text("Starting…")
+        page.wait_for_timeout(1000)
         with page.expect_response("**/api/shows/stop"):
             page.get_by_role("button", name="Stop Garden show: Breathing").click()
         go()
@@ -649,6 +653,7 @@ class Browser(unittest.TestCase):
             expect(show).to_contain_text(re.compile("Playing, 0:0[1-4] of about 1:04"))
             self.assertEqual(show.get_by_role("button").all_inner_texts(), ["Pause", "Stop"])
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+            page.wait_for_timeout(1000)
             page.get_by_role("button", name="Pause Roll the Dice").click()
             expect(show).to_contain_text("Paused at 0:0")
             self.assertEqual(show.get_by_role("button").all_inner_texts(), ["Resume", "Stop"])
@@ -660,6 +665,52 @@ class Browser(unittest.TestCase):
             page.get_by_role("button", name="Stop Roll the Dice").click()
             expect(page.locator(".playing")).to_have_count(0)
             page.context.close()
+
+    def test_a_double_tap_does_not_undo_itself(self):
+        paths = {"play": "shows/play", "stop": "shows/stop", "pause": "shows/pause", "resume": "shows/resume"}
+        for raw, prefix, name in ((HERE / "fixture.json", "garden", "Garden show: Breathing"), (self.newer, "", "Roll the Dice")):
+            self.serve(raw, prefix)
+            for gap in (120, 300, 700):
+                page = self.open("#/shows")
+                for what in ("play", "pause", "resume", "stop") if prefix == "" else ("play", "stop"):
+                    button = page.get_by_role("button", name=f"{what.capitalize()} {name}")
+                    expect(button).to_be_visible()
+                    page.wait_for_timeout(1100)
+                    button.evaluate("n => n.scrollIntoView({block: 'center'})")
+                    box = box_of(button)
+                    spot = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                    before = len(self.requests)
+                    page.mouse.click(*spot)
+                    page.wait_for_timeout(gap)
+                    page.mouse.click(*spot)
+                    page.wait_for_timeout(600)
+                    sent = {u.rpartition("/api/")[2] for m, u, _ in self.requests[before:] if m == "POST"}
+                    self.assertEqual(sent, {paths[what]}, (name, gap))
+                page.context.close()
+
+    def test_a_show_that_the_bridge_tells_late_or_never(self):
+        self.serve(self.newer, "")
+        page = self.open("#/shows")
+        page.route("**/api/shows/play", lambda route: route.fulfill(json={"done": 1}))  # the bridge refuses, which nobody hears
+        page.get_by_role("button", name="Play Roll the Dice").click()
+        show = page.locator(".show", has_text="Roll the Dice")
+        page.wait_for_timeout(4000)
+        expect(show).to_contain_text("Starting…")
+        expect(show.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("status")).to_have_text("The bridge did not say that the show started.")
+        expect(show.get_by_role("button", name="Play")).to_be_visible()
+
+    def test_stop_says_when_it_ends_more_than_one(self):
+        self.serve(self.newer, "")
+        page = self.open("#/shows")
+        page.get_by_role("button", name="Play Roll the Dice").click()
+        expect(page.locator(".playing").get_by_role("button", name="Stop")).to_have_text("Stop")
+        page.get_by_role("button", name="Play Breathing").click()
+        expect(page.locator(".playing")).to_have_count(2)
+        expect(page.locator(".playing .end")).to_have_text(["Stop all", "Stop all"])
+        page.wait_for_timeout(1000)
+        page.locator(".playing .end").first.click()
+        expect(page.locator(".playing")).to_have_count(0)
 
     def test_order(self):
         page = self.open("#/order")

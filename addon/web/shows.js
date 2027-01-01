@@ -22,34 +22,50 @@ export function tickShows(now) {
   }
 }
 
+// Play and Stop share one place, and so do Pause and Resume: the second tap of a double tap must not undo the first. So a button does
+// nothing in its first second, unless it was there when the page was opened.
+const FRESH_MS = 1000;
+let places = new Map(), list = null;      // a show -> its buttons, and since when each is there; the list on the page
+function fresh(s, names) {
+  const before = list?.isConnected ? places.get(s.id) : null, at = performance.now();
+  const since = names.map((name, i) => !before ? -FRESH_MS : before.names.length === names.length && before.names[i] === name ? before.since[i] : at);
+  places.set(s.id, {names, since});
+  return name => performance.now() - since[names.indexOf(name)] < FRESH_MS;
+}
+
 export function showsPage({view, now, act, starting}) {
   const top = topBar("Shows");
   running = [];
-  const button = (kind, name, text, s, onclick, props) => h("button", {type: "button", class: kind, k: `${name}-${s.id}`, "aria-label": `${text} ${s.name}`, onclick, ...props}, icon(name), text);
+  const several = view.shows.filter(s => s.playing || starting.has(s.id)).length > 1;
   const one = s => {
     const runs = s.playing || starting.has(s.id), line = h("p", {class: "quiet"}, s.playing ? timeText(s, now) : starting.has(s.id) ? "Starting…" : s.length && lengthText(s.length));
     const bar = s.playing && s.startedAt && s.length && !s.length.untilStopped && h("progress", {max: s.length.s, value: Math.min(played(s, now), s.length.s), "aria-label": `How far ${s.name} is`});
     if (s.playing) running.push([s, line, bar]);
+    const names = !runs ? ["play"] : s.canPause ? [s.pausedAt ? "resume" : "pause", "stop"] : ["stop"], early = fresh(s, names);
+    const button = (kind, name, text, does, props) => h("button", {type: "button", class: kind, k: `${name}-${s.id}`, "aria-label": props?.label || `${text} ${s.name}`,
+      onclick: () => early(name) || does(), disabled: props?.disabled}, icon(name === "resume" ? "play" : name), text);
     return h("li", null, card({class: `card show ${runs ? "playing" : ""}`}, h("div", null, h("h2", null, s.name),
       s.text && h("p", null, s.text),
       !s.usable && !runs && h("p", {class: "quiet"}, "Home Assistant says this script is not available."),
       line.textContent && line, bar),
     runs ? h("span", {class: "run"},
-      s.canPause && (s.pausedAt ? button("tonal", "play", "Resume", s, () => act.resume(s.id)) : button("tonal", "pause", "Pause", s, () => act.pause(s.id))),
-      button("tonal end", "stop", "Stop", s, act.stop))
-      : button("tonal", "play", "Play", s, () => act.play(s.id), {disabled: !s.usable})));
+      s.canPause && (s.pausedAt ? button("tonal", "resume", "Resume", () => act.resume(s.id)) : button("tonal", "pause", "Pause", () => act.pause(s.id))),
+      several ? button("tonal end", "stop", "Stop all", act.stop, {label: `Stop ${s.name} and all other shows`}) : button("tonal end", "stop", "Stop", act.stop))
+      : button("tonal", "play", "Play", () => act.play(s.id), {disabled: !s.usable})));
   };
   const calls = view.shows.filter(s => s.key === "roll_call"), shows = view.shows.filter(s => s.key !== "roll_call");
   // A bridge that does not tell what it plays: then this is the only way to end a show that was started somewhere else.
   const unseen = view.canStop && view.showsMissed && !view.shows.some(s => s.playing || starting.has(s.id));
+  const rows = view.shows.length > 0 && h("ul", {class: "shows"}, shows.map(one)), last = calls.map(one);
+  list = rows;
   const body = h("div", {class: "page wide"},
     view.showsBy === "scripts" && h("p", {class: "quiet"}, "These are Home Assistant scripts. What happens to the lamps afterwards is up to the script."),
     view.showsBy === "bridge" && h("p", {class: "quiet"}, "The bridge plays these itself. Afterwards the lamps keep the last picture, unless a show says otherwise."),
-    view.shows.length ? h("ul", {class: "shows"}, shows.map(one)) : h("p", {class: "empty"}, "No shows found. The bridge has none, or the add-on's option show_script_prefix does not match your scripts."),
+    rows ||  h("p", {class: "empty"}, "No shows found. The bridge has none, or the add-on's option show_script_prefix does not match your scripts."),
     unseen && h("div", {class: "unseen"}, h("p", {class: "quiet"}, "A show that was started somewhere else, for example with a wall switch, may not appear here."),
       h("button", {type: "button", class: "outlined", k: "stop", onclick: act.stop}, icon("stop"), "Stop")),
     h("h2", {class: "between"}, "Order of the lamps"),
-    h("ul", {class: "shows"}, calls.map(one), h("li", null, h("a", {class: "card go", href: "#/order", k: "order"}, h("div", null, h("h2", null, "Lamp order"),
+    h("ul", {class: "shows"}, last, h("li", null, h("a", {class: "card go", href: "#/order", k: "order"}, h("div", null, h("h2", null, "Lamp order"),
       h("p", null, view.orderSaved ? "Your own order" : "By name")), icon("right")))));
   return {top, body};
 }

@@ -428,7 +428,7 @@ def post_pause(pause):
     async def handler(request):
         show = (await body(request, "show"))["show"]
         if type(show) is not str or not await ready(request).pause_show(show, pause):
-            raise BadRequest("This show does not run any more." if pause else "This show is not paused any more.")
+            raise BadRequest("This show does not run any more.")
         return web.json_response({"done": 1})
     return handler
 

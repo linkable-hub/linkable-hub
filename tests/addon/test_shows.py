@@ -61,10 +61,10 @@ class Shows(unittest.IsolatedAsyncioTestCase):
         hub = make()
         self.assertFalse(await hub.pause_show(DICE, True))                    # it does not run
         await hub.play(DICE)
-        self.assertFalse(await hub.pause_show(DICE, False))
+        self.assertTrue(await hub.pause_show(DICE, False))                    # it plays already: no error, and nothing to send
         self.assertTrue(await hub.pause_show(DICE, True))
         self.assertTrue(row(hub, DICE)["pausedAt"])
-        self.assertFalse(await hub.pause_show(DICE, True))
+        self.assertTrue(await hub.pause_show(DICE, True))
         self.assertTrue(await hub.pause_show(DICE, False))
         self.assertIsNone(row(hub, DICE)["pausedAt"])
         self.assertEqual(texts(hub), ["north_light_show_start", "north_light_show_pause", "north_light_show_resume"])
@@ -78,6 +78,8 @@ class Shows(unittest.IsolatedAsyncioTestCase):
         self.tell(hub, "paused", now + 2000, elapsed_s="12")
         self.assertEqual((row(hub, DICE, now + 9000)["pausedAt"], row(hub, DICE, now + 9000)["startedAt"]), (now + 2000, now - 10_000))
         self.assertTrue(row(hub, DICE, now + 3_000_000)["playing"])           # a pause is no missed end
+        self.assertFalse(row(hub, DICE, now + 3_620_000)["playing"])          # but it does not last longer than an hour
+        self.tell(hub, "paused", now + 2000, elapsed_s="12")
         self.tell(hub, "playing", now + 60_000, elapsed_s="12")
         self.assertEqual(row(hub, DICE, now + 60_000)["startedAt"], now + 48_000)
         self.tell(hub, "restoring", now + 70_000)
@@ -155,6 +157,38 @@ class Shows(unittest.IsolatedAsyncioTestCase):
         self.tell(hub, "playing", now, show="99", kind="lamp_show")           # a number without a name here
         self.assertFalse(any(s["playing"] for s in hub.view()["shows"]))
 
+    async def test_several_bridges(self):
+        hub, now = make(services=[f"south_light_show_{a}" for a in ("start", "stop", "pause", "resume", "list")]), hubs.now_ms()
+        self.tell(hub, "listed", now, bridge=SOUTH)
+        names = {s["id"]: s["name"] for s in hub.view()["shows"]}
+        self.assertNotEqual(names[DICE], names[f"light_show:{SOUTH}:roll_the_dice"])
+        for bridge in (NORTH, SOUTH):
+            self.assertIn(hub.world.bridge_name(bridge), names[f"light_show:{bridge}:roll_the_dice"])
+
+    async def test_a_length_that_is_not_one(self):
+        """What a show that was paused, or that another has cut short, took is not how long it takes."""
+        hub, now = make(FIXTURE, services=[f"north_lamp_show_{a}" for a in ("pause", "resume", "list")]), hubs.now_ms()
+        self.tell(hub, "playing", now, show="2", kind="lamp_show", length_s="0")
+        hub.on_event("esphome.lamp_intro_done", {"device_id": NORTH}, now + 70_000)          # the bridge tells lengths itself
+        self.assertEqual(hub.store["lengths"], {})
+        hub = make(prefix="garden")
+        sparkle = "script.garden_show_sparkle"
+        for cut, kept in ((-1000, 50), (1, None), (49_000, None), (50_900, None), (51_500, 50)):        # ms after its start; it took 50 s
+            start = now - 100_000
+            hub.store["lengths"].clear()
+            hub.shows.cut_at = start + cut
+            hub.world.states[sparkle].update(state="off", last_changed=datetime.fromtimestamp((start + 50_000) / 1000, timezone.utc).isoformat())
+            hub.world.states[sparkle]["attributes"]["last_triggered"] = datetime.fromtimestamp(start / 1000, timezone.utc).isoformat()
+            hub.shows.script_ended(sparkle)
+            self.assertEqual(hub.store["lengths"].get(sparkle), kept, cut)
+        hub.shows.cut_at = 0
+        await hub.play(sparkle)
+        self.assertGreater(hub.shows.cut_at, now - 1)                         # starting one cuts short what runs
+        hub.shows.cut_at = 0
+        await hub.stop_shows()
+        self.assertGreater(hub.shows.cut_at, now - 1)
+        await hub.stop()
+
     async def test_scripts(self):
         hub = make(prefix="garden")
         ids = [s["id"] for s in hub.view()["shows"]]
@@ -185,6 +219,30 @@ class Shows(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((show["playing"], show["canPause"], show["usable"]), (True, True, False))
         await hub.play(sparkle)
         self.assertIsNone(row(hub, DICE))                                     # most likely what the script plays
+        await hub.stop()
+
+    async def test_a_script_whose_show_the_bridge_tells(self):
+        hub, now = make(prefix="garden", services=[f"south_light_show_{a}" for a in ("start", "stop", "pause", "resume", "list")]), hubs.now_ms()
+        sparkle = "script.garden_show_sparkle"
+        await hub.play(sparkle)
+        self.assertFalse(row(hub, sparkle)["canPause"] or await hub.pause_show(sparkle, True))      # no bridge says that it plays
+        self.tell(hub, "playing", now, elapsed_s="4", length_s="70")
+        show = row(hub, sparkle, now)
+        self.assertEqual((show["canPause"], show["startedAt"], show["pausedAt"], show["length"]["s"]), (True, now - 4000, None, 70))
+        self.assertTrue(await hub.pause_show(sparkle, True))
+        self.assertEqual(texts(hub)[-1], "north_light_show_pause")
+        self.tell(hub, "paused", now + 5000, elapsed_s="9", length_s="70")
+        self.assertEqual(row(hub, sparkle, now + 9000)["pausedAt"], now + 5000)
+        self.assertGreaterEqual(hub.shows.cut_at, now + 5000)                 # how long the script runs now is not the length of the show
+        self.assertTrue(await hub.pause_show(sparkle, False))
+        self.assertEqual(texts(hub)[-1], "north_light_show_resume")
+        self.tell(hub, "playing", now)
+        self.tell(hub, "playing", now, bridge=SOUTH)                          # two bridges: nobody knows which one is the script's
+        self.assertFalse(row(hub, sparkle, now)["canPause"])
+        self.tell(hub, "off", now, bridge=SOUTH)
+        self.assertTrue(row(hub, sparkle, now)["canPause"])
+        hub.world.states["script.garden_show_breathing"]["state"] = "on"      # two scripts
+        self.assertFalse(row(hub, sparkle, now)["canPause"])
         await hub.stop()
 
 

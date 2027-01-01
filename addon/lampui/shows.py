@@ -21,6 +21,7 @@ ASK = {LIGHT: f"{LIGHT}_list", OWN: f"{OWN}_list"}
 LIST_MS = 10_000             # a bridge tells its list within this time; what is older is from a firmware before
 SHOWS_PER_BRIDGE = 32
 LENGTH_MAX_S = 86_400
+PAUSE_MAX_MS = 3_600_000     # no bridge pauses longer: the longest time a show may run
 LATE_MS = 15_000             # a show may end this much later than its length says
 MEASURED_S = 3, 3600         # shorter is no show; longer is a restart in between
 KEYS = {str(number): key for key, (number, *_) in world.SHOWS.items()}
@@ -36,7 +37,7 @@ class Shows:
         self.hub = hub
         self.listed = {}         # (bridge, kind) -> {show: {"name", "length", "at"}}
         self.runs = {}           # (bridge, kind) -> {"show", "name", "startedAt", "pausedAt", "length", "told": whether the bridge said so}
-        self.cut_at = 0          # when a show was last stopped or replaced from here: one from before it did not run to its end
+        self.cut_at = 0          # when a show was last stopped or replaced from here, or paused: how long one from before it ran is not its length
 
     # -- what the bridges tell -----------------------------------------------------------------------------------------
 
@@ -62,6 +63,8 @@ class Shows:
                 there[show] = {"name": name, "length": length, "at": at}
             return True
         self._drop_old(bridge, kind)
+        if state == "paused":
+            self.cut_at = max(self.cut_at, at)       # a script that waits for its show now takes longer than the show
         if state in ("playing", "paused"):
             if show:
                 self.runs[bridge, kind] = {"show": show, "name": name, "startedAt": round(at - (_seconds(data.get("elapsed_s")) or 0) * 1000),
@@ -122,10 +125,12 @@ class Shows:
         return Call("esphome", f"{prefix}_lamp_show_pick", {"show": world.SHOWS[show["key"]][0], "hold_s": SHOW_HOLD_S})
 
     async def pause(self, show_id, pause, now):
-        """Whether there was something to pause, or to go on with. The page shows it once the bridge has told it: a show that is fading out no longer pauses."""
+        """Whether there is something to pause, or to go on with; nothing is sent if it is so already. The page shows it once the bridge has told it: a show that is fading out no longer pauses."""
         show = next((s for s in self.view(now) if s["id"] == show_id), None)
-        if show is None or not show["canPause"] or bool(show["pausedAt"]) is pause:
+        if show is None or not show["canPause"]:
             return False
+        if bool(show["pausedAt"]) is pause:
+            return True
         await self.hub.call(Call("esphome", f"{self.hub.there().prefix[show['bridge']]}_{show['kind']}_{'pause' if pause else 'resume'}", {}))
         return True
 
@@ -137,10 +142,25 @@ class Shows:
             return None
         length = run["length"] or self._last(f"{bridge}/{run['show']}")
         over = run["startedAt"] + (length["s"] * 1000 + LATE_MS if length else world.MAX_RUN_S * 1000)
-        if not run["pausedAt"] and now > over and not (run["told"] and not length):       # its end was missed
+        if run["pausedAt"]:
+            over = run["pausedAt"] + PAUSE_MAX_MS + LATE_MS
+        if now > over and not (run["told"] and not length and not run["pausedAt"]):       # its end was missed
             del self.runs[bridge, kind]
             return None
         return run
+
+    def _can_pause(self, bridge, kind):
+        there = self.hub.there()
+        return all(f"{there.prefix[bridge]}_{kind}_{what}" in there.services for what in ("pause", "resume"))
+
+    def _behind(self, scripts, now):
+        """One script runs and one bridge tells that it plays: that is the script's show, and the bridge can pause it. With more of either nobody knows."""
+        playing = [s for s in scripts if s["playing"]]
+        runs = [(key, run) for key in list(self.runs) if key[0] in self.hub.there().prefix and (run := self._running(*key, now)) and run["told"]]
+        if len(playing) == len(runs) == 1:
+            (bridge, kind), run = runs[0]
+            playing[0].update(bridge=bridge, kind=kind, startedAt=run["startedAt"], pausedAt=run["pausedAt"], length=run["length"] or playing[0]["length"],
+                              canPause=self._can_pause(bridge, kind))
 
     def _last(self, key):
         took = self.hub.store["lengths"].get(key)
@@ -157,6 +177,7 @@ class Shows:
             if show["length"] is None and last and self._took(show["script"]):        # what Home Assistant knows from before
                 show["length"] = {"s": last, "by": "last", "untilStopped": False}
         if any(s["playing"] for s in scripts):
+            self._behind(scripts, now)
             return scripts           # what a bridge plays now is most likely that script's show
         rows, several = [*scripts], sum(f"{p}_{LIGHT}_start" in there.services for p in there.prefix.values()) > 1
         for bridge, prefix in sorted(there.prefix.items(), key=lambda item: there.bridge_name(item[0]).lower()):
@@ -176,7 +197,7 @@ class Shows:
                         "script": None, "kind": kind, "bridge": bridge, "name": name, "text": text, "usable": key in startable,
                         "playing": bool(mine), "startedAt": mine and mine["startedAt"], "pausedAt": mine and mine["pausedAt"],
                         "length": mine and mine["length"] or known.get("length") or self._last(f"{bridge}/{key}"),
-                        "canPause": bool(mine) and all(f"{prefix}_{kind}_{what}" in there.services for what in ("pause", "resume"))})
+                        "canPause": bool(mine) and self._can_pause(bridge, kind)})
         return rows
 
     def by(self, rows):

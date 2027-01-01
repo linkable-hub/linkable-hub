@@ -165,6 +165,8 @@ void ShowPlayer::start(const Show &show, uint32_t now, uint32_t max_ms, uint32_t
 }
 
 void ShowPlayer::stop(uint32_t now) {
+  if (this->paused_)
+    this->start_at_ += now - this->paused_at_;  // elapsed() is without the pause
   this->paused_ = false;
   if (this->running() && this->phase_ != Phase::RESTORE)
     this->enter_(Phase::RESTORE, now);

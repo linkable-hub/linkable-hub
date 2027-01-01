@@ -675,7 +675,11 @@ static void test_pause() {
   b.e[12]->set(rgb(1, 0, 0)); b.run(1000);
   b.shows.start("long"); b.run(5000); b.shows.pause(); b.run(5000);
   uint32_t t = g_now;
+  b.told.clear();
   b.shows.stop();
+  b.run(50);
+  CHECK(b.told.size() == 1 && b.told[0].state == "restoring" && b.told[0].elapsed_s == 5, "told without the pause");
+  CHECK(HighFrequencyLoopRequester::is_high_frequency(), "the fast loop again, to give back");
   CHECK(b.run_out(5000) && g_now - t < 2500 && b.as_before() && b.status.state == "off", "stop in the pause takes %u ms", g_now - t);
   // A pause that nobody ends.
   b.shows.start("long"); b.run(5000); b.shows.pause();

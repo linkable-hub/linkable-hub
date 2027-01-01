@@ -1067,6 +1067,32 @@ class Live(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Refused):
             await hub._read("auth/long_lived_access_token")
 
+    async def test_shows_as_the_bridge_tells_them(self):
+        self.fake.raw["esphome_services"].update({f"ble_bridge_north_light_show_{a}": {} for a in ("start", "stop", "pause", "resume", "list")})
+        sparkle = "script.garden_show_sparkle"
+
+        def asked():
+            return sum(c["type"] == "call_service" and c["service"] == "ble_bridge_north_light_show_list" for c in self.fake.commands)
+
+        def row():
+            return next((s for s in hub.view()["shows"] if s["id"] == f"light_show:{NORTH}:dice"), None)
+        hub = await self.hub()
+        await until(lambda: hub.world and asked() == 1)
+        event = {"device_id": NORTH, "state": "playing", "show": "dice", "name": "Dice", "elapsed_s": "3", "length_s": "60", "until_stopped": "false"}
+        await self.fake.fire("esphome.light_show", event)
+        await until(lambda: row())
+        self.assertTrue(row()["playing"] and row()["canPause"])
+        await self.fake.fire("esphome.light_show", {**event, "state": "off"})
+        await until(lambda: row() is None)
+        state = copy.deepcopy(hub.world.states[sparkle])
+        state["attributes"]["last_triggered"] = "2026-12-01T13:00:00+00:00"
+        for now, at in (("on", "13:00:00"), ("off", "13:00:42")):
+            await self.fake.fire("state_changed", {"entity_id": sparkle, "old_state": None,
+                                                   "new_state": {**state, "state": now, "last_changed": f"2026-12-01T{at}+00:00", "last_updated": f"2026-12-01T{at}+00:00"}})
+        await until(lambda: hub.store["lengths"].get(sparkle) == 42)
+        await self.fake.ws.close()                                              # what it told meanwhile was missed
+        await until(lambda: self.fake.sockets == 2 and asked() == 2)
+
     async def test_comes_back(self):
         hub = await self.hub()
         await until(lambda: hub.world)
