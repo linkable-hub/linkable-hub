@@ -78,10 +78,11 @@ The page shows and commands only the bridges you added, and their lamps.
   Then reset the lamp and pair it. Removing and adding don't work while the bridge is offline, runs a show, searches, pairs, is updated or a key is
   changed, or with firmware that lacks the action for it (`fastcon_slot_remove`, `fastcon_slot_add`). Tested with made-up bridges only.
 - **The light is in the bridge's configuration:** it only leaves the add-on, also its groups, effects and map. Home Assistant keeps it. Add brings it back as it was. To
-  remove it for good, delete it in the configuration and flash the bridge.
+  remove it for good, delete it in the configuration and flash the bridge. The lamp still has its number, so that stays taken until you press "Free number".
 - **The light is made from a saved network** (this computer's Bluetooth): it leaves the network's list and Home Assistant. Add brings it back.
 
-If several bridges reach the lamp, all its lights go together. Its number stays taken when you pair another lamp. A group can't be removed here.
+An effect that the add-on runs on the lamp is stopped first. If several bridges reach the lamp, all its lights go together. Its number stays taken when you pair
+another lamp. A group can't be removed here.
 
 ## Update a bridge
 
@@ -132,6 +133,7 @@ first; nothing is saved before you press Import, and no lamp gets a command.
 
 - **Its bridges are added** if Home Assistant has them. The page names those it doesn't find. They are added when they appear, with their settings. What you change after that stays.
 - A bridge you removed comes back only if the file has it.
+- A light that you removed after the export stays removed. Lights that were removed in the file are removed here too.
 - It replaces what you set for the same lights since; the rest stays. A saved network stays as it is now.
 - Two lights of one bridge never get the same number: then the one in the file is left out, and the page says how many. For a bridge that appears later this is checked then.
 - If the map service was on, it is turned on again; the page names its server first.
@@ -311,7 +313,8 @@ add-on from a Home Assistant backup. Resetting forgets all networks, keys and la
 
 An ESP32 bridge gets nothing from here by itself. It needs the key and a `light:` entry per lamp in its own configuration;
 "Lines for ESPHome" writes both, ready to paste: the line for `secrets.yaml` and the entries. While you change the key, and for a removed lamp, it leaves the key out.
-Is the key of another network in `secrets.yaml` already? Keep that line, give the new one another name, and use that name at `mesh_key` of this bridge.
+A bridge's configuration holds one key. If its `mesh_key` is another network's key, leave it: changing it makes the bridge forget its other keys. Only a bridge
+without another network gets this key there, under a name of its own in `secrets.yaml` if that has another network's key already. After a key change, this line replaces the one with the old key.
 Only when you [change the key](#change-the-key) does the add-on give a bridge a key.
 
 Going back to an older version: one that knows networks leaves a newer file alone and says so. Versions from before networks do not know the file at all and

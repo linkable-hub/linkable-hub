@@ -75,7 +75,7 @@ export function exportPage(ctx) {
   return {top, body: h("div", {class: "page"},
     problem && card({class: "card note"}, icon("warn"), h("div", null, h("h2", null, "Only networks right now"), h("p", null, problem))),
     card(null, problem ? choice(true, "Networks with keys") : choice(true, "Everything", "Networks, keys, numbers, places, picture"),
-      choice(false, "Without keys", "Networks only, for problem reports. Shows names.")),
+      choice(false, "Without keys", "Includes the names of your lamps.")),
     keys && card(null, h("label", {class: "tick"}, h("input", {type: "checkbox", k: "protect", checked: form.protect, onchange: e => { form.protect = e.target.checked; render(); }}),
       h("span", null, "Protect with a password", h("small", null, "Contains your lamp keys."))),
     form.protect && [field(`Password, at least ${MIN} characters`, "password"), field("The same password again", "again")]),
@@ -115,6 +115,7 @@ function configCard(f, {view, act, render, go}) {
   const has = [f.order && `Order of ${count(f.order, "light")}`, f.numbers && count(f.numbers, "typed lamp number"), f.kinds && `${count(f.kinds, "light")} marked as lamp or group`,
     f.same && count(f.same, "answer about the same lamp", "answers about the same lamp"), f.pins && count(f.pins, "light chosen for a lamp", "lights chosen for a lamp"),
     f.picture && "The picture of the property", f.places && `${count(f.places, "place")} on the picture`, f.ground && `${count(f.ground, "place")} on the map`,
+    f.removed && (f.removed === 1 ? "1 removed light stays hidden" : `${f.removed} removed lights stay hidden`),
     f.source.length > 0 && `Turns on map pictures from ${f.source.join(", ")}`, ...absent.map(n => `Network ${n.name} with its key, ${count(n.lamps, "lamp")}`)].filter(Boolean);
   const {here = [], missing = []} = f.bridges || {}, some = has.length > 0 || here.length > 0 || missing.length > 0;
   const save = async () => {

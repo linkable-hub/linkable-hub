@@ -610,6 +610,12 @@ class Over(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hub.store["numbers"], {"light.oak_2": 2})
         hub = start(lambda hub: hub.store["numbers"].update({"light.oak_10": 10}))                 # two typed ones: the one of the file counts
         self.assertEqual(sorted(hub.store["numbers"].values()), [2, 10])
+        hub = start()
+        hub.start_over.remove(NORTH)
+        hub.store["entities"][f"{NORTH}/name/0/x"] = {"group": False, "lights": [1]}
+        hub.store["numbers"]["light.oak_10"] = 10                                                  # two typed ones: the bridge confirms neither
+        self.assertEqual(hub.start_over.add([NORTH]), 1)
+        self.assertEqual(sorted(hub.store["numbers"].values()), [2, 10])
 
     async def test_which_typed_number_goes(self):
         """The one that the bridge does not confirm. A group has no number, so nothing is wrong with one that was typed for it."""
@@ -882,6 +888,21 @@ class Over(unittest.IsolatedAsyncioTestCase):
         again = start(hub.store.data, True)
         self.assertEqual((again.store["numbers"]["light.oak_1"], again.store["places"][NORTH]), (7, {"x": 1, "y": 1}))
 
+    async def test_an_added_bridge_that_is_away_during_the_export(self):
+        """Export, reset and import: it still comes back when it appears."""
+        here = home()
+        everything = copy.deepcopy(here.store.data)
+        hub = house(without=(NORTH,), settings={**everything, "bridges": {NORTH: "added", SOUTH: "added"}})
+        data = self.file(hub)
+        self.assertEqual([(b["id"], b["name"]) for b in data["bridges"]], [(NORTH, None), (SOUTH, "BLE Bridge South")])
+        hub.start_over.clear(hub.start_over.mark(), True)
+        found = backup.read(json.dumps(data))
+        self.assertEqual(hub.start_over.summary(found)["bridges"], {"here": ["BLE Bridge South"], "missing": ["1 bridge"]})
+        hub.start_over.restore(found)
+        self.assertEqual(hub.store["bridges"], {NORTH: "waiting", SOUTH: "added"})
+        hub = house(settings=hub.store.data)
+        self.assertEqual((hub.store["bridges"], mine(hub)), ({NORTH: "added", SOUTH: "added"}, MINE))
+
     async def test_reset_also_forgets_a_bridge_that_waits(self):
         hub = home({"bridges": {NORTH: "added", "dev-away": "waiting"}})
         hub.start_over.clear(hub.start_over.mark(), True)
@@ -1113,6 +1134,31 @@ class Fresh(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({k: v["of"] for k, v in hub.store["removed"].items()}, {"light:light.oak_2": "light.oak_2", "slot:dev-new-1/40": "slot:dev-new-1/40"})
         lamps = [l["id"] for l in hub.view()["lamps"]]
         self.assertTrue("light.oak_1" in lamps and "light.oak_2" not in lamps)
+
+    async def test_removed_lights_that_make_no_sense(self):
+        """One wrong key must not break every page, now or after a restart."""
+        row = {"of": "light.x", "name": "x", "bridge": "b", "uid": None}
+        bad = ["slot:b/abc", "slot:b/²", "slot:b/٣", "slot:b/999", "slot:b/0", "slot:b/07", "slot:b/256", "slot:/5", "slot:5", f"saved:{'a' * 8}/x", "saved:a/0", "light:", "light:x", "light:light.A b", "x", "", "slot:b/5\n"]
+        good = ["slot:b/1", "slot:b/255", "saved:a1b2c3d4/5", "light:light.x", "light:later:dev-x/light.x"]
+        found = self.read(saved={**self.data["saved"], "removed": dict.fromkeys(bad + good, row)})
+        self.assertEqual((sorted(found.tables["removed"]), found.bad), (sorted(good), len(bad)))
+        hub = house()
+        hub.start_over.restore(found)
+        hub.view()
+        store = Store()
+        store.load({"removed": dict.fromkeys(bad + good, row)})
+        self.assertEqual(sorted(store["removed"]), sorted(good))
+        hub.store.data["removed"] = dict.fromkeys([k for k in bad if k], row)                      # and if one got in anyway
+        hub.view()
+        for wrong in ({"number": 5}, {"where": "b"}, {"number": 0, "where": "b"}, {"number": 256, "where": "b"}, {"number": 5, "where": 5}):
+            store.load({"removed": {"light:light.x": {**row, **wrong}}})
+            self.assertEqual(store["removed"], {}, wrong)
+        self.assertEqual(self.read(lights={NORTH: {"bridge": NORTH, "ref": None}, "x": {"bridge": NORTH, "ref": None}}).bad, 2)      # only lights get other IDs
+
+    async def test_how_many_removed_lights(self):
+        row = {"of": "light.x", "name": "x", "bridge": "b", "uid": None}
+        gone = {"slot:b/1": row, "light:light.x": row, "light:light.y": {**row, "of": "light.y"}}
+        self.assertEqual(self.before.start_over.summary(self.read(saved={**self.data["saved"], "removed": gone}))["removed"], 2)
 
     async def test_lights_of_this_computer(self):
         """They are in Home Assistant only after the networks are."""

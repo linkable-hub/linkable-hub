@@ -285,7 +285,7 @@ class Networks(test_browser.Browser):
                 page.get_by_role("button", name="Lines for ESPHome").click()
                 dialog = page.get_by_role("dialog")
                 self.assertEqual(dialog.get_by_role("textbox", name="secrets.yaml").input_value(), 'fastcon_mesh_key: "0badf00d"')
-                expect(dialog).to_contain_text("Another network's key there? Keep that line, use another name.")
+                expect(dialog).to_contain_text("Another network's key there? Leave it. Changing it makes the bridge forget its other keys.")
                 self.look(page, "key-lines")
 
     def test_export(self):

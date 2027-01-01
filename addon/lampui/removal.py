@@ -4,15 +4,15 @@
 
 slot     a lamp slot of the bridge. The bridge forgets the lamp and restarts, and Home Assistant drops the light. What the slot held is remembered
          here, so the bridge can get it back. Home Assistant then has a new light.
-config   the bridge's ESPHome configuration. The light only leaves the app, which remembers that.
+config   the bridge's ESPHome configuration. The light only leaves the app, which remembers that, and its number also after it is gone from Home Assistant.
 network  this computer's Bluetooth makes it from a saved network (bluetooth_lamps.py). The lamp goes off that list, and with it the light.
 
-The lamp itself never gets a command: no reset, no address. So it keeps its number and key, and its number is not free for another lamp.
+An effect of the app that runs on the lamp is ended first: later nobody could stop it. Apart from that the lamp gets no command: no reset, no address. So it keeps its number and key, and its number is not free for another lamp.
 """
 import re
 import time
 
-from .calls import SLOT_ADD, SLOT_LIST, SLOT_REMOVE, SLOT_TYPES, Call, slot_name
+from .calls import SLOT_ADD, SLOT_LIST, SLOT_REMOVE, SLOT_TYPES, Call, NotTaken, Refused, slot_name
 from .networks import NotSaved
 from .pairing import ACTIVE, Problem
 from .world import SLOT_LIGHT, number_or_none
@@ -46,6 +46,7 @@ class Removal:
         self.begun = False       # whether the lights that were leaving before a restart of the add-on are known again
         self.coming = {}         # entry of a lamp slot -> when its bridge was told to take the lamp back. It stays until the light is there
         self.leaving = {}        # light -> when its bridge was told to forget it. It stays until Home Assistant drops it
+        self.left = {}           # the same light -> what its bridge said then. Without an entry: not known
         self.not_slots = set()   # lights that only look like one of a lamp slot: the bridge said so
 
     # -- what removing would do ----------------------------------------------------------------------------------------
@@ -148,33 +149,50 @@ class Removal:
     def look(self):
         """Notices what the bridges have done since: a lamp slot that has its lamp again needs no entry any more."""
         there, table, now = self.hub.world, self.hub.store["removed"], int(time.time() * 1000)
-        for light in [i for i in self.leaving if i not in there.lamps]:
+        for light in [i for i, at in self.leaving.items() if i not in there.lamps or self._returned(i, at)]:
             del self.leaving[light]
-        entries = {place(k): k for k in table if k.startswith("slot:")}
-        lights = {(l["device_id"], self._number(i)): i for i, l in there.lamps.items() if i not in there.bluetooth and self.kind(i) == "slot"} if entries else {}
-        for where, key in entries.items():
-            light = lights.get(where)
-            if light is None:
-                continue
-            at = table[key].get("slot", {}).get("at", -LEAVES_MS)
-            if not self.begun and 0 <= now - at < LEAVES_MS:
-                self.leaving.setdefault(light, at)
-            if now - self.leaving.get(light, -LEAVES_MS) >= LEAVES_MS:
+            self.left.pop(light, None)
+        lights, typed = {}, {}                   # where the bridge itself says so, and also where the user does
+        for light, l in there.lamps.items() if table else ():
+            if light not in there.bluetooth and there.kind(light, self.hub.store) != "group":
+                for found, number in ((lights, there.reported_number(light, self.hub.store)), (typed, there.number(light, self.hub.store))):
+                    found.setdefault((l["device_id"], number), []).append(light)
+        for key, entry in list(table.items()):
+            some = (lights if key.startswith("slot:") else typed).get(self._at(key), ()) if not self._here(key) else ()
+            at = entry.get("slot", {}).get("at", -LEAVES_MS)
+            for light in some if not self.begun and 0 <= now - at < LEAVES_MS else ():
+                if not self._returned(light, at):
+                    self.leaving.setdefault(light, at)
+            if any(now - self.leaving.get(i, -LEAVES_MS) >= LEAVES_MS for i in some):
                 del table[key]
                 self.coming.pop(key, None)
                 self.hub.store.dirty = True
         self.begun = True
 
-    def _number(self, light):
-        return self.hub.world.reported_number(light, self.hub.store)
+    def _returned(self, light, since):
+        """Whether this light is one that somebody has added again by hand, without this page, since its bridge was told to forget the lamp."""
+        there = self.hub.world
+        entity, said = there.lamps[light], self._said(there.lamps[light]["device_id"])
+        made, number = entity.get("created_at"), there.reported_number(light, self.hub.store)
+        return type(made) in (int, float) and made * 1000 > since or said != self.left.get(light, said) and ADDED.format(number) in said
+
+    def _at(self, key):
+        """(bridge, lamp number) that this entry keeps, (None, 0) if none."""
+        entry = self.hub.store["removed"][key]
+        return place(key) if key.startswith("slot:") else (entry.get("where"), entry.get("number", 0)) if key.startswith("light:") else (None, 0)
+
+    def _here(self, key):
+        """Whether this is the entry of a light that Home Assistant still has. Then its number is the one of that light."""
+        there = self.hub.world
+        uid = self.hub.store["removed"][key]["uid"]
+        return key.startswith("light:") and (key.removeprefix("light:") in there.removed or uid is not None and any(e.get("unique_id") == uid for e in there.removed.values()))
 
     def _back(self):
         """{"of": [keys]}: the removed lights that can come back, each with all that was removed with it."""
         there, table, found = self.hub.world, self.hub.store["removed"], {}
-        uids = {e.get("unique_id") for e in there.removed.values()} - {None}
         for key, entry in table.items():
             what, _, rest = key.partition(":")
-            if what == "light" and (rest in there.removed or entry["uid"] in uids) or what == "saved" and self._saved(rest) or what == "slot" and "slot" in entry and place(key)[0] in there.bridges:
+            if self._here(key) or what == "saved" and self._saved(rest) or what == "slot" and "slot" in entry and place(key)[0] in there.bridges:
                 found.setdefault(entry["of"], []).append(key)
         return found
 
@@ -193,19 +211,26 @@ class Removal:
             number = place(slots[0])[1] if slots and not any(self._is_saved(n, b) for b, n in map(place, slots)) else None
             rows.append({"id": of, "name": table[keys[0]]["name"], "bridge": ", ".join(dict.fromkeys(table[k]["bridge"] for k in keys)), "number": number, "add": True,
                          "problem": next(filter(None, (self._add_problem(k, now) for k in slots)), None)})
-        for key, entry in table.items():
-            if key.startswith("slot:") and "slot" not in entry and place(key)[0] in self.hub.world.bridges:
-                rows.append({"id": key, "name": entry["name"], "bridge": entry["bridge"], "number": place(key)[1], "add": False, "problem": None})
+        for key, entry in table.items():         # what cannot come back, and keeps its number
+            bridge, number = self._at(key)
+            if number and "slot" not in entry and not self._here(key) and bridge in self.hub.world.bridges and not self._is_saved(number, bridge):
+                rows.append({"id": key, "name": entry["name"], "bridge": entry["bridge"], "number": number, "add": False, "problem": None})
         return sorted(rows, key=lambda r: (r["name"].casefold(), r["id"]))
 
     def numbers(self, bridges):
-        """The numbers of lamps that left a lamp slot of these bridges."""
-        return {n for b, n in (place(k) for k in self.hub.store["removed"] if k.startswith("slot:")) if b in bridges and n}
+        """The numbers that removed lamps of these bridges keep."""
+        return {n for b, n in (self._at(k) for k in self.hub.store["removed"] if not self._here(k)) if b in bridges and n}
+
+    def holder(self, light, number):
+        """The name of the removed light that has this number at the bridge of this light, or None if one on the page has it."""
+        there, store = self.hub.world, self.hub.store
+        some = [i for i in self.hub._lights_at(number, {there.every[light]["device_id"]}) if i != light]
+        return there.lamp_name(some[0]) if some and all(i in there.removed for i in some) else None
 
     def freed(self, number, bridge):
         """The user has given this number of a saved network free: then the lamp that left a lamp slot with it does not come back either."""
         table, near = self.hub.store["removed"], self.hub.near(bridge) or ()
-        for key in [k for k in table if k.startswith("slot:") and place(k)[0] in near and place(k)[1] == number]:
+        for key in [k for k in table if self._at(k)[0] in near and self._at(k)[1] == number and not self._here(k)]:
             del table[key]
             self.hub.store.dirty = True
 
@@ -251,8 +276,13 @@ class Removal:
             problem = self._problem(ways, int(time.time() * 1000))
             if problem:
                 raise Problem(problem)
+            await self._end_effect(lead, ways)
+            there = hub.there()
+            if not set(ways) <= set(there.lamps):
+                raise Problem("This light has changed. Look again.")
             kinds, name = {w: self.kind(w) for w in ways}, there.lamp_name(lead)
             bridges = {w: (there.lamps[w]["device_id"], there.bridge_name(there.lamps[w]["device_id"])) for w in ways}
+            keeps = {w: {"number": n, "where": bridges[w][0]} if (n := there.number(w, hub.store)) else {} for w in ways}
             uids, own = {w: there.lamps[w].get("unique_id") for w in ways}, {w: there.own_lamp(w) for w in ways if kinds[w] == "network"}
             restarts, new, first = [], {}, {}      # first: number -> what stands for the lamp with it
             for light in [w for w in ways if kinds[w] == "slot"]:
@@ -262,24 +292,23 @@ class Removal:
                     if number is None:
                         raise Problem(f"{where} has not told this lamp's number yet.")
                     held = await self._held(bridge, number) if self._can(bridge, SLOT_LIST, SLOT_ADD) else None
-                    await self._forget(light, bridge, number)
+                    key = f"slot:{bridge}/{number}"
+                    if held or not self._is_saved(number, bridge):
+                        # Not the light's own ID: the next light with this name can be another lamp.
+                        new[key] = {"of": first.setdefault(number, key), "name": name[:300], "bridge": where[:300], "uid": None, **({"slot": {**held, "at": int(time.time() * 1000)}} if held else {})}
+                    await self._forget(light, bridge, number, {k: v for k, v in new.items() if k == key})
                 except Exception as err:
                     if not restarts:
                         raise
-                    self._note(new)
                     if isinstance(err, Problem):
                         raise
                     raise Problem(f"{restarts[0]} removes it. {where} did not take it.") from None
                 restarts.append(where)
-                key = f"slot:{bridge}/{number}"
-                if held or not self._is_saved(number, bridge):
-                    # Not the light's own ID: the next light with this name can be another lamp.
-                    new[key] = {"of": first.setdefault(number, key), "name": name[:300], "bridge": where[:300], "uid": None, **({"slot": {**held, "at": int(time.time() * 1000)}} if held else {})}
             steps, of = [], next((new[k]["of"] for k in new if "slot" in new[k]), lead)
             for light in ways:
                 entry = {"of": of, "name": name[:300], "bridge": bridges[light][1][:300], "uid": uids[light]}
                 if kinds[light] == "config":
-                    new[f"light:{light}"] = entry
+                    new[f"light:{light}"] = {**entry, **keeps[light]}
                 elif kinds[light] == "network":
                     network, number = own[light]
                     new[f"saved:{network}/{number}"] = {**entry, "uid": None}
@@ -287,16 +316,25 @@ class Removal:
             try:
                 self._change({**hub.store["removed"], **new}, steps)
             except NotSaved:
-                if restarts:
-                    self._note({k: v for k, v in new.items() if k.startswith("slot:")})
+                if restarts:                     # what has left a bridge is saved already
                     raise NotSaved(f"{restarts[0]} removes it, but the app could not save that.") from None
                 raise
             return restarts
 
-    def _note(self, new):
-        """Keeps the numbers of what has left a bridge already, also if a later step failed."""
-        self.hub.store["removed"].update(new)
-        self.hub.store.save()
+    async def _end_effect(self, lead, ways):
+        """Ends an effect that the app runs on this lamp."""
+        hub = self.hub
+        runs = [w for w in ways if w in hub.running]
+        if not runs:
+            return
+        if any(hub.there().reachable(w) for w in ways):      # else nobody can end it, and the light can still be removed
+            try:
+                await hub.stop_effect([lead])
+            except Exception as err:
+                raise Problem("The effect could not be stopped. Try again.") from err
+        for light in runs:
+            hub.running.pop(light, None)
+        hub.store.dirty = True
 
     def _is_saved(self, number, bridge):
         """Whether a saved network keeps this number for a lamp of this bridge."""
@@ -333,20 +371,37 @@ class Removal:
             raise Problem(f"{hub.bridge_name(bridge)} did not answer. Try again.")
         return asked["held"][0] if asked["held"] else None
 
-    async def _forget(self, light, bridge, number):
-        """Tells the bridge to forget the lamp in its lamp slot. It sends nothing to the lamp (remove_lamp() in components/fastcon/fastcon_lamp_slots.cpp)."""
-        hub = self.hub
+    async def _forget(self, light, bridge, number, note):
+        """Tells the bridge to forget the lamp in its lamp slot. It sends nothing to the lamp (remove_lamp() in components/fastcon/fastcon_lamp_slots.cpp).
+        note: the entry that keeps the lamp's number. It is saved first, and only goes again if the bridge surely has not done it: an answer can get lost."""
+        hub, table = self.hub, self.hub.store["removed"]
+        before_it = {k: table.get(k) for k in note}
         prefix, good, bad = hub.there().prefix[bridge], f"removed light {number} ", f"Removing refused: no slot has light {number}"
+        def never_mind():
+            self.leaving.pop(light, None)
+            for key, entry in before_it.items():
+                table.pop(key, None)
+                table.update({key: entry} if entry else {})
+            hub.store.save()
+        table.update(note)
+        if note and not hub.store.save():
+            never_mind()
+            raise NotSaved("Could not be saved. Nothing changed.")
+        self.leaving[light] = int(time.time() * 1000)        # also without an answer: the sensor can be switched off
         before, self.permit = self._said(bridge), (prefix, number)
         try:
             await hub.call(Call("esphome", f"{prefix}_{SLOT_REMOVE}", {"light_id": number}))
+        except (Refused, NotTaken):
+            never_mind()
+            raise
         finally:
             self.permit = None
         await hub._until(lambda: self._said(bridge) != before and (good in self._said(bridge) or bad in self._said(bridge)), ANSWER_S)
         if self._said(bridge).endswith(bad):
+            never_mind()
             self.not_slots.add(light)
             raise Problem(f"{hub.bridge_name(bridge) or 'The bridge'} has it in no lamp slot. Look again.")
-        self.leaving[light] = int(time.time() * 1000)        # also without an answer: the sensor can be switched off
+        self.left[light] = self._said(bridge)
 
     async def add(self, of):
         """Brings back a removed light, with all that was removed with it. Returns the names of the bridges that restart."""
@@ -412,16 +467,23 @@ class Removal:
                       else f"Another lamp at {where} has this name." if why.startswith("another ") else f"{where} did not add it. Try again.")
 
     def free(self, key):
-        """The user says that the lamp that left a lamp slot was reset or is gone: another one may have its number."""
+        """The user says that a removed lamp was reset or is gone: another one may have its number. Returns the names of the bridges where something still has it."""
         hub, table = self.hub, self.hub.store["removed"]
         there = hub.there()
-        if not key.startswith("slot:") or key not in table and not any(k.startswith("slot:") and e["of"] == key for k, e in table.items()):
+        keys = [k for k, e in table.items() if self._at(k)[1] and not self._here(k) and key in (k, e["of"])]
+        if not keys:
             raise Problem("This number is free already.")
-        keys = [k for k, e in table.items() if k.startswith("slot:") and key in (k, e["of"])]
+        places = [self._at(k) for k in keys]
         if any(self._comes(k, int(time.time() * 1000)) for k in keys):
             raise Problem("The light is coming back. Look again in a minute.")
         self._change({k: v for k, v in table.items() if k not in keys})
-        for bridge, number in map(place, keys):
+        kept = {}
+        for bridge, number in places:
             near = hub.near(bridge)
-            if bridge in there.bridges and not hub.has_light(number, near) and not hub.sharing(number, None, near):
+            if bridge not in there.bridges:
+                continue
+            kept.update(dict.fromkeys(e["bridge"] for k, e in table.items() if self._at(k)[0] in near and self._at(k)[1] == number))
+            kept.update(dict.fromkeys(hub.bridge_name(there.every[i]["device_id"]) for i in hub._lights_at(number, near)))
+            if not hub.has_light(number, near) and not hub.sharing(number, None, near):
                 hub._forget_at(number, near)
+        return list(kept)

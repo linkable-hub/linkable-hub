@@ -468,7 +468,8 @@ async def post_lamp(request):
     if number is not None:
         whole(number, 1, 255)
         if hub.world.number_taken(lamp, number, hub.store):
-            raise BadRequest("Another lamp has this number.")
+            gone = hub.removal.holder(lamp, number)
+            raise BadRequest(f"A removed light has this number: {gone}." if gone else "Another lamp has this number.")
     # What the bridge tells by itself is not stored as typed.
     number = None if number == hub.world.reported_number(lamp, hub.store) else number
     kind = None if (hub.world.reported(lamp, hub.store) or {}).get("group") == {"group": True, "lamp": False}.get(kind, "") else kind
@@ -647,7 +648,8 @@ async def post_import_save(request):
 
 async def post_block(request):
     """The `light:` block for the lamps of a network, or for one of them, which may be a removed one. key: the line for secrets.yaml, for lamps that are
-    to be added. None without a key, and while it is changed: the bridges get the new one at the end of that. several: another network has a key too."""
+    to be added. None without a key, and while it is changed: the bridges get the new one at the end of that. several: the line in secrets.yaml can be the
+    key of another network. replace: the key was changed, and the old one is still in the configuration of a bridge."""
     data = await body(request, "network", "number")
     network = request.app[HUB].networks.get(data["network"])
     lamps = network and (network.lamps if data["number"] is None else [
@@ -656,7 +658,7 @@ async def post_block(request):
         raise BadRequest("There is no such lamp.")
     key = network.key if not network.change and (data["number"] is None or network.lamp(data["number"])) else None
     return web.json_response({"text": importers.block(lamps), "key": f'fastcon_mesh_key: "{key.hex()}"\n' if key else None,
-                              "several": any(n.key for n in request.app[HUB].networks.all() if n.id != network.id)}, headers={"Cache-Control": "no-store"})
+                              "several": request.app[HUB].rekey.other_keys(network), "replace": bool(key and network.flash)}, headers={"Cache-Control": "no-store"})
 
 
 async def post_start_over(request):

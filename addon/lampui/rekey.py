@@ -801,6 +801,12 @@ class Rekey:
         ring = self.hub.world.key_ring(bridge) if self.hub.world and bridge in self.hub.world.bridges else None
         return ring is not None and (len(ring["keys"]) > 2 if number is None else bool(set(ring["keys"]) - {number}))
 
+    def other_keys(self, network):
+        """Whether there are other networks, or a bridge says that it has more keys than the one of this network."""
+        there = self.hub.world
+        return len(self.hub.networks.all()) > 1 or any(self.several(b, network.flash[b]) if b in network.flash else len((there.key_ring(b) or {"keys": ()})["keys"]) > 1
+                                                       for b in (there.bridges if there else ()))
+
     def bridges(self):
         """All bridges, for choosing some of them."""
         there = self.hub.there()

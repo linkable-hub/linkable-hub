@@ -144,7 +144,7 @@ class StartOver:
         """(mark, what backup.write() needs): a copy, for a thread."""
         self.check()
         there, table = self.hub.there(), self.hub.store["bridges"]
-        bridges = {**dict.fromkeys(b for b, how in table.items() if how == WAITING), **{b: "" if there.own_radio(b) else there.bridge_name(b)[:backup.MAX_VALUE] for b in there.bridges}}
+        bridges = {**dict.fromkeys(b for b, how in table.items() if how in (WAITING, ADDED)), **{b: "" if there.own_radio(b) else there.bridge_name(b)[:backup.MAX_VALUE] for b in there.bridges}}
         later, lights = self.hub.store["later"], {}
         for light in identity.mentioned(self.hub.store.data):
             if light in there.every:
@@ -173,7 +173,7 @@ class StartOver:
         store.data = {k: type(v)() for k, v in EMPTY.items()}
         store["bridges"].update(dict.fromkeys([*old["bridges"], *there.bridges, *there.found], REMOVED))
         self._all_or_nothing(old, () if keep_networks else (hub.networks.forget_all,), hub.picture.remove)
-        for memory in (hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.pairing.noticed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles, hub.shows.listed, hub.shows.runs, hub.removal.leaving, hub.removal.coming, hub.removal.not_slots, self.restored):
+        for memory in (hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.pairing.noticed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles, hub.shows.listed, hub.shows.runs, hub.removal.leaving, hub.removal.left, hub.removal.coming, hub.removal.not_slots, self.restored):
             memory.clear()
         hub.pairing.session = None                                       # an ended one, or check() had said no
         hub.see_again()
@@ -217,6 +217,7 @@ class StartOver:
         return {
             "created": found.created, "bad": found.bad, "order": len(tables["order"]), "numbers": len(tables["numbers"]), "kinds": len(tables["kinds"]),
             "same": len(tables["same"]), "pins": len(tables["pins"]), "places": len(tables["places"]), "ground": len(tables["ground"]),
+            "removed": len({e["of"] for e in tables["removed"].values()}),
             "picture": found.picture is not None, "source": imagery.hosts(tables["imagery"].get("source")), 
             "bridges": {"here": [(there.bridge_name if i in there.bridges else there.found_name)(i) for i in known.values()], "missing": missing},
             "networks": [{"name": n.name, "lamps": len(n.lamps), "here": hub.networks.get(n.id) is not None or bool(keys & set(n.keys))} for n in found.networks]}

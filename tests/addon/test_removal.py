@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Chris Valentino
 """Removing a light and bringing it back: what leaves, what stays, and that no lamp ever gets a command for it. Made-up homes, nothing is sent."""
+import asyncio
 import copy
 import dataclasses
 import json
 import re
+import time
 import unittest
 from unittest import mock
 
@@ -15,7 +17,7 @@ from test_one_lamp import A, B, N, NORTH, SOUTH, entry, home, ids, saved, turn_o
 from twin_home import slot
 
 from lampui import backup, calls, importers, removal
-from lampui.calls import Allowed, Call, Refused, check
+from lampui.calls import Allowed, Call, NotReady, NotTaken, Refused, check
 from lampui.networks import Change, Lamp, NotSaved, Pending
 from lampui.pairing import Problem
 from lampui.store import ENTRY, Store
@@ -167,6 +169,70 @@ class FromTheConfiguration(Base):
             with self.assertRaises(Problem):
                 await hub.removal.remove(light, [light])
 
+    async def without(self, hub, *lights, **more):
+        """The same home after these lights were deleted from the configuration of their bridge."""
+        def change(raw):
+            raw["entities"] = [e for e in raw["entities"] if e["entity_id"] not in lights]
+            raw["states"] = [s for s in raw["states"] if s["entity_id"] not in lights]
+            raw["settings"] = copy.deepcopy(hub.store.data)
+            raw["events"] = []
+            for table in ("info", "stats", "reports", "entities", "earlier"):
+                raw["settings"][table] = {}
+        return home(change, **more)
+
+    async def test_its_number_stays_taken_after_the_light_is_deleted(self):
+        """The lamp still has it, until the user says that it does not."""
+        light, key = "light.oak_10", "light:light.oak_10"
+        hub = home()
+        self.assertEqual(await self.remove(hub, light), [])
+        self.assertEqual({k: hub.store["removed"][key][k] for k in ("number", "where")}, {"number": 10, "where": NORTH})
+        with self.assertRaises(Problem):                                                   # still in Home Assistant: nothing to give free
+            hub.removal.free(key)
+        hub = await self.without(hub, light)
+        self.assertEqual(hub.view()["removedLights"], [{"id": key, "name": "Oak 10", "bridge": "North bridge", "number": 10, "add": False, "problem": None}])
+        self.assertTrue(10 in hub.pairing.used_at(NORTH) and 10 in hub.pairing.used_at(SOUTH))
+        with self.assertRaises(Problem):
+            await hub.removal.add(light)
+        self.assertEqual(hub.removal.free(key), [])
+        self.assertEqual((self.rows(hub), 10 in hub.pairing.used_at(NORTH)), ([], False))
+
+    async def test_a_deleted_light_that_is_there_again(self):
+        light = "light.oak_10"
+        hub = home()
+        await self.remove(hub, light)
+        hub = await self.without(hub, light)
+        self.assertEqual(len(self.rows(hub)), 1)
+        hub.store["numbers"]["light.porch"] = 10                                           # a new light for the same lamp
+        self.assertEqual((self.rows(hub), hub.store["removed"]), ([], {}))
+
+    async def test_a_deleted_light_in_a_saved_network(self):
+        """The network keeps the number, and gives it free on its own page."""
+        hub = home()
+        await self.remove(hub, "light.oak_10")
+        networks, network = saved((10, NORTH))
+        hub = await self.without(hub, "light.oak_10", networks=networks)
+        self.assertEqual((self.rows(hub), 10 in hub.pairing.used_at(NORTH)), ([], True))
+        hub.removal.freed(10, NORTH)
+        self.assertEqual(hub.store["removed"], {})
+
+    async def test_an_effect_on_it_is_ended_first(self):
+        """Later nobody could stop it from the app."""
+        for broken, words in ((None, None), (NotReady("no"), "could not be stopped")):
+            hub = home()
+            hub.running[N] = {"preset": "r_jump", "speed": 5, "at": 5, "look": {"on": True, "brightness": 5, "color": None}}
+            if broken:
+                with mock.patch.object(hub, "_send", side_effect=broken), self.assertRaisesRegex(Problem, words):
+                    await self.remove(hub, N)
+                self.assertEqual((N in hub.running, N in hub.world.lamps, hub.store["removed"]), (True, True, {}))
+                continue
+            await self.remove(hub, N)
+            self.assertEqual(([c.domain for c in hub.sent], hub.sent[0].data["entity_id"], dict(hub.running)), (["light"], [N], {}))
+        hub = home()
+        hub.running[N] = {"preset": "r_jump", "speed": 5, "at": 5, "look": None}
+        turn_off_bridge(hub, NORTH)                                                        # nobody can stop it, and the light can go all the same
+        await self.remove(hub, N)
+        self.assertEqual((hub.sent, dict(hub.running), N in hub.world.lamps), ([], {}, False))
+
     async def test_all_or_nothing(self):
         hub = home()
         with mock.patch.object(hub.store, "save", return_value=False), self.assertRaises(NotSaved):
@@ -272,6 +338,82 @@ class FromALampSlot(Base):
         for wrong in (row[0], "slot:x/5", f"light:{N}"):
             with self.assertRaises(Problem):
                 hub.removal.free(wrong)
+
+    async def test_freed_while_its_bridge_is_not_there(self):
+        """What other bridges have told of lamps with this number stays."""
+        row = {"of": "slot:dev-away/30", "name": "Old", "bridge": "Away", "uid": None}
+        hub = home(lambda raw: raw["settings"].update(removed={"slot:dev-away/30": row}))
+        hub.store["stats"][f"{NORTH}/30"] = told = {"rssi": None, "heardAt": 5, "queries": 1, "answered": 1, "rate": 1, "at": 5}
+        self.assertEqual(self.rows(hub), [])
+        self.assertEqual((hub.removal.free("slot:dev-away/30"), hub.store["removed"], hub.store["stats"][f"{NORTH}/30"]), ([], {}, told))
+
+    async def test_which_bridge_still_has_the_number(self):
+        hub = home(pond(pond_south))
+        await self.remove(hub, hub.there().leader(POND))
+        await until(lambda: not {POND, POND_SOUTH} & set(hub.world.lamps))
+        for bridge in (NORTH, SOUTH):                                                      # two rows, as if they had been removed one by one
+            hub.store["removed"][f"slot:{bridge}/30"] = {"of": f"slot:{bridge}/30", "name": "Pond", "bridge": hub.world.bridge_name(bridge), "uid": None}
+        self.assertEqual(hub.removal.free(SLOT), [hub.world.bridge_name(SOUTH)])
+        self.assertIn(30, hub.pairing.used_at(NORTH))
+        hub.store["numbers"]["light.porch"] = 30
+        self.assertEqual(hub.removal.free(f"slot:{SOUTH}/30"), ["North bridge"])           # a light on the page has it
+
+    async def test_the_answer_gets_lost(self):
+        """The bridge has forgotten the lamp, and nobody heard it say so. The lamp still has its number."""
+        for error, taken in ((asyncio.TimeoutError(), True), (NotReady("gone"), True), (NotTaken("no"), False)):
+            hub = home(pond())
+            real = hub._send
+
+            async def send(call, error=error, taken=taken, hub=hub, real=real):
+                if call.service != REMOVE:
+                    return await real(call)
+                self.assertIn(SLOT, hub.store["removed"])                                  # saved before the bridge is told
+                if taken:
+                    await real(call)
+                raise error
+            with mock.patch.object(hub, "_send", send), self.assertRaises(type(error)):
+                await self.remove(hub, POND)
+            hub.view()
+            self.assertEqual((SLOT in hub.store["removed"], POND in hub.removal.leaving, 30 in hub.pairing.used_at(NORTH)), (taken, taken, True))
+            if taken:
+                await until(lambda hub=hub: POND not in hub.world.lamps)
+                self.assertEqual([r[0] for r in self.rows(hub)], [SLOT])
+                self.assertIn(30, hub.pairing.used_at(NORTH))
+                self.assertIn("slot", hub.store["removed"][SLOT])                          # and it can come back
+
+    async def test_a_no_leaves_an_earlier_entry_alone(self):
+        hub = home(pond())
+        before = {"of": SLOT, "name": "Before", "bridge": "North bridge", "uid": None}
+        hub.store["removed"][SLOT] = before
+        with mock.patch.object(hub, "_send", side_effect=NotTaken("no")), mock.patch.object(hub.removal, "_held", return_value=None), self.assertRaises(NotTaken):
+            await self.remove(hub, POND)
+        self.assertEqual(hub.store["removed"], {SLOT: before})
+
+    async def test_nothing_is_told_if_the_number_cannot_be_saved(self):
+        hub = home(pond())
+        with mock.patch.object(hub.store, "save", return_value=False), self.assertRaisesRegex(NotSaved, "Nothing changed"):
+            await self.remove(hub, POND)
+        self.assertEqual(([c.service for c in hub.sent], hub.store["removed"], hub.removal.leaving), ([LIST], {}, {}))
+
+    async def test_an_old_text_of_the_sensor_is_no_sign(self):
+        """It still says that the lamp was added, because the bridge has said nothing since."""
+        hub = home(pond())
+        hub._set("sensor.north_slots", '1/20; added light 30 "Pond"')
+        with mock.patch.object(removal, "ANSWER_S", .25), mock.patch.object(hub, "_slot_removed"):
+            await self.remove(hub, POND)
+        self.assertEqual((len(self.rows(hub)), entry(hub, POND)["removal"]["problem"]), (1, "Being removed. North bridge restarts."))
+
+    async def test_added_again_by_hand(self):
+        """Home Assistant never showed the light as gone: the row goes all the same, and it can be removed again."""
+        for back in ("sensor", "registry"):
+            hub = home(pond())
+            await self.remove(hub, POND)
+            self.assertEqual(len(self.rows(hub)), 1)
+            if back == "sensor":
+                hub._set("sensor.north_slots", '1/20; added light 30 "Pond"')
+            else:
+                hub.world.lamps[POND]["created_at"] = time.time() + 1
+            self.assertEqual((self.rows(hub), hub.removal.leaving, entry(hub, POND)["removal"]["problem"]), ([], {}, None))
 
     async def test_free_keeps_what_another_light_has_told(self):
         hub = home(pond())
@@ -735,6 +877,22 @@ class Requests(base.Web):
         answer = await self.post(client, "lights/add", {"id": N})
         self.assertEqual((answer.status, await answer.json()), (200, {"done": 1, "restarts": []}))
         self.assertIn(N, hub.world.lamps)
+
+    async def test_a_number_that_a_removed_light_has(self):
+        hub = home()
+        client = await self.client(hub)
+        await hub.removal.remove("light.oak_10", ["light.oak_10"])
+        for number, text in ((10, "A removed light has this number: Oak 10."), (2, "Another lamp has this number.")):
+            answer = await self.post(client, "lamp", {"lamp": "light.porch", "number": number, "kind": None})
+            self.assertEqual((answer.status, (await answer.json())["error"]), (400, text))
+
+    async def test_free_says_who_keeps_the_number(self):
+        hub = home()
+        client = await self.client(hub)
+        for bridge in (NORTH, SOUTH):
+            hub.store["removed"][f"slot:{bridge}/30"] = {"of": f"slot:{bridge}/30", "name": "Pond", "bridge": hub.world.bridge_name(bridge), "uid": None}
+        answers = [await (await self.post(client, "lights/free", {"id": f"slot:{b}/30"})).json() for b in (NORTH, SOUTH)]
+        self.assertEqual(answers, [{"done": 1, "kept": [hub.world.bridge_name(SOUTH)]}, {"done": 1, "kept": []}])
 
 
 for name in dir(base.Web):

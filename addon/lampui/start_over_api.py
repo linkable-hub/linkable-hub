@@ -62,9 +62,9 @@ async def post_light_add(request):
 
 
 async def post_light_free(request):
+    """kept: the bridges where something still has this number."""
     wanted = await _row(request)
-    ready(request).removal.free(wanted)
-    return web.json_response({"done": 1})
+    return web.json_response({"done": 1, "kept": ready(request).removal.free(wanted)})
 
 
 async def post_make(request):

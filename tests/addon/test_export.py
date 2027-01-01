@@ -682,9 +682,17 @@ class Requests(test_addon.Web):
         line = f'fastcon_mesh_key: "{KEY.hex()}"\n'
         self.assertEqual([await block(), await block(3)], [(line, False)] * 2)
         shed = networks.add("Shed", None, [Lamp(1, "Shed 1")])
-        self.assertEqual([await block(), await block(network=shed)], [(line, False), (None, True)])
+        self.assertEqual([await block(), await block(network=shed)], [(line, True), (None, True)])                 # a network without a saved key has one all the same
         networks.keep_key(KEY2, network_id=shed)
         self.assertEqual(await block(), (line, True))
+        networks.delete(shed)
+        for keys, flash, several in (([1], {}, False), ([1, 2], {}, True), ([2], {NORTH: 2}, False), ([1, 2], {NORTH: 2}, True), ([1, 2], {NORTH: None}, False)):      # what the bridge says of its keys
+            networks._networks[self.garden] = dataclasses.replace(networks.get(self.garden), flash=flash)
+            with mock.patch.object(self.hub.world, "key_ring", lambda b, keys=keys: {"keys": keys, "active": keys[0]} if b == NORTH else None):
+                answer = await (await self.post(client, "networks/block", {"network": self.garden, "number": None})).json()
+            self.assertEqual((answer["several"], answer["replace"]), (several, bool(flash)))
+        networks._networks[self.garden] = dataclasses.replace(networks.get(self.garden), flash={})
+        networks.add("Shed", KEY2, [Lamp(1, "Shed 1")])
         networks.remove(self.garden, [3])
         self.assertEqual(await block(3), (None, True))                                 # what to delete from a configuration needs no key
         networks.new_key(self.garden)

@@ -13,6 +13,7 @@ from collections import Counter
 from .world import bluetooth_lamp, light_ref, slug
 
 PARKED = "later:"            # start of the ID that the settings of a light have until it is recognized: its entity ID can be another light's here
+LIGHT = r"(?:later:[^\n]*/)?light\.[a-z0-9_]+"      # its ID, or the one until it is recognized
 OWN = ""                     # stands for this computer's Bluetooth in place of a bridge: the lights of a saved network are the same at any device
 
 
@@ -24,6 +25,10 @@ def hardware(device):
 
 def good_mac(value):
     return type(value) is str and re.fullmatch(r"(?!0{12})[0-9a-f]{12}", value) is not None
+
+
+def good_light(value):
+    return len(value) <= 600 and re.fullmatch(LIGHT, value) is not None
 
 
 def good_ref(value):
@@ -114,4 +119,4 @@ def rename(tables, new):
     for name in ("numbers", "kinds", "prefixes", "pins", "places", "ground", "moved"):
         move(tables[name], whole)
     move(tables["same"], lambda k: "|".join(sorted(map(whole, k.split("|")))))
-    move(tables["removed"], lambda k: _removed_key(k, new), lambda e: {**e, "of": _removed_key(e["of"], new) if e["of"].startswith("slot:") else whole(e["of"])})
+    move(tables["removed"], lambda k: _removed_key(k, new), lambda e: {**e, **({"where": whole(e["where"])} if "where" in e else {}), "of": _removed_key(e["of"], new) if e["of"].startswith("slot:") else whole(e["of"])})

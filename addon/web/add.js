@@ -29,8 +29,8 @@ export function addBridgePage(ctx) {
 }
 
 export const removeBridge = (b, {act}) => h("button", {type: "button", class: "plain bad", k: `remove-${b.id}`, onclick: () => confirmFirst(`Remove ${b.name}?`, [
-  "Its lights leave this app, too. Home Assistant keeps them.", "It gets no new key. You can add it again."], "Remove",
-() => act.call("bridges/remove", {bridge: b.id}).then(done => done && toast(`${b.name} removed.`)))}, "Remove bridge");
+  "Its lights leave this app, too. Home Assistant keeps them.", "If you change the network's key, this bridge is left out. You can add it again."], "Remove",
+() => act.call("bridges/remove", {bridge: b.id}).then(done => done && toast(`${b.name} removed.`))).classList.add("bad")}, "Remove bridge");
 
 // Lights, Groups, Effects and Shows while no bridge is added.
 export const nothingAdded = title => ({top: topBar(title), body: h("div", {class: "page"}, h("p", {class: "empty"}, "No bridges yet"),
@@ -45,8 +45,8 @@ export function removalLines({slot, config, network, again}) {
   return [
     slot.length > 0 && (slot.length > 1 ? `${these(slot)} restart. Their lamps don't react for about a minute.` : `${slot[0]} restarts. Its lamps don't react for about a minute.`),
     !gone ? "It leaves this app. Home Assistant keeps it." : config.length ? `Home Assistant keeps only the light of ${these(config)}.` : "Home Assistant loses this light, too.",
-    !gone ? "Add light brings it back." : !slot.length ? "The lamp keeps its number and key. Add light brings it back."
-      : again ? "The lamp keeps its number and key. Add light brings it back, as a new light."
+    !gone ? "To bring it back: Add light, then Removed lights." : !slot.length ? "The lamp keeps its number and key. To bring it back: Add light, then Removed lights."
+      : again ? "The lamp keeps its number and key. To bring it back as a new light: Add light, then Removed lights."
         : "The lamp keeps its number and key. To add it again, reset and pair it."].filter(Boolean);
 }
 
@@ -58,7 +58,7 @@ export function removeLight(lamp, {act}, after) {
       if (!done) return;
       toast(done.restarts.length ? `${lamp.name} leaves when ${these(done.restarts)} ${done.restarts.length > 1 ? "have" : "has"} restarted.` : `${lamp.name} removed.`);
       after?.();
-    }))}, "Remove light"), r.problem && h("p", {class: "quiet"}, r.problem));
+    })).classList.add("bad")}, "Remove light"), r.problem && h("p", {class: "quiet"}, r.problem));
 }
 
 // The lights that the user has removed, to get them back. One that left a lamp slot keeps its number, until the user gives that free.
@@ -66,7 +66,7 @@ export const removedLights = ({view, act}) => view.removedLights?.length > 0 && 
   h("ul", {class: "again"}, view.removedLights.map(l => h("li", null,
     h("span", null, l.name, h("small", null, l.number ? `${l.bridge}, number ${l.number}` : l.bridge)),
     l.number && h("button", {type: "button", class: "plain", k: `free-${l.id}`, "aria-label": `Free number ${l.number} of ${l.name}`, onclick: () => confirmFirst(`Free number ${l.number}?`,
-      [`Only if ${l.name} was reset or is gone. Else two lamps react to one number.`], "Free number", () => act.call("lights/free", {id: l.id}).then(done => done && toast(`Number ${l.number} is free.`)))}, "Free number"),
+      [`Only if ${l.name} was reset or is gone. Else two lamps react to one number.`], "Free number", () => act.call("lights/free", {id: l.id}).then(done => done && toast(done.kept.length ? `Number ${l.number} is still used at ${these(done.kept)}.` : `Number ${l.number} is free.`)))}, "Free number"),
     l.add && h("button", {type: "button", class: "plain", k: `back-${l.id}`, "aria-label": `Add ${l.name}`, disabled: Boolean(l.problem), onclick: () => act.call("lights/add", {id: l.id})
       .then(done => done && toast(done.restarts.length ? `${l.name} comes back when ${these(done.restarts)} ${done.restarts.length > 1 ? "have" : "has"} restarted.` : `${l.name} added.`))}, "Add"),
     l.problem && h("small", {class: "why"}, l.problem)))));

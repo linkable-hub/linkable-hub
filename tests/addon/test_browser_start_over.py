@@ -141,7 +141,8 @@ class StartOver(unittest.TestCase):
         first.get_by_role("button", name=f"Details of {name}").click()
         page.get_by_role("button", name="Remove bridge").first.click()
         expect(page.get_by_role("dialog").get_by_text("You can add it again.")).to_be_visible()
-        expect(page.get_by_role("dialog").get_by_text("It gets no new key.")).to_be_visible()
+        expect(page.get_by_role("dialog").get_by_text("If you change the network's key, this bridge is left out.")).to_be_visible()
+        expect(page.get_by_role("dialog").get_by_role("button", name="Remove")).to_have_class("plain bad")
         self.yes(page, "Remove")
         expect(page.locator(".found").get_by_role("heading", name=name)).to_be_visible()
         expect(page.locator(".card.bridge")).to_have_count(1)
@@ -224,7 +225,9 @@ class StartOver(unittest.TestCase):
         page.evaluate("location.hash = '#/import'")
         page.locator("input[type=file]").set_input_files({"name": "x.json", "mimeType": "application/json",
                                                           "buffer": self.file(bridges=[{"id": "dev-south", "name": "Old name"}, {"id": "dev-before", "name": "Old", "mac": None, "node": "ble_bridge_north"},
-                                                                              {"id": "dev-shed", "name": "Shed bridge"}])})
+                                                                              {"id": "dev-shed", "name": "Shed bridge"}],
+                                                                     saved={"removed": {"slot:dev-south/40": {"of": "slot:dev-south/40", "name": "Old lamp", "bridge": "South", "uid": None}}})})
+        expect(page.get_by_text("1 removed light stays hidden")).to_be_visible()
         expect(page.get_by_text("Bridges: BLE Bridge South, North bridge")).to_be_visible()
         expect(page.get_by_text("Not in Home Assistant yet: Shed bridge. Settings are kept for later.")).to_be_visible()
         self.looks_right(page, "8-bridges")
@@ -246,6 +249,7 @@ class StartOver(unittest.TestCase):
         name = page.get_by_role("heading", level=1).inner_text()
         page.get_by_role("button", name="Remove light").click()
         expect(page.get_by_role("dialog").get_by_text("It leaves this app. Home Assistant keeps it.")).to_be_visible()
+        expect(page.get_by_role("dialog").get_by_role("button", name="Remove")).to_have_class("plain bad")
         self.yes(page, "Remove")
         expect(page.get_by_role("heading", level=1)).to_have_text("Lights")
         expect(page.get_by_text(f"{name} removed.")).to_be_visible()
@@ -271,7 +275,7 @@ class StartOver(unittest.TestCase):
             page = self.open("#/lamp/light.pond", width=320)
             page.get_by_role("button", name="Remove light").click()
             for text in ("restarts. Its lamps don't react for about a minute.", "Home Assistant loses this light, too.",
-                         "The lamp keeps its number and key. Add light brings it back, as a new light."):
+                         "The lamp keeps its number and key. To bring it back as a new light: Add light, then Removed lights."):
                 expect(page.get_by_role("dialog").get_by_text(text)).to_be_visible()
             self.looks_right(page, "10-remove-from-slot")
             self.yes(page, "Remove")

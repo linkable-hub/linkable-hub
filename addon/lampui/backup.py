@@ -98,7 +98,7 @@ def _lights(data, bridges):
         raise _damaged()
     if len(rows) > MAX_ENTRIES:
         raise brmesh.ExportError("this file has too many entries")
-    good = {i: {"bridge": r["bridge"], "ref": r["ref"]} for i, r in rows.items() if 0 < len(i) <= MAX_ID and type(r) is dict and type(r.get("bridge")) is str
+    good = {i: {"bridge": r["bridge"], "ref": r["ref"]} for i, r in rows.items() if identity.good_light(i) and type(r) is dict and type(r.get("bridge")) is str
             and "ref" in r and (r["ref"] is None or identity.good_ref(r["ref"]))}
     return {i: r for i, r in good.items() if r["bridge"] in bridges or r["bridge"] == identity.OWN}, len(rows) - len(good)
 
