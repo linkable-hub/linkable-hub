@@ -21,9 +21,12 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
 
 - **Lights:** single lamps as cards in three sizes, or as a table when the window is wide enough, with search, filters and sorting.
   Choose several lamps to switch them together or put them into an area.
-- **A page per lamp:** state, brightness, color, white, what the lamp is, and its signal at each bridge.
-- **Groups:** lights that stand for several lamps, with their lamps and how many of them confirmed the last command.
-- **Effects:** colors that change by themselves inside each lamp, without the bridge. Choose lamps, an effect and a speed; Stop sends the look from before the effect.
+- **A page per lamp:** state, brightness, color and white at the top, then what the lamp is and its signal at each bridge. Arrows show the details, such as
+  what you asked for and what the lamp said. "The lamp shows what you asked for" is about a command from this page, and "something else than you asked for" stands
+  there only if the lamp's answer contradicts that command. "What its bridge expects" is about everything else: a command from Home Assistant after yours, the state from
+  before the bridge restarted, or a color when you only asked for "On".
+- **Groups:** lights that stand for several lamps, one row each with On and Off, its lamps and how many of them are confirmed. The arrow shows what each lamp does.
+- **Effects:** colors that change by themselves inside each lamp, without the bridge. Choose a group or single lamps, an effect and a speed; Stop sends the look from before the effect.
   Most of the listed effects were not yet tried with a real lamp; the page says which. A new color or off ends an effect in a FastCon lamp (tried
   with one lamp and one effect). A command with only a brightness seems to end it too and brings back the look from before the effect, but the lamp
   did not take the new brightness (tried the same way). The page's brightness slider sends the color along, as Home Assistant does. A MELK light ends its effect with Stop or a new color; a new brightness keeps it running. FastCon lamps do not tell whether an effect runs: the
@@ -132,6 +135,21 @@ So it does not go back and forth. The 10 minutes and the 10 dB are estimates, no
 A command that failed is not sent again by itself: the next one takes the other bridge.
 If you select a group and a lamp of it together, the lamp goes through the group's bridge. An effect is stopped through the bridge that started it, as long as that one can be reached.
 
+### Choose the bridge for a lamp with one light
+
+Two linked bridges can share a light: it is in the primary's YAML, and either bridge can send its commands. Choose which one on the lamp's page
+or on the network map. The primary remembers it, also after a restart, and it counts for Home Assistant and your automations too. You don't need to change the YAML.
+
+- Nothing is sent to the lamp when you choose. The next command takes the new way.
+- While the link is down, the primary sends.
+- If it can't be chosen, the page says why. For example: you have not added the other bridge, the primary needs newer firmware, the light belongs to the secondary, or the lamp is brightness-only.
+- If the lamp has a light at both bridges, your choice sets both: which light the add-on uses, and who sends for the primary's light. "Automatic" takes both back: the add-on
+  chooses its light again, and the primary's light sends as its YAML says. If the primary is offline, only the add-on's part is set, and the page tells you to choose again when the primary is back.
+  If it needs newer firmware, only the add-on's part is set too.
+- Tested with made-up lamps only, not yet with real ones. See [Lights that send from the second bridge](../docs/BRIDGE_LINK.md#lights-that-send-from-the-second-bridge).
+
+### More about one lamp at several bridges
+
 **What the lamp shows:** the newest of all bridges counts, and an answer of the lamp itself more than an older state in Home Assistant.
 "Confirmed" needs an answer that came after the command.
 
@@ -181,7 +199,7 @@ lines between lamps.
 Every bridge that is online asks. If a question fails, the others still go out, and at the end the page says how many failed. After 3 failures in a row it stops.
 
 **Choose bridge** sets the bridge for a lamp's commands, as on the lamp's page; a pin marks it. While that bridge can't reach the lamp, another one is used, and
-the map says so. It needs a light for the lamp at two bridges or more. If the add-on changed a lamp's bridge three times or more in the last 24 hours, the lamp gets a mark with two arrows.
+the map says so. It needs a light for the lamp at two bridges or more, or [two linked bridges](#choose-the-bridge-for-a-lamp-with-one-light). If it can't be chosen, the map says why. If the add-on changed a lamp's bridge three times or more in the last 24 hours, the lamp gets a mark with two arrows.
 
 ### Satellite map
 
@@ -515,7 +533,7 @@ Stop runs `script.garden_show_stop` (without a working one it ends the show scri
 ## What it may do
 
 It switches the bridges' lights, starts and stops the lamps' own effects from a fixed list, asks and identifies lamps, reads what the bridges know,
-tells a bridge to stop resending older commands, and plays or stops shows. It pairs the one lamp you have confirmed, and stops a pairing. By force (although the bridge knows its number with another key) only a
+tells a bridge to stop resending older commands and which of two linked bridges sends for a lamp, and plays or stops shows. It pairs the one lamp you have confirmed, and stops a pairing. By force (although the bridge knows its number with another key) only a
 lamp that you move to another key.
 While you change a key it tells a bridge the new key, which key a lamp has, and which key to forget. Only exactly the call that such a step needs is let through.
 In Home Assistant's registry it changes one thing: the area of a light it shows, to an area that exists. For a lamp that is a device of its own that is the area of

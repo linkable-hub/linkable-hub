@@ -106,6 +106,12 @@ export function toast(text) {
   toastTimer = setTimeout(() => { node.className = ""; }, Math.max(5000, 60 * text.length));      // time to read it
 }
 
+// Takes it away before its time, unless there is another one by now.
+export function untoast(text) {
+  const node = document.getElementById("toast");
+  if (node.textContent === text) node.textContent = node.className = "";
+}
+
 export function dialog(title, ...body) {
   const node = h("dialog", {"aria-labelledby": "dialog-title"}, h("h2", {id: "dialog-title"}, title), body);
   node.addEventListener("close", () => node.remove());

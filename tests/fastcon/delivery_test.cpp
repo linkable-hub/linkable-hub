@@ -1676,7 +1676,20 @@ static void test_command_later_than_the_pass() {
   CHECK(reports.empty(), "a command 3 ms newer than the loop pass has not failed");
   CHECK(c.deliveries_.size() == 1, "and it is still waiting for its answer");
   if (c.deliveries_.size() == 1) {
+    auto &d = c.deliveries_[0];
+    CHECK(c.delivery_report_(d, "", "", "", T0).elapsed_ms == 0, "reported as 0 ms old");
+    c.delivery_paused_ = true;  // pairing ended in that pass
+    c.delivery_paused_at_ = T0 - 1000;
+    const uint32_t due = d.next_at;
     c.delivery_pause_(T0);
+    CHECK(d.next_at == due && d.paused_ms == 0, "pairing didn't hold back a command that is newer");
+    FastconController::Delivery lends = d, waits;
+    waits.waiting = true;
+    c.deliveries_.push_back(waits);
+    lends.slice_sends = 255;
+    c.delivery_attempt_(lends, T0);
+    CHECK(lends.waiting && lends.fast_used == 0, "one that lends its slot has used nothing of its fast phase");
+    c.deliveries_.pop_back();
     c.delivery_attempt_(c.deliveries_[0], T0);
     CHECK(c.deliveries_[0].fast, "a resend in that pass doesn't end the fast phase");
     CHECK(!c.deliveries_[0].forward, "nor does it go relayed yet");

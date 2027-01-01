@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Chris Valentino
 """The page in a real browser, with made-up lamps. Needs Playwright for Python and its Chromium; CHROMIUM may name another one."""
+import contextlib
 import http.client
 import http.server
+import io
 import json
 import os
 import pathlib
@@ -51,6 +53,28 @@ def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def steadily(action):
+    """What a locator does at once fails while the page is drawn again: the element was found, and is gone. A click tries again by itself; this does it for the others."""
+    end = time.monotonic() + 8
+    while True:
+        try:
+            found = action()
+            if found is not None or time.monotonic() > end:
+                return found
+        except Error as err:
+            if "not attached" not in str(err) or time.monotonic() > end:
+                raise
+        time.sleep(0.05)
+
+
+def into_view(locator):
+    steadily(lambda: locator.scroll_into_view_if_needed() or True)
+
+
+def box_of(locator):
+    return steadily(locator.bounding_box)
 
 
 class Prefix(http.server.BaseHTTPRequestHandler):
@@ -133,10 +157,10 @@ class Browser(unittest.TestCase):
         page = context.new_page()
         page.set_default_timeout(8000)
         # Chromium drops what it is loading, also from this computer, when a network interface comes or goes: a container that starts is enough.
-        # The page then loads itself again (index.html), so only the message is left out here.
+        # The page then loads itself again (index.html), so only the message is left out here. run() prints it if the test fails.
         self.problems = []
         self.requests = []
-        page.on("console", lambda m: self.problems.append(m.text) if m.type in ("error", "warning") and "ERR_NETWORK_CHANGED" not in m.text else None)
+        page.on("console", self.message)
         page.on("pageerror", lambda e: self.problems.append(str(e)))
         page.on("request", lambda r: self.requests.append((r.method, r.url, r.post_data)))
         if view:
@@ -149,6 +173,22 @@ class Browser(unittest.TestCase):
         except Error as err:
             raise AssertionError(f"No page after {len(self.requests)} requests, messages {self.problems}") from err
         return page
+
+    def message(self, m):
+        if "ERR_NETWORK_CHANGED" in m.text:
+            self.network_changed.append(f"{m.text} {(m.location or {}).get('url', '')}")
+        elif m.type in ("error", "warning"):
+            self.problems.append(m.text)
+
+    def run(self, result=None):
+        """Prints what the browser dropped because the network changed, if the test fails: that may be the reason."""
+        self.problems, self.network_changed, result = [], [], result if result is not None else self.defaultTestResult()
+        bad = len(result.failures) + len(result.errors)
+        unittest.TestCase.run(self, result)
+        if len(result.failures) + len(result.errors) > bad:
+            for line in self.network_changed:
+                print(f"{self.id()}: {line}", flush=True)
+        return result
 
     def tearDown(self):
         self.assertEqual(self.problems, [])
@@ -169,6 +209,27 @@ class Browser(unittest.TestCase):
         self.assertEqual(len([u for _, u, _ in self.requests if u.endswith("/" + name)]), times + 1)
         page.wait_for_function("sessionStorage.getItem('lampui-tries') === null")       # the next time it does not wait longer than now
         return page
+
+    def test_a_changed_network_is_printed_when_a_test_fails(self):
+        class Message:
+            type, text, location = "error", "Failed to load resource: net::ERR_NETWORK_CHANGED", {"url": "http://127.0.0.1/app.js"}
+
+        class Made(Browser):
+            setUp, problems = unittest.TestCase.setUp, ()
+            tearDown = unittest.TestCase.tearDown
+
+            def fails(self):
+                self.message(Message)
+                self.fail("on purpose")
+
+            def is_fine(self):
+                self.message(Message)
+        for name, printed in (("fails", f"{Made.__qualname__}.fails: {Message.text} http://127.0.0.1/app.js"), ("is_fine", "")):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                result = Made(name).run(unittest.TestResult())
+            self.assertEqual(len(result.failures), int(bool(printed)))
+            self.assertTrue(out.getvalue().strip().endswith(printed) and bool(out.getvalue()) == bool(printed), out.getvalue())
 
     def test_a_lost_file_does_not_stop_the_page(self):
         for name in ("app.js", "text.js", "style.css"):
@@ -286,7 +347,10 @@ class Browser(unittest.TestCase):
     def test_lamp_page(self):
         page = self.open("#/lamp/light.oak_1")
         main = page.locator("main")
-        for text in ("Color and white", "43169", "1.2", "10 of 10 questions", "6 of 10 questions", "-52 dBm", "(-60 to -49)", "Strong", "Weak"):
+        expect(main.get_by_text("10 of 10 questions")).to_have_count(0)                 # behind the arrow
+        for bridge in page.get_by_role("button", name=re.compile("^Details of ")).all():
+            bridge.click()
+        for text in ("Color and white", "43169", "1.2", "10 of 10 questions", "6 of 10 questions", "-52 dBm", "-60 to -49 dBm", "Strong", "Weak"):
             expect(main.get_by_text(text).first).to_be_visible()
         page.get_by_role("button", name="25%").click()
         expect(main).to_contain_text("On, 25%")
@@ -316,7 +380,7 @@ class Browser(unittest.TestCase):
             slider = page.get_by_role("slider", name="Brightness")
             slider.evaluate("n => n.scrollIntoView({block: 'center'})")
             slider.evaluate("n => { window.changes = 0; n.addEventListener('change', () => window.changes++); }")
-            start, box = int(slider.input_value()), slider.bounding_box()
+            start, box = int(slider.input_value()), box_of(slider)
             y = box["y"] + box["height"] / 2
             if end == "mouse":
                 x = box["x"] + 12 + (box["width"] - 24) * start / 100                       # 12: about half the knob
@@ -380,7 +444,7 @@ class Browser(unittest.TestCase):
             toast = page.get_by_role("status")
             expect(toast).to_have_text("Show started.")
             expect(page.locator(".playing")).to_have_count(1)                           # drawn anew after the toast came
-            box, over = page.get_by_role("button", name="Stop", exact=True).bounding_box(), toast.bounding_box()
+            box, over = box_of(page.get_by_role("button", name="Stop", exact=True)), box_of(toast)
             self.assertLessEqual(over["y"] + over["height"], box["y"])                  # the label stays readable
             spot = over["x"] + over["width"] / 2, over["y"] + over["height"] / 2
             self.assertNotEqual(page.evaluate("([x, y]) => document.elementFromPoint(x, y).id", spot), "toast")
@@ -526,7 +590,7 @@ class Browser(unittest.TestCase):
 
     def test_leaving_in_the_middle_of_a_drag(self):
         page = self.open("#/order", height=420)
-        box = page.locator(".handle").nth(0).bounding_box()
+        box = box_of(page.locator(".handle").nth(0))
         page.mouse.move(box["x"] + 20, box["y"] + 20)
         page.mouse.down()
         page.mouse.move(box["x"] + 20, 410, steps=4)
@@ -543,11 +607,13 @@ class Browser(unittest.TestCase):
 
     def test_number_is_typed_by_the_user(self):
         page = self.open("#/lamp/light.step")
-        expect(page.get_by_role("button", name="Ask lamp: State")).to_be_disabled()
+        expect(page.get_by_role("button", name="Set lamp number")).to_be_visible()
+        expect(page.locator("main")).to_contain_text("To ask this lamp, the add-on needs its number.")
+        expect(page.get_by_role("button", name="Ask lamp")).to_have_count(0)
         page.get_by_role("button", name="Set lamp number").click()
         page.get_by_role("spinbutton").fill("44")
         page.get_by_role("button", name="Save").click()
-        expect(page.get_by_role("button", name="Ask lamp: State")).to_be_enabled()
+        expect(page.get_by_role("button", name="Ask lamp")).to_be_enabled()
         page.goto(self.url + "#/lamp/light.switch_lamp")                                # at the same bridge
         expect(page.get_by_role("heading", level=1)).to_have_text("Relay lamp")
         page.get_by_role("button", name="Set lamp number").click()
@@ -576,7 +642,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(names.all_inner_texts()[:2], [second, first])
         self.assertIn(first, page.evaluate("document.activeElement.getAttribute('aria-label')"))      # the focus moves along
         page.wait_for_timeout(300)
-        a, b = page.locator(".handle").nth(0).bounding_box(), page.locator(".order li").nth(2).bounding_box()
+        a, b = box_of(page.locator(".handle").nth(0)), box_of(page.locator(".order li").nth(2))
         page.mouse.move(a["x"] + 20, a["y"] + 20)
         page.mouse.down()
         page.mouse.move(a["x"] + 20, b["y"] + b["height"] - 4, steps=8)
@@ -766,11 +832,11 @@ class Browser(unittest.TestCase):
         page.locator(".found", has_text=end).click()
         page.get_by_role("textbox", name="Name").fill("New")
         button = page.get_by_role("button", name="Pair this lamp")
-        button.scroll_into_view_if_needed()
+        into_view(button)
         return button
 
     def middle(self, button):
-        box = button.bounding_box()
+        box = box_of(button)
         return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
 
     def aligned(self, page, end):
@@ -982,15 +1048,20 @@ class Browser(unittest.TestCase):
     def test_a_script_that_does_not_load(self):
         page = self.open()
         expect(page.get_by_text("The page did not load completely.")).to_have_count(0)
+        # After many tries the page waits a minute for the next one, so it does not load itself again while the link is looked at.
+        page.evaluate("sessionStorage.setItem('lampui-tries', 9)")
         page.route("**/text.js", lambda route: route.abort())
         page.reload()
         late = page.get_by_text("The page did not load completely.")
         self.assertFalse(late.is_visible())                                      # a slow start is no failure
-        expect(late).to_be_visible(timeout=20000)                                  # the page loads itself again a few times before
+        expect(late).to_be_visible(timeout=20000)
         self.look(page)
+        lost = []
         page.unroute("**/text.js")
+        page.route("**/text.js", lambda route: (lost.append(1), route.abort()), times=1)      # lost once more
         page.get_by_role("link", name="Try again").click()
-        page.wait_for_selector("main .card")
+        page.wait_for_selector("main .card", timeout=20000)                       # it began to count anew, and did not wait a minute again
+        self.assertEqual(lost, [1])
         self.assertTrue(self.problems)
         self.problems.clear()
 
@@ -1026,12 +1097,12 @@ class Browser(unittest.TestCase):
             expect(page.get_by_role("heading", level=1)).to_have_text("Lights")
             tabs = page.get_by_role("navigation", name="Pages").get_by_role("link")
             self.assertEqual([t.strip() for t in tabs.all_inner_texts()], ["Lights", "Groups", "Effects", "Shows", "Bridges"])
-            boxes = [t.bounding_box() for t in tabs.all()]
+            boxes = [box_of(t) for t in tabs.all()]
             self.assertTrue(all(b["x"] >= 0 and b["x"] + b["width"] <= width for b in boxes), boxes)
             self.assertTrue(all(a["x"] + a["width"] <= b["x"] + 0.5 for a, b in zip(boxes, boxes[1:])), boxes)
             self.assertTrue(all(t.evaluate("n => n.scrollWidth <= n.clientWidth") for t in tabs.all()))
             self.assertEqual(boxes[0]["y"] < 200, width == 1400)                        # above the page, or below it
-            icon, text = tabs.first.locator(".blob").bounding_box(), boxes[0]             # icon and text side by side, or one above the other
+            icon, text = box_of(tabs.first.locator(".blob")), boxes[0]             # icon and text side by side, or one above the other
             self.assertEqual(abs(icon["y"] + icon["height"] / 2 - text["y"] - text["height"] / 2) < 6, width == 1400)
             for name in ("Groups", "Effects", "Shows", "Bridges"):
                 tabs.filter(has_text=name).click()
@@ -1045,10 +1116,17 @@ class Browser(unittest.TestCase):
         expect(page.locator(".lamp .name", has_text="All oaks")).to_have_count(0)
         page.get_by_role("link", name="Groups").click()
         oaks, drive = page.locator(".group", has_text="All oaks"), page.locator(".group", has_text="Drive lights")
-        expect(oaks).to_contain_text("3 lamps: Oak 1, Oak 2, Oak 10")
-        expect(oaks).to_contain_text("1 of 3 lamps confirmed")
+        expect(oaks).to_contain_text("1 of 3 confirmed")
+        expect(oaks.get_by_role("listitem")).to_have_count(0)                           # its lamps are behind the arrow
+        oaks.get_by_role("button", name="Lamps of All oaks").click()
+        expect(oaks.get_by_role("listitem")).to_have_text(["1Oak 1On, 100%Confirmed", "2Oak 2On, 75%Lamp differs", "10Oak 10OffNo answer"])
+        expect(oaks.get_by_role("button", name="Lamps of All oaks")).to_be_focused()
+        drive.get_by_role("button", name="Lamps of Drive lights").click()
         expect(drive).to_contain_text("Members not known yet")
+        expect(oaks.get_by_role("button", name="All oaks: On")).to_have_attribute("aria-pressed", "true")
         expect(drive).not_to_contain_text("confirmed")
+        expect(oaks.locator(".who")).to_have_text("3 lamps: Oak 1, Oak 2, Oak 10")
+        expect(drive).to_contain_text("Lamps not known yet")
         oaks.get_by_role("button", name="All oaks: Off").click()
         expect(oaks.locator(".line b")).to_have_text("Off")
         page.get_by_role("link", name="All oaks").click()
@@ -1060,14 +1138,228 @@ class Browser(unittest.TestCase):
         page.get_by_role("link", name="Oak 2").click()
         expect(page.get_by_role("heading", level=1)).to_have_text("Oak 2")
 
+    def test_names_in_the_list_of_groups_are_whole_or_left_out(self):
+        self.serve(self.newer)
+        found = {}
+        for width in (320, 360, 412, 1400):
+            page = self.open("#/groups", width=width)
+            line = page.locator(".group", has_text="All oaks").locator(".who")
+            expect(line).to_be_visible()
+            top, bottom, names, room, needs = line.evaluate("""n => { const b = n.getBoundingClientRect(), k = n.lastChild.getBoundingClientRect();
+                return [b.top, b.bottom, k.top, b.width, n.firstChild.getBoundingClientRect().width + k.width]; }""")
+            self.assertLess(bottom - top, 24)
+            found[width] = names < bottom - 1
+            self.assertEqual(found[width], needs <= room, width)                        # which it is depends on the font as well
+            page.context.close()
+        self.assertEqual((found[320], found[1400]), (False, True))
+
+    def test_a_group_and_what_its_lamps_do(self):
+        self.serve(self.newer)
+        page = self.open("#/lamp/light.all_oaks")
+        lamps = page.locator(".card", has=page.get_by_role("heading", name="Its lamps")).get_by_role("listitem")
+        expect(lamps).to_have_text(["1Oak 1On, 100%Confirmed", "2Oak 2On, 75%Lamp differs", "10Oak 10OffNo answer"])
+
+        def away(view):
+            self.lamp(view, "All oaks").update(reach="unavailable", shown=None)
+            self.lamp(view, "Oak 1").update(status="no_answer")
+            self.lamp(view, "Oak 2").update(reach="offline")
+        self.altered(page, away)
+        expect(lamps).to_have_text(["1Oak 1On, 100%No answer", "2Oak 2Bridge offline", "10Oak 10OffNo answer"])
+        expect(page.locator(".now")).to_contain_text("Home Assistant says this light is not available. Its bridge is online.")
+        level = page.get_by_role("slider", name="Brightness")
+        expect(page.locator(".level")).to_have_text("Not known yet")
+        expect(level).to_have_attribute("aria-valuetext", "Not known yet")
+        for name in ("On", "Off"):
+            expect(page.locator(".now").get_by_role("button", name=name, exact=True)).to_have_attribute("aria-pressed", "false")
+        level.press("ArrowRight")
+        expect(page.locator(".level")).to_have_text("51%")
+
+    def test_on_and_off_show_only_what_is_known(self):
+        self.serve(self.newer)
+        page = self.open("#/lights", view="normal")
+        on, off = (page.get_by_role("button", name=f"Oak 10: {text}") for text in ("On", "Off"))
+        effect = {"name": "Rainbow", "at": 1, "changed": False}
+        dark = {"on": False, "brightness": None, "color": None}
+        for change, pressed in (({"shown": None}, (False, False)), ({"shown": dark}, (False, True)), ({"shown": {**dark, "on": True}}, (True, False)),
+                                # An effect sent to a group: Home Assistant still shows this lamp as off. Later somebody turned it off.
+                                ({"shown": dark, "effect": effect}, (False, False)), ({"shown": dark, "effect": {**effect, "changed": True}}, (False, True))):
+            self.altered(page, lambda view: self.lamp(view, "Oak 10").update(change))        # noqa: B023: used before the next one
+            for button, there in zip((on, off), pressed):
+                expect(button).to_have_attribute("aria-pressed", str(there).lower())
+        self.altered(page, lambda view: self.lamp(view, "Oak 10").update(shown=dark, effect=effect))
+        page.goto(self.url + "#/lamp/light.oak_10")
+        expect(page.locator(".now")).to_contain_text("Effect: Rainbow")
+        expect(page.locator(".now").get_by_role("button", name="Off", exact=True)).to_have_attribute("aria-pressed", "false")
+
+    def test_signal_for_a_screen_reader(self):
+        page = self.open("#/lights", view="normal")
+
+        def told(signal):
+            self.altered(page, lambda view: self.lamp(view, "Oak 1").update(rssi=signal))
+        for signal, text in ((-52, "Strong"), (-70, "Medium"), (-90, "Weak")):
+            told(signal)
+            expect(page.locator(".lamp", has=page.get_by_role("link", name="Oak 1", exact=True)).locator(".signal")).to_have_text(text)
+        page.goto(self.url + "#/lamp/light.porch")
+        self.altered(page, lambda view: self.lamp(view, "Porch").update(signals=[]))
+        expect(page.locator(".hears .signal")).to_have_text("Signal not known")
+
+    def test_the_view_buttons_are_big_enough(self):
+        for width in (320, 360, 412, 1400):
+            page = self.open(width=width)
+            for button in page.get_by_role("group", name="View").get_by_role("button").all():
+                box = box_of(button)
+                self.assertGreaterEqual(min(box["width"], box["height"]), 44 if width < 840 else 40, width)
+            page.context.close()
+
+    def test_three_groups_take_less_than_half_a_phone(self):
+        self.serve(self.newer)
+        page = self.open("#/groups")
+
+        def three(view):
+            oaks, drive = self.lamp(view, "All oaks"), self.lamp(view, "Drive lights")
+            drive.update(area="Shed", areaOwn=False)                                    # only the area of its bridge
+            view["lamps"].append({**oaks, "id": "light.more", "name": "More oaks"})
+        self.altered(page, three)
+        expect(page.locator(".group")).to_have_count(3)
+        self.assertLess(page.locator(".group").last.evaluate("n => n.getBoundingClientRect().bottom"), 915 / 2)
+        page.get_by_role("button", name="Lamps of Drive lights").click()
+        expect(page.locator(".group", has_text="Drive lights")).not_to_contain_text("Shed")
+        page.get_by_role("button", name="Lamps of All oaks").click()
+        expect(page.locator(".group", has_text="All oaks")).to_contain_text("Area: Garden")
+
+    def test_confirmed_says_by_what(self):
+        """The bridge compares the lamp with what it sent itself. That is not always what was asked for on this page."""
+        self.serve(self.newer)
+        page = self.open("#/lamp/light.oak_1")
+        main = page.locator("main")
+        expect(main).to_contain_text("The lamp shows what its bridge expects.")
+        page.get_by_role("button", name="Details", exact=True).click()
+        expect(main).to_contain_text("Nothing was asked on this page yet.")
+        expect(main).not_to_contain_text("you asked for")
+        self.altered(page, lambda view: self.lamp(view, "Oak 1").update(asked={"on": True, "brightness": 255, "at": 1}, askedHolds=True))
+        expect(main).to_contain_text("The lamp shows what you asked for.")
+        expect(main).to_contain_text("You asked")
+        self.altered(page, lambda view: self.lamp(view, "Oak 1").update(asked={"on": False, "at": 1}, askedHolds=False))     # something else came since
+        expect(main).to_contain_text("The lamp shows what its bridge expects.")
+
+    def test_what_differs_is_open_at_once(self):
+        self.serve(self.newer)
+        page = self.open("#/lamp/light.oak_2")
+        expect(page.locator("main")).to_contain_text("The lamp shows something else than its bridge expects.")
+        expect(page.locator("dl", has_text="Lamp said")).to_contain_text("Home Assistant shows")
+        # The question changes what is known, and nothing moves away from under the finger.
+        before = box_of(page.get_by_role("slider", name="Brightness"))["y"]
+        page.get_by_role("button", name="Ask lamp", exact=True).click()
+        expect(page.locator("main")).to_contain_text("Asking the lamp what it is doing.")
+        expect(page.locator("dl", has_text="Lamp said")).to_be_visible()
+        self.assertLess(abs(box_of(page.get_by_role("slider", name="Brightness"))["y"] - before), 30)       # the sentence may be a line shorter
+        page.get_by_role("button", name="Details", exact=True).click()
+        expect(page.locator("dl", has_text="Lamp said")).to_have_count(0)
+        self.altered(page, lambda view: self.lamp(view, "Oak 2").update(status="different"))
+        expect(page.locator("main")).to_contain_text("The lamp shows something else than its bridge expects.")
+        expect(page.locator("dl", has_text="Lamp said")).to_have_count(0)               # closed by the user
+
+    def test_sent_by(self):
+        self.serve(self.newer)
+        page = self.open("#/lamp/light.oak_1")
+        what = page.locator(".card", has=page.get_by_role("heading", name="What this lamp is"))
+        expect(what.locator("dt", has_text="Bridge")).to_have_count(1)
+        expect(what).not_to_contain_text("Sent by")
+        sender = {"now": "dev-north", "can": True, "why": None, "note": None, "choices": [
+            {"id": "dev-north", "name": "North bridge", "signal": -52}, {"id": "dev-south", "name": "BLE Bridge South", "signal": None}]}
+
+        def told(**change):
+            self.altered(page, lambda view: self.lamp(view, "Oak 1").update(sender={**sender, **change}))
+        told()
+        held = []
+        page.route("**/api/lamp/sender", lambda route: held.append(route))
+        now = what.get_by_role("button", name="Sent by North bridge. Change")
+
+        def pick(name):
+            now.click()
+            page.get_by_role("dialog", name="Send commands from").get_by_role("button", name=name).click()
+        now.click()
+        expect(page.get_by_role("dialog").get_by_role("button", name="North bridge")).to_contain_text("Strong, -52 dBm")
+        page.get_by_role("dialog").get_by_role("button", name="North bridge").click()   # nothing changes, so nothing is sent
+        pick("BLE Bridge South")
+        toast = page.locator("#toast")
+        expect(toast).to_have_text("Changing to BLE Bridge South. This takes a few seconds.")
+        expect(page.get_by_text("Changing to")).to_have_count(1)                       # said once
+        expect(now).to_have_attribute("aria-disabled", "true")
+        now.click(force=True)                                                           # not twice
+        expect(page.get_by_role("dialog")).to_have_count(0)
+        page.get_by_role("button", name="Off", exact=True).click()                      # does not wait for it
+        page.wait_for_timeout(300)
+        self.assertEqual(len(self.sent("light")), 1)
+        held[0].fulfill(status=503, json={"error": "North bridge did not confirm it."})
+        expect(what.locator(".bad")).to_have_text("North bridge did not confirm it.")
+        expect(toast).to_have_text("")
+        expect(page.get_by_role("alert")).to_have_text("North bridge did not confirm it.")
+        pick("BLE Bridge South")
+        expect(what.locator(".bad")).to_have_count(0)
+        told(now="dev-south", note="The link is down, so North bridge sends until it is back.")
+        held[1].fulfill(json={"done": 1})
+        expect(what.get_by_role("button", name="Sent by BLE Bridge South. Change")).to_be_visible()
+        expect(what).to_contain_text("The link is down, so North bridge sends until it is back.")
+        expect(toast).to_have_text("")
+        self.assertEqual(self.sent("lamp/sender"), [{"lamp": "light.oak_1", "bridge": "dev-south"}] * 2)
+        told(now=None, can=False, why="North bridge needs newer firmware for this.")     # nobody tells who sends, so the page does not say it either
+        expect(what).to_contain_text("BridgeNorth bridgeWho sends can't be chosen. North bridge needs newer firmware for this.")
+        expect(what).not_to_contain_text("Sent by")
+        told(now=None, by="the bridge linked to North bridge", can=False, why="The add-on can't tell which bridge North bridge is linked to.")
+        expect(what).to_contain_text("Sent byThe bridge linked to North bridgeWho sends can't be chosen. The add-on can't tell which bridge North bridge is linked to.")
+        self.problems = [p for p in self.problems if "503" not in p]                    # the browser notes the failed request
+
+    def test_sent_by_with_large_text(self):
+        """A narrow phone with larger text: the bridge's whole name can be read, and nothing sticks out."""
+        self.serve(self.newer)
+        page = self.open("#/lamp/light.oak_1", width=320)
+        choices = [{"id": "dev-north", "name": "North bridge behind the garden shed", "signal": -52}, {"id": "dev-south", "name": "BLE Bridge South", "signal": None}]
+        self.altered(page, lambda view: self.lamp(view, "Oak 1").update(sender={"now": "dev-north", "can": True, "why": None, "note": None, "choices": choices}))
+        page.evaluate("document.documentElement.style.fontSize = '130%'")
+        button = page.get_by_role("button", name="Sent by North bridge behind the garden shed. Change")
+        expect(button).to_be_visible()
+        self.assertEqual(button.evaluate("n => [n, ...n.querySelectorAll('span')].filter(e => e.scrollWidth > e.clientWidth + 1 && e.clientWidth || getComputedStyle(e).textOverflow === 'ellipsis').length"), 0)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+
+    def test_choosing_lamps_for_an_effect_makes_room(self):
+        self.serve(self.newer)
+        page = self.open("#/effects")
+        some = page.get_by_role("button", name=re.compile(r"^\d+ lamps"))
+        expect(some).to_have_attribute("aria-expanded", "false")
+        expect(page.get_by_role("button", name="Porch", exact=True)).to_have_count(0)
+        page.get_by_role("button", name="All oaks").click()                             # one group is mostly the whole choice
+        expect(page.get_by_role("heading", name="Lamps: All oaks")).to_be_visible()
+        change = page.get_by_role("button", name="Change the lamps")
+        expect(change).to_be_focused()
+        self.assertLess(page.get_by_role("group", name="Fading").evaluate("n => n.getBoundingClientRect().top"), 915 / 2)
+        change.click()
+        self.singles(page)
+        for name in ("Porch", "Oak 1", "Oak 2"):
+            page.get_by_role("button", name=name, exact=True).click()
+        expect(some).to_have_text(re.compile("3 chosen$"))
+        page.get_by_role("button", name="Done, 4 chosen").click()
+        expect(page.locator(".chosen h2")).to_contain_text("2 more")
+        page.get_by_role("group", name="Fading").get_by_role("button", name="Rainbow").click()
+        for name in ("Start", "Stop"):                                                  # both within reach, wherever the page is
+            self.assertTrue(page.get_by_role("button", name=name, exact=True).evaluate("n => { const r = n.getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; }"))
+
+    @staticmethod
+    def singles(page):
+        """On the page Effects: shows the lamps below the groups."""
+        page.get_by_role("button", name=re.compile(r"^\d+ lamps")).click()
+
     def test_effects(self):
         self.serve(self.newer)
         page = self.open("#/effects")
-        expect(page.locator("main")).to_contain_text("An effect runs inside each lamp")
+        page.get_by_role("button", name="About effects").click()
+        expect(page.get_by_role("dialog")).to_contain_text("An effect runs inside each lamp")
+        page.get_by_role("button", name="Close").click()
         page.get_by_role("button", name="All oaks").click()
         fading = page.get_by_role("group", name="Fading").get_by_role("button", name="Rainbow")
         fading.click()
         expect(page.get_by_role("button", name="Start")).to_be_visible()
+        expect(page.locator(".stop .line-of")).to_have_text("SpeedSlowFast50")
         page.get_by_role("slider", name="Speed").fill("30")
         page.wait_for_timeout(500)                                                      # the slider waits a moment for more steps
         page.get_by_role("group", name="Blinking on and off").get_by_role("button", name="Red").click()
@@ -1080,12 +1372,23 @@ class Browser(unittest.TestCase):
         page.get_by_role("button", name="Stop", exact=True).click()
         expect(page.locator(".members")).to_have_count(0)
         self.assertIn("light.all_oaks", self.sent("effects/stop")[0]["lamps"])
+        page.get_by_role("button", name="Change the lamps").click()
         page.get_by_role("button", name="All oaks").click()
+        self.singles(page)
         page.get_by_role("button", name="Shelf strip").click()                          # it has effects of its own, and only those
         expect(page.get_by_role("group", name="Fading")).to_have_count(0)
         page.get_by_role("button", name="Scene: Disco").click()
         page.get_by_role("button", name="Start").click()
         expect(page.locator(".members")).to_contain_text("Scene: Disco")
+
+    def test_a_long_name_in_what_was_started(self):
+        self.serve(self.newer)
+        for width in (320, 412):
+            page = self.open("#/effects", width=width)
+            self.altered(page, lambda view: self.lamp(view, "Oak 1").update(name="Lamp_" * 20, effect={"name": "Rainbow", "at": 1, "changed": True}))
+            expect(page.locator(".members")).to_contain_text("Lamp_Lamp_")
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+            page.context.close()
 
     def altered(self, page, change):
         """From now on the page gets another state than the server has."""
@@ -1105,10 +1408,11 @@ class Browser(unittest.TestCase):
     def test_effect_of_the_light_itself(self):
         self.serve(self.newer)
         page = self.open("#/effects")
+        self.singles(page)
         page.get_by_role("group", name="Lights", exact=True).get_by_role("button", name="Shelf strip").click()
         page.get_by_role("group", name="Built in").get_by_role("button", name="Scene: Disco").click()
         page.get_by_role("button", name="Start").click()                                # starts on the first press
-        expect(page.locator(".card", has=page.get_by_role("heading", name="Started"))).to_contain_text("Shelf strip")
+        expect(page.locator(".card", has=page.get_by_role("heading", name="Started here"))).to_contain_text("Shelf strip")
         self.assertEqual(len(self.sent("effects/start")), 1)
         page.goto(self.url + "#/lamp/light.strip")                                      # a new brightness would not end this one
         expect(page.locator("main")).to_contain_text("A new brightness does not.")
@@ -1119,12 +1423,14 @@ class Browser(unittest.TestCase):
     def test_stop_after_a_reload(self):
         self.serve(self.newer)
         page = self.open("#/effects")
+        self.singles(page)
         page.get_by_role("button", name="Oak 2", exact=True).click()
         page.get_by_role("group", name="Fading").get_by_role("button", name="Rainbow").click()
         page.get_by_role("button", name="Start").click()
         expect(page.locator(".members")).to_contain_text("Oak 2")
         expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         page.reload()
+        self.singles(page)
         page.get_by_role("button", name="Porch", exact=True).click()                    # nothing else is picked any more
         page.get_by_role("button", name="Stop all (2 lights)", exact=True).click()
         expect(page.locator(".members")).to_have_count(0)
@@ -1135,6 +1441,7 @@ class Browser(unittest.TestCase):
     def test_lamps_stay_chosen_while_the_bridge_is_away(self):
         self.serve(self.newer)
         page = self.open("#/effects")
+        self.singles(page)
         page.get_by_role("button", name="Shelf strip").click()
         page.get_by_role("button", name="Scene: Ocean").click()
 
@@ -1154,6 +1461,7 @@ class Browser(unittest.TestCase):
         page = self.open("#/effects")
         held, porch = [], page.get_by_role("button", name="Porch", exact=True)
         page.route("**/api/effects/start", lambda route: held.append(route))                                 # the start for the porch gets no answer yet
+        self.singles(page)
         porch.click()
         page.get_by_role("group", name="Blinking on and off").get_by_role("button", name="Red").click()
         page.get_by_role("button", name="Start").click()
@@ -1176,6 +1484,7 @@ class Browser(unittest.TestCase):
                 held = []
                 page.route("**/api/effects/start", lambda route: held.append(route))
                 chip = {name: page.get_by_role("button", name=name, exact=True) for name in ("Porch", start, stop)}
+                self.singles(page)
                 chip["Porch"].click()
                 page.get_by_role("group", name="Fading").get_by_role("button", name="Rainbow").click()
                 page.get_by_role("button", name="Start").click()                                             # no answer yet, so the next one waits
@@ -1201,7 +1510,7 @@ class Browser(unittest.TestCase):
         def other(view):
             self.lamp(view, "Oak 2")["effect"] = {"name": "Red", "at": view["bridges"][0].get("at") or 1, "changed": True}
         self.altered(page, other)
-        expect(page.locator("main")).to_contain_text("Home Assistant shows something else since the start.")
+        expect(page.locator("main")).to_contain_text("Home Assistant shows something else since the start:")
         page.goto(self.url + "#/effects")
         expect(page.locator(".members")).to_contain_text("Home Assistant shows something else since")
         note = "Check lamp 33 in All oaks: Home Assistant has no light for that, so nobody knows the look from before."
@@ -1241,7 +1550,7 @@ class Browser(unittest.TestCase):
     def test_back_to_the_group(self):
         self.serve(self.newer)
         page = self.open("#/lamp/light.all_oaks")
-        page.locator(".members").get_by_role("link", name="Oak 2").click()
+        page.get_by_role("link", name="Oak 2").click()
         expect(page.get_by_role("heading", level=1)).to_have_text("Oak 2")
         page.get_by_role("link", name="Back").click()
         expect(page.get_by_role("heading", level=1)).to_have_text("All oaks")

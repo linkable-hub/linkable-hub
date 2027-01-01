@@ -492,6 +492,7 @@ void FastconController::keys_loop_(uint32_t now) {
 void FastconController::on_shutdown() {
   if ((this->keys_dirty_ || this->known_dirty_) && this->keys_ready_)
     this->keys_write_(millis());
+  this->send_from_flush();
 }
 
 void FastconController::keys_write_(uint32_t now) {

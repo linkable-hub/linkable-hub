@@ -132,7 +132,7 @@ class Networks(test_browser.Browser):
             page = self.begin(width=width, scheme=scheme)
             page.goto(self.url + "#/lamp/light.porch")
             button = page.get_by_role("button", name="Remove Porch from Garden")
-            button.scroll_into_view_if_needed()
+            test_browser.into_view(button)
             self.look(page)
             if os.environ.get("SHOTS"):
                 button.locator("xpath=ancestor::section|ancestor::div[contains(@class,'card')]").last.screenshot(
@@ -149,7 +149,7 @@ class Networks(test_browser.Browser):
         page.get_by_role("dialog").get_by_role("textbox").fill("Front door")
         page.keyboard.press("Enter")
         expect(page.get_by_role("heading", name="Front door")).to_be_visible()
-        page.get_by_role("button", name="Remove Front door from Garden").scroll_into_view_if_needed()
+        test_browser.into_view(page.get_by_role("button", name="Remove Front door from Garden"))
         self.look(page)
         page.get_by_role("button", name="Remove Front door from Garden").click()
         self.confirm(page, "Remove lamp")

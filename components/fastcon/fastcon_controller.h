@@ -151,6 +151,9 @@ namespace esphome
             std::string name, object_id, light_ids;  // light_ids: "1,2,3"
             std::string sub_device{"0"};             // ESPHome's number of the sub-device (devices:) the light is on
             bool group{false};                       // one entity for several lamps
+            // Which of two linked bridges sends its commands: "this", "other", or "" when that can't be chosen, and then
+            // why: "no_link" (no second bridge), "lamp_type" or "group" (each of its lamps has its own choice).
+            std::string send_from, send_from_why;
         };
 
         // Sends FastCon/brMesh packets as BLE advertisements.
@@ -721,6 +724,7 @@ namespace esphome
             uint32_t last_order() const { return this->queue_.last_order(); }
             void set_power_needed(uint8_t id, bool needed) { this->power_needed_.set(id, needed); }
             bool power_needed(uint8_t id) const { return this->power_needed_[id]; }
+            bool power_unsent(uint8_t id) const { return this->queue_.power_unsent_for_light(id); }
             bool take_power_needed(uint8_t id)
             {
                 this->identify_commanded_({id});
@@ -731,6 +735,14 @@ namespace esphome
             // send_from of the light entities (fastcon_route.h); nullptr without a linked bridge.
             void set_lamp_router(LampRouter *router) { lamp_router_ = router; }
             LampRouter *lamp_router() const { return lamp_router_; }
+            // Chooses the bridge for this light's commands: "this", "other", or "default" (as the YAML says). Kept over a
+            // restart. Answers with a light entity event, also when it refuses (fastcon_send_from.cpp).
+            void send_from(int32_t light_id, const std::string &from);
+            void send_from_restore(uint8_t light_id);  // for a light that has just joined the router
+            // A choice belongs to the lamp, not to its number (fastcon_lamp_slots.cpp). Both count at once and are stored.
+            void send_from_forget(uint8_t light_id) { this->send_from_move(light_id, light_id); }  // its lamp is gone
+            void send_from_move(uint8_t from, uint8_t to);  // the lamp has a new number; the old one is free again
+            void send_from_flush();  // to flash now, if anything changed
             // Called once per light ID per loop pass when a command for it is queued (0 = a group or whole-mesh
             // command, i.e. possibly every light). Status queries and pairing packets are not commands.
             void add_on_light_commanded_callback(std::function<void(uint8_t)> &&cb)
@@ -888,6 +900,19 @@ namespace esphome
             uint32_t entity_at_{0};
             const std::vector<uint8_t> *queue_expect_{nullptr};  // see expect_next()
             LampRouter *lamp_router_{nullptr};
+            struct StoredSendFrom  // in flash; don't change the layout
+            {
+                uint8_t version;
+                uint8_t reserved[3];
+                uint8_t choice[256];  // by light ID: CHOICE_* (fastcon_route.h)
+            };
+            bool send_from_load_();  // false without a linked bridge
+            void send_from_set_(uint8_t light_id, uint8_t choice);
+            void send_from_save_();
+            std::unique_ptr<StoredSendFrom> send_from_;
+            ESPPreferenceObject send_from_pref_;
+            bool send_from_unsaved_{false};
+            uint32_t send_from_due_at_{0};
             std::function<bool()> asked_elsewhere_;
             std::function<bool(uint8_t)> pending_elsewhere_;
             bool any_command_{false};  // in the last second
@@ -1410,6 +1435,7 @@ namespace esphome
             bool delivery_paused_{false};     // resends wait for a pairing session
             uint32_t delivery_paused_at_{0};  // up to when their times have been moved on
             bool delivery_pause_(uint32_t now);
+            static uint32_t delivery_age_(const Delivery &d, uint32_t now);  // since the command, without light shows
             DeliveryTiming delivery_timing_;
             uint32_t delivery_direct_window_ms_{3000};
             uint32_t delivery_relay_memory_ms_{3600000};

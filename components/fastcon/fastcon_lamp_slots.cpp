@@ -306,6 +306,9 @@ void FastconLampSlots::load_() {
 }
 
 bool FastconLampSlots::save_() {
+  // With the list, not seconds later: if the power fails in between, a number must not find the choice of an earlier lamp.
+  if (this->controller_ != nullptr)
+    this->controller_->send_from_flush();
   std::unique_ptr<StoredSlots> st(new StoredSlots);
   memset(st.get(), 0, sizeof(StoredSlots));
   st->version = SLOTS_STORE_VERSION;
@@ -744,6 +747,7 @@ bool FastconLampSlots::add_(int32_t light_id, const std::string &name_in, LampKi
   lamp.kind = type;
   lamp.name = name;
   this->lamps_.push_back(lamp);
+  this->controller_->send_from_forget(id);  // left from a light in an older YAML
   std::string note;
   if (key_number == 0 && lamp.kvno != 0 && lamp.kvno != this->controller_->base_kvno())
     note = "; on key " + std::to_string(lamp.kvno) + ", remembered for this light ID";
@@ -796,6 +800,8 @@ bool FastconLampSlots::remove_lamp(int32_t light_id) {
   const std::string name = lamp->name;
   this->note_removed_(*lamp, this->key_of_(*lamp));
   this->lamps_.erase(this->lamps_.begin() + (lamp - this->lamps_.data()));
+  if (this->controller_ != nullptr)
+    this->controller_->send_from_forget(static_cast<uint8_t>(light_id));  // another lamp may get the number
   this->changed_(true);
   this->say_("removed light " + std::to_string(light_id) + " \"" + name + "\"; restarting soon");
   return true;
@@ -859,6 +865,7 @@ void FastconLampSlots::fill_from_pairing_(const Paired &p) {
       // Its old key: the light ID is on the new lamp's key by now.
       this->note_removed_(*holder, holder->kvno != 0 ? holder->kvno : this->controller_->base_kvno());
       this->lamps_.erase(this->lamps_.begin() + (holder - this->lamps_.data()));
+      this->controller_->send_from_forget(p.id);
       lamp = this->find_did_(p.did);
       shown_changes = true;
     }
@@ -881,11 +888,14 @@ void FastconLampSlots::fill_from_pairing_(const Paired &p) {
     fresh.uid = this->new_uid_();
     this->lamps_.push_back(fresh);
     lamp = &this->lamps_.back();
+    this->controller_->send_from_forget(p.id);
     shown_changes = true;
   } else if (name.empty() || this->check_name_(name, lamp) != nullptr) {
     name = lamp->name;
   }
   shown_changes = shown_changes || lamp->light_id != p.id || lamp->kind != type || lamp->name != name;
+  if (lamp->light_id != 0 && lamp->light_id != p.id)
+    this->controller_->send_from_move(lamp->light_id, p.id);
   lamp->light_id = p.id;
   lamp->did = p.did;
   lamp->kind = type;

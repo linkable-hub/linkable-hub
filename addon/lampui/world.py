@@ -9,7 +9,7 @@ import logging
 import re
 from datetime import datetime
 
-from . import FIRMWARE_SINCE, effects, order, twins, version
+from . import FIRMWARE_SINCE, effects, order, sender, twins, version
 from .calls import SHOWS_MAX, Allowed
 
 LOG = logging.getLogger("lampui.world")
@@ -514,6 +514,7 @@ class World:
         return ends[0] if ends and len(self.links()) == 2 else None
 
     def _role(self, device_id):
+        """Its end of the bridge link: "primary", "secondary" or None if that is not known."""
         prefix = self.prefix.get(device_id)
         return next((role for role, action in LINK_ROLES.items() if f"{prefix}_{action}" in self.services), None)
 
@@ -843,6 +844,8 @@ class World:
             reports, judges = [r for r in reports if r["verdict"] != "no_answer"], False       # what is left to compare is compared here
         question = asking.get(entity_id)
         area, own_area = self.area(entity_id)
+        status = self._status(shown, shown_at, asked, said, heard_at, silent_at, question, now,
+                              self._verdict([r for r in reports if r["at"] >= (asked["at"] if asked else 0)]), judges, listens=entity_id in self.bluetooth)
         return {
             "id": entity_id, "name": self.lamp_name(entity_id), "number": number, "kind": kind,
             "bridge": self.bridge_name(device_id), "device": device_id, "bluetooth": entity_id in self.bluetooth,
@@ -853,9 +856,8 @@ class World:
             "effects": [{"name": n} for n in self.own_effects(entity_id) if n not in effects.NO_EFFECT],
             "effect": self.effect_now(entity_id, running or {}),
             "reach": self._reach(device_id, state), "modes": self.modes(entity_id),
-            "shown": shown, "shownAt": shown_at, "asked": asked, "said": said,
-            "status": self._status(shown, shown_at, asked, said, heard_at, silent_at, question, now,
-                                   self._verdict([r for r in reports if r["at"] >= (asked["at"] if asked else 0)]), judges, listens=entity_id in self.bluetooth),
+            "shown": shown, "shownAt": shown_at, "asked": asked, "askedHolds": self._holds(asked, shown, shown_at, status, said), "said": said,
+            "status": status,
             "silentAt": silent_at, "missed": self._missed({entity_id: number}, store), "heardAt": heard_at, "rssi": max((b["signal"] for b in bridges if b["signal"] is not None), default=None),
             "signals": bridges, "about": self._about(network, number, store), "askProblem": self.ask_problem(entity_id, store),
         }
@@ -871,6 +873,7 @@ class World:
         lamp.update(ways=[], used=lead, pinned=None, shownBy="light", notSame=[
             {"lamps": [{"id": i, "name": self.lamp_name(i), "bridge": self.bridge_name(self.lamps[i]["device_id"])} for i in sorted(set(others), key=lambda i: self.twins.place.get(i, 0))],
              "pairs": [list(p) for p in pairs]} for others, pairs in (self.twins.told_apart(lead) if self.twins else ())])
+        lamp["sender"] = sender.view(self, lead, store)
         return {**lamp, **self._merged(lead, lamp, ways, store, asking, now, running)} if len(ways) > 1 else lamp
 
     def _merged(self, lead, lamp, ways, store, asking, now, running):
@@ -902,6 +905,7 @@ class World:
         heard_at = max((t for t in heard.values() if t), default=None)
         status = self._status(shown, shown_at, asked, answer, heard_at, silent_at, max((asking[w] for w in ways if w in asking), default=None), now, report, judges, settle,
                               listens=any(w in asking and w in self.bluetooth for w in ways))
+        holds = self._holds(asked, shown, shown_at, status, answer, settle)
         shown_by, changed = "light", max(self.changed_at(newest) or shown_at or 0, (store["asked"].get(newest) or {"at": 0})["at"])
         if answer and answer["at"] > changed and not (shown and same_look(shown, answer) is not False):
             shown, shown_at, shown_by = {k: answer[k] if answer[k] is not None else (shown or {}).get(k) if answer["on"] else None for k in ("on", "brightness", "color")}, answer["at"], "lamp"
@@ -917,9 +921,9 @@ class World:
             "network": next((views[w]["network"] for w in ways if views[w]["network"]), None), "reach": views[used]["reach"],
             "modes": views[used]["modes"] if views[used]["modes"]["known"] else next((v["modes"] for v in views.values() if v["modes"]["known"]), lamp["modes"]),
             "effectBy": views[can]["effectBy"], "effects": views[can]["effects"], "effect": effect,
-            "shown": shown, "shownAt": shown_at, "shownBy": shown_by, "asked": asked, "said": answer, "status": status, "silentAt": silent_at, "missed": self._missed(number, store), "heardAt": heard_at,
+            "shown": shown, "shownAt": shown_at, "shownBy": shown_by, "asked": asked, "askedHolds": holds, "said": answer, "status": status, "silentAt": silent_at, "missed": self._missed(number, store), "heardAt": heard_at,
             "rssi": signals[used] and signals[used]["signal"], "about": about, "askProblem": None if any(v["askProblem"] is None for v in views.values()) else lamp["askProblem"],
-            "signals": [s for w in ways for s in views[w]["signals"] if s["bridge"] not in {self.bridge_name(d) for d in device.values()}] if any(number.values()) else [],
+            "signals": [s for w in ways for s in views[w]["signals"] if s["device"] not in device.values()] if any(number.values()) else [],
             "used": used, "pinned": max((w for w in ways if w in store["pins"]), key=store["pins"].get, default=None),
             "ways": [{"id": w, "name": views[w]["name"], "bridge": self.bridge_name(device[w]), "device": device[w], "bluetooth": w in self.bluetooth, "number": number[w], "reach": views[w]["reach"],
                       **{k: views[w][k] for k in ("kind", "typedNumber", "toldNumber", "typedKind", "toldKind", "area", "areaId", "areaOwn")},
@@ -947,10 +951,10 @@ class World:
         return {
             "id": entity_id, "name": entity_id, "number": None, "kind": None, "bridge": "", "device": None, "bluetooth": False, "network": None, "area": None, "reach": "missing",
             "areaId": None, "areaOwn": False, "typedNumber": None, "typedKind": None, "toldNumber": None, "toldKind": None, "members": None,
-            "effectBy": None, "effects": [], "effect": None, "ways": [], "used": entity_id, "pinned": None, "shownBy": "light", "notSame": [],
+            "effectBy": None, "effects": [], "effect": None, "askedHolds": False, "ways": [], "used": entity_id, "pinned": None, "shownBy": "light", "notSame": [],
             "modes": {"known": False, "brightness": False, "color": False, "white": False, "warm": None, "mixedWhite": False},
             "shown": None, "shownAt": None, "asked": None, "said": None, "status": "unknown", "silentAt": None, "missed": None, "heardAt": None,
-            "rssi": None, "signals": [], "askProblem": "number",
+            "rssi": None, "signals": [], "askProblem": "number", "sender": None,
             "about": {"type": None, "typeText": None, "version": None, "caps": None, "group": None, "at": None}}
 
     def _signal(self, device_id, number, store):
@@ -962,7 +966,7 @@ class World:
         signals = [(r["at"], r["signal"]) for r in heard if r["signal"] is not None]
         if stats.get("rssi"):
             signals.append((stats["at"], stats["rssi"][1]))
-        return {"bridge": self.bridge_name(device_id), "rssi": stats.get("rssi"), "signal": max(signals)[1] if signals else None,
+        return {"bridge": self.bridge_name(device_id), "device": device_id, "rssi": stats.get("rssi"), "signal": max(signals)[1] if signals else None,
                 "best": max((r["best"] for r in heard if r["best"] is not None), default=None),
                 "heardAt": max((f["heardAt"] for f in [stats, *heard] if f.get("heardAt")), default=None),
                 "queries": stats.get("queries", report.get("questions")), "answered": stats.get("answered", report.get("answers")),
@@ -1013,6 +1017,18 @@ class World:
             about["type"] = next((t[number] for t in map(self.pairing_types, network) if number in t), None)
         about["typeText"] = TYPE_TEXT.get(about["type"])
         return about
+
+    @staticmethod
+    def _holds(asked, shown, shown_at, status, said, settle=SETTLE_MS):
+        """Whether what is said about the lamp is about what was asked for on the page. If not, "confirmed" and "different" are about what the bridge expects:
+        nothing was asked, or something else came since. That can also be more of the same, a color for a lamp that was only turned on. So the lamp
+        differs from what was asked for only if its own answer since says so: one that is on in another color still does what "on" asked for."""
+        if not asked or not shown:
+            return False
+        fresh = (shown_at or 0) <= asked["at"] + settle           # nothing changed since the request
+        if not fresh and same_look(asked, shown) is False:
+            return False
+        return status != "different" or bool(said and said["at"] >= (asked["at"] if fresh else shown_at) and same_look(asked, said) is False)
 
     @staticmethod
     def _status(shown, shown_at, asked, said, heard_at, silent_at, question, now, report=None, judges=False, settle=SETTLE_MS, listens=False):

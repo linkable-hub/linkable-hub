@@ -16,7 +16,7 @@ from itertools import zip_longest
 
 import aiohttp
 
-from . import calls, imagery, netmap, offers, twins, world
+from . import calls, imagery, netmap, offers, sender, twins, world
 from .calls import AreaChange, Call, NotReady, NotTaken, Refused, check, check_area
 from .history import EVENTS as MORE_EVENTS, History
 from .networks import Networks
@@ -34,6 +34,7 @@ STATS_AFTER_ASK_S = (5, 10, 15)
 STATS_EVERY_S = 300
 QUIET_WAIT_S = 3             # a command waits so long until the other bridges have stopped resending older ones
 QUIET_EVERY_S = 60           # for one lamp at one bridge
+ANSWER_WAIT_S = 5            # for a bridge's word that it took the choice of a bridge
 SURE = {"link": "the two bridges are linked and both have it with the same number", "network": "both reach the same number in the same saved network"}
 ASK_LINES = 10               # lamps that one question names
 STOP_WAIT_S = 3              # Stop tells after this time who has not answered yet
@@ -136,6 +137,7 @@ class Hub:
         self.quieting = {}       # the same -> when it was told, while there is no answer yet
         self.woken = {}          # the same -> when it last got something that it may resend
         self.pause = 1.5         # seconds for LAMPS_PER_CALL lamps; fewer lamps take a part of it
+        self.choosing = asyncio.Lock()   # one choice of a bridge at a time, so that each gets its own answer
         self.turn = asyncio.Lock()   # one request at a time sends to lamps, whichever browser it came from
         self.free_at = 0.0       # when the bridges have had time for all that was sent
         self.blinking = {}       # bridge -> when each of its blink jobs should be done
@@ -270,6 +272,44 @@ class Hub:
             self.store["pins"][way] = now_ms()
         self.store.dirty = True
         self.there()
+
+    async def send_from(self, lamp, step):
+        """Does this step of sender.py. Its bridge answers with how it is then, and only that counts."""
+        async with self.choosing:
+            there = self.there()
+            if step.light:
+                if step.light not in there.lamps:
+                    raise NotTaken
+                device, before = there.lamps[step.light]["device_id"], there.reported(step.light, self.store)
+                name, action = there.bridge_name(device), sender.action(there, device)
+                if not before or not action:
+                    raise NotTaken
+
+                def said():
+                    """What the bridge told since the call, or None. Every event makes a new entry."""
+                    entry = self.world.reported(step.light, self.store) if self.world and step.light in self.world.lamps else None
+                    return entry if entry is not before else None
+                # A report from just before the call can come first. It counts only if it names what was asked for, and "default" has no name of its
+                # own: then only what comes after the call counts. An answer can be read together with the end of the call, so it is asked for twice.
+                default = step.route == "default"
+                for _ in range(1 + default):
+                    await self.call(Call("esphome", action, {"light_id": before["lights"][0], "from": step.route}))
+                    if default:
+                        before = said() or before
+                    if await self._until(lambda: (now := (said() or {}).get("from")) == step.route or now and default, ANSWER_WAIT_S / (1 + default)):
+                        break
+                else:
+                    raise PartlyDone(f"{name} did not take it. Its log says why." if said() else f"{name} has not confirmed it. Look again in a moment.")
+            if step.pin:
+                self.pin(lamp, step.pin)
+
+    @staticmethod
+    async def _until(true, seconds):
+        for _ in range(round(seconds / 0.1)):
+            if true():
+                return True
+            await asyncio.sleep(0.1)
+        return bool(true())
 
     def place(self, thing, place, table="places"):
         """Where a lamp or a bridge is: on the picture of the property, or on the satellite map ("ground"). place None: nowhere."""
@@ -974,6 +1014,9 @@ class Hub:
         """Which lamps a light of the bridge stands for."""
         lights = str(data.get("light_ids") or "").split(",")
         entry = {"group": data.get("group") == "true", "lights": [int(i) if i.isascii() and i.isdigit() and len(i) <= 3 else 0 for i in lights]}
+        if "send_from" in data:                                  # which bridge sends for it (sender.py). Not in older firmware, and "" is: can't be chosen
+            route, why = data.get("send_from"), data.get("send_from_why")
+            entry |= {"from": route if route in sender.ROUTES else None, "why": why if why in sender.WHY else None}
         if data.get("group") not in ("true", "false") or not good_entity(entry):
             return
         sub = data.get("sub_device", "")                         # "": firmware that does not say it
@@ -1385,11 +1428,20 @@ class FixtureHub(Hub):
             self._pair(call)
         elif call.service.endswith(("_fastcon_pairing_mode", "_fastcon_offer_accept", "_fastcon_offer_ignore")):
             self._offer(call)
+        elif call.service.endswith(f"_{sender.ACTION}"):
+            asyncio.get_running_loop().call_later(0.01, self._send_from, call)      # the answer comes after the call
         elif call.service.endswith("_fastcon_lamp_report"):
             bridge = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_fastcon_lamp_report")
             self._tell(e for e in self.events if e["type"] in ("esphome.fastcon_light_entity", "esphome.fastcon_lamp_report") and e["data"].get("device_id") == bridge)
         else:
             self._key(call)
+
+    def _send_from(self, call):
+        """What a bridge would answer: which one sends for this light now."""
+        bridge = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_{sender.ACTION}")
+        for key, entry in self.store["entities"].items():
+            if key.startswith(f"{bridge}/") and not entry["group"] and entry["lights"] == [call.data["light_id"]] and entry.get("from"):
+                self.store["entities"][key] = {**entry, "from": "this" if call.data["from"] == "default" else call.data["from"]}
 
     def _key(self, call):
         """What a bridge would do with its keys, and say in its sensor."""

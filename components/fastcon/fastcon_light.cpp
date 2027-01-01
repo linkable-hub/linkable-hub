@@ -95,8 +95,10 @@ void FastconLight::setup() {
       if (id == this->light_id_)
         this->show_(values);
     });
-  if (this->send_from_ != SendFrom::THIS && this->controller_->lamp_router() != nullptr)
+  if (this->kind_ != KIND_DIMMABLE && this->light_id_ != 0 && this->controller_->lamp_router() != nullptr) {
     this->controller_->lamp_router()->add(this->light_id_, this->send_from_, this);
+    this->controller_->send_from_restore(this->light_id_);
+  }
   if (!this->state_from_replies_)
     return;
   this->controller_->startup_add_light(this->light_id_);
@@ -399,6 +401,13 @@ bool FastconLight::describe(LightEntityReport &out) const {
   for (uint8_t id : this->lamps_())
     out.light_ids += (out.light_ids.empty() ? "" : ",") + std::to_string(id);
   out.group = this->lamps_().size() > 1;
+  const LampRouter *router = this->controller_ == nullptr ? nullptr : this->controller_->lamp_router();
+  if (router == nullptr)
+    out.send_from_why = "no_link";
+  else if (this->light_id_ != 0 && router->has(this->light_id_))
+    out.send_from = router->elsewhere(this->light_id_) ? "other" : "this";
+  else
+    out.send_from_why = this->light_id_ == 0 ? "group" : "lamp_type";
   return true;
 }
 
@@ -463,7 +472,9 @@ void FastconLight::write_state(light::LightState *state) {
 
   LampRouter *router = this->controller_->lamp_router();
   const bool elsewhere = router != nullptr && router->elsewhere(this->light_id_);
-  const bool moving = elsewhere && state->is_transformer_active();
+  // A transition whose end went over the link stays there, also if this bridge was chosen meanwhile.
+  const bool moving = state->is_transformer_active() &&
+                      (elsewhere || (this->route_moving_ && this->light_bytes_(state->remote_values) == this->route_data_));
   const light::LightColorValues values = moving ? light::LightColorValues(state->remote_values) : state->current_values;
   ESP_LOGV(TAG, "Sending %s command for light %u",
            values.get_color_mode() == light::ColorMode::WHITE ? "white-only" : "RGB/color", (unsigned) this->light_id_);
@@ -471,7 +482,7 @@ void FastconLight::write_state(light::LightState *state) {
 
   const bool was_moving = this->route_moving_;
   this->route_moving_ = moving;
-  if (elsewhere && was_moving && light_bytes == this->route_data_)
+  if (was_moving && light_bytes == this->route_data_)
     return;  // a later step of the same transition
 
   const bool is_on = values.is_on();
@@ -524,6 +535,8 @@ void FastconLight::queue_(const std::vector<uint8_t> &light_bytes, bool with_pow
   ESP_LOGV(TAG, "Queued state v%s: light_id=%u, payload_len=%d",
            FASTCON_VERSION, (unsigned)this->light_id_, (int)payload.size());
 }
+
+void FastconLight::may_be_off(bool maybe) { this->controller_->set_power_needed(this->light_id_, maybe); }
 
 void FastconLight::send_here(const std::vector<uint8_t> &data, bool power, const char *why) {
   // Once per reason until the other bridge sends again: an effect can bring a command every few milliseconds.

@@ -62,10 +62,12 @@ async function load() {
 }
 
 // again: what to do with a yes, if the add-on wants one first.
+// failed: gets the text of what went wrong, for a place of its own on the page.
 // again: sends it once more, with the lights of the question that the user said yes to.
-function post(path, data, done, atOnce, again) {
+function post(path, data, done, atOnce, again, failed = toast) {
   epoch++;
-  busy++;
+  const weight = ["lamp/sender", "way"].includes(path) ? 0 : 1;      // these wait for a bridge for seconds: neither commands nor the page wait for them
+  busy += weight;
   const ends = new AbortController();
   if (path === "shows/play") plays.add(ends);
   if (path === "shows/stop") {
@@ -91,18 +93,18 @@ function post(path, data, done, atOnce, again) {
         if (!alike.asked) confirmFirst(answer.ask.title, answer.ask.lines, answer.ask.yes, () => again(answer.ask.lights));     // once for a double tap
         alike.asked = true;
       }
-      else if (!response.ok) toast(answer.error || "That did not work.");
+      else if (!response.ok) failed(answer.error || "That did not work.");
       else {
         good = answer;
         if (done) toast(done(answer));
       }
     } catch {
-      if (!mine || mine.has(ends)) toast("The add-on did not answer.");
+      if (!mine || mine.has(ends)) failed("The add-on did not answer.");
     }
     clearTimeout(timer);
     mine?.delete(ends);
     if (again && !--alike.left) questions.delete(key);
-    busy--;
+    busy -= weight;
     epoch++;
     revision = "";
     return good;
@@ -158,7 +160,8 @@ const act = {
   bridge: data => post("bridge", data, () => "Saved in the add-on."),
   same: (pairs, same, confirm) => post("same", {pairs, same, ...confirm && {confirm}}, () => same ? "Now listed as one lamp." : same === false ? "Now listed as separate lamps." : "Undone.",
     false, confirm => act.same(pairs, same, confirm)),
-  way: (lamp, way) => post("way", {lamp, way}, () => "Saved in the add-on."),
+  sender: (lamp, bridge, failed) => post("lamp/sender", {lamp, bridge}, null, true, null, failed),
+  automatic: (lamp, failed) => post("way", {lamp, way: null}, null, true, null, failed),
 };
 
 // -- drawing --------------------------------------------------------------------------------------------------------------

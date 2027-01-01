@@ -133,6 +133,9 @@ fastcon:
         object_id: !lambda return light.object_id;
         group: !lambda 'return std::string(light.group ? "true" : "false");'
         light_ids: !lambda return light.light_ids;
+        # Which of two linked bridges sends its commands: this, other, or nothing if that can't be chosen, and then why.
+        send_from: !lambda return light.send_from;
+        send_from_why: !lambda return light.send_from_why;
   # Readback (off by default): this bridge asks the lamps of its lights for their state, once a command has settled and
   # a few lamps in turn while nothing else happens. Pauses while a bridge link is up. Not tested on hardware yet.
   # readback:
@@ -251,6 +254,15 @@ api:
       light_ids: int[]
     then:
     - lambda: id(fastcon_controller).lamp_report(light_ids);
+  # Two linked bridges: which one sends this light's commands from now on. from: "this" bridge, the "other" one, or
+  # "default" = send_from in the YAML. Kept over a restart. Answers with an esphome.fastcon_light_entity event; a
+  # refusal (no second bridge, a brightness-only lamp) is in the log. Nothing is sent to the lamp.
+  - action: fastcon_send_from
+    variables:
+      light_id: int
+      from: string
+    then:
+    - lambda: id(fastcon_controller).send_from(light_id, from);
   # Per-light link statistics (RAM only): one LINK log line and one esphome.fastcon_link_stats event per light.
   # An empty light_ids list reports every tracked light.
   - action: fastcon_link_stats

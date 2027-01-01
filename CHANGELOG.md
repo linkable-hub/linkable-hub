@@ -47,6 +47,9 @@ Experimental features that live on unreleased branches are listed once they reac
   second bridge send its commands; if the link is down, the first one does. The default is as before. When both bridges
   send to one lamp, it can ignore a command now and then. Tried with two bridges and five lamps. See
   [the documentation](docs/BRIDGE_LINK.md#lights-that-send-from-the-second-bridge).
+- **Choose the sending bridge in the add-on.** With two linked bridges you pick for each lamp which one sends, without changing the YAML or
+  flashing again. The bridge remembers it. For your own automations there is the action `fastcon_send_from`. Update the primary bridge first.
+  Tested with made-up lamps only, not on real bridges yet. See [the documentation](docs/BRIDGE_LINK.md#change-it-without-a-new-build).
 - **FastCon: confirmed commands for the light of a single lamp (`confirm: true`, needs `delivery:`).** The bridge asks the
   lamp whether it shows the last change and sends it again if not, as it already does for groups and `fastcon_lamp_set`. For
   lamps that miss a lot there is a new setting, `fast_max_gap`, for more tries. Also with `delivery:`: silent lamps take
@@ -68,6 +71,9 @@ Experimental features that live on unreleased branches are listed once they reac
   from another FastCon component, no app or no ESP32.
 
 ### Changed
+- **Add-on: Groups, Effects and the page of a lamp are much shorter.** A group is one row with On and Off; its lamps are behind an arrow. On Effects the
+  chosen lamps shrink to one line, and speed, Start and Stop stay at the bottom of the screen. On a lamp's page, one card has all controls, one button asks the lamp, and
+  only known facts have a line of their own. On and Off are one control that marks what the light shows, also under Lights.
 - **`melk` is now called `elk_bledom`,** after the family of lamps that MELK belongs to. Configs with the old name keep working
   unchanged, and entities keep their IDs; ESPHome shows one line about the new name. Actions and events in Home Assistant are
   still called `melk_...`. New: the log tag, the line `protocol:` in self-test reports, and the example files
@@ -78,6 +84,8 @@ Experimental features that live on unreleased branches are listed once they reac
   effects on the first press. See [Flashing lights](README.md#flashing-lights).
 
 ### Fixed
+- **Add-on: a lamp's page no longer says "what was asked for" when nothing was asked there.** The bridge compares the lamp with its own last command, which can
+  come from Home Assistant or from before a restart. The page now says "what its bridge expects" then.
 - **Add-on: a slow answer no longer holds up your next command.** Each command waited until the page had the new state, up to
   10 seconds if that answer got stuck. Also: a long bridge name without spaces no longer makes pages scroll sideways.
 - **Small fixes.** The add-on reads the light numbers that newer Home Assistant versions store differently: also for lights
@@ -91,6 +99,8 @@ Experimental features that live on unreleased branches are listed once they reac
   at once.
 - **FastCon with `delivery:`: a lamp command given from inside another event could count as failed at once,** for example from an
   automation that runs when a lamp is identified. The lamp still got it once, but no resends.
+- **FastCon with `delivery:`: a light show at the wrong moment could make a command fail at once.** It happened when a show began or ended
+  just as the command was sent or right after pairing: its age was counted as 49 days. Now a show and pairing take no time from a command.
 - **FastCon: a light could stay wrong after a restart if an action commanded its lamp first.** `fastcon_lamp_set` and other actions
   don't change the light in Home Assistant, but the bridge took the lamp's state as known and no longer asked. Now it still asks.
 
