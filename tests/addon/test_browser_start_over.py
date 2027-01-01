@@ -15,6 +15,7 @@ from playwright.sync_api import expect
 class StartOver(unittest.TestCase):
     setUpClass = classmethod(base.Browser.setUpClass.__func__)
     serve, open, tearDown, sent = base.Browser.serve, base.Browser.open, base.Browser.tearDown, base.Browser.sent
+    message = getattr(base.Browser, "message", None)                     # open() uses it where the base class has it
 
     def setUp(self):
         self.serve(self.newer)

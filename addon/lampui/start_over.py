@@ -29,7 +29,8 @@ class StartOver:
     def __init__(self, hub):
         self.hub = hub
         self.secret = secrets.token_bytes(32)    # for mark(). New with every start: a backup from before does not count
-        self.fresh = set()                       # bridges that were added, or got numbers from a backup, since the start: see settle_numbers()
+        self.fresh = set()                       # bridges that were added since the start: see settle_numbers()
+        self.restored = {}                       # light -> the number it got from a backup since the start
 
     # -- the bridges of the page ---------------------------------------------------------------------------------------
 
@@ -63,10 +64,11 @@ class StartOver:
 
     def settle_numbers(self, bridge=None):
         """Two lights of one bridge never have the same number. Whoever types one is told so. A number that was saved before its bridge was added could not
-        be checked then, so it goes now, or when the bridge tells its own numbers."""
+        be checked then, so it goes now, or when the bridge tells its own numbers. The same for one from a backup. All others are the user's, and stay."""
         there, store = self.hub.world, self.hub.store
-        some = self.fresh & ({bridge} if bridge else set(there.bridges))
-        typed = [i for i in store["numbers"] if i in there.lamps and there.lamps[i]["device_id"] in some and there.kind(i, store) != "group"] if some else []
+        some = {bridge} if bridge else set(there.bridges)
+        typed = [i for i, n in store["numbers"].items() if i in there.lamps and (at := there.lamps[i]["device_id"]) in some
+                 and (at in self.fresh or self.restored.get(i) == n) and there.kind(i, store) != "group"] if self.fresh or self.restored else []
         typed.sort(key=lambda i: there.reported_number(i, store) == store["numbers"][i])                 # those that the bridge does not confirm go first
         while double := next((i for i in typed if there.number_taken(i, store["numbers"][i], store)), None):
             typed.remove(double)
@@ -148,7 +150,7 @@ class StartOver:
         store.data = {k: type(v)() for k, v in EMPTY.items()}
         store["bridges"].update(dict.fromkeys([*old["bridges"], *there.bridges, *there.found], REMOVED))
         self._all_or_nothing(old, () if keep_networks else (hub.networks.forget_all,), hub.picture.remove)
-        for memory in (hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles):
+        for memory in (hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles, self.restored):
             memory.clear()
         hub.pairing.session = None                                       # an ended one, or check() had said no
         hub.see_again()
@@ -206,7 +208,8 @@ class StartOver:
         self._put_numbers(wanted, old["numbers"])
         count = len(hub.networks.all())
         self._all_or_nothing(old, (lambda: hub.networks.add_again(found.networks),), lambda: found.picture and hub.picture.save(*found.picture))
-        self.fresh.update(there.bridges)                                 # what they tell from now on may still say that a number is taken
+        # What a bridge tells from now on may still say that a number is taken. One that was there before is not from the backup.
+        self.restored.update({i: n for i, n in wanted.items() if store["numbers"].get(i) == n != old["numbers"].get(i)})
         hub.see_again()
         LOG.info("restored a backup with %d networks, %d of them new", len(found.networks), len(hub.networks.all()) - count)
         there = hub.world

@@ -54,7 +54,8 @@ The page shows and commands only the bridges you added, and their lamps.
 - Only an added bridge gets a new key. While you [change the key](#change-the-key), the page names the bridges that aren't added, and says so when a lamp
   of that network was paired there. Add such a bridge first. You can't take a bridge off the page until the change is over.
 - With more than two linked bridges, the add-on can't tell which ones belong together, added or not. It then treats each one alone, so
-  a lamp that two of them reach is there twice. You can say "These are the same lamp".
+  a lamp that two of them reach is there twice. You can say "These are the same lamp". Only for a free lamp number it looks at every bridge that may be
+  linked to this one: a number that is in use there isn't free here either.
 
 ## Backup and start over
 
@@ -74,8 +75,9 @@ Open Bridges, "Backup and start over". It empties the page, so that you can add 
   that the add-on started the effect.
 - Not while you change a key or pair a lamp.
 - Restore shows what is in the file first. It replaces what you set for the same lights since; the rest stays. A saved network stays as it is now.
-  Two lights of one bridge never get the same number: then the typed one is left out, and the page says how many. If you restore before you add a bridge,
-  this is checked when you add it, and when it tells its numbers a moment later.
+  Two lights of one bridge never get the same number from it: then the one in the file is left out, and the page says how many. If you restore before you
+  add a bridge, this is checked when you add it, and when it tells its numbers a moment later. A number that you had typed yourself and that isn't
+  in the file stays.
 - Signals and what lamps told are in the file but aren't restored: the bridges tell it again.
 - The events for the [support bundle](#support-bundle) aren't in the file, and starting over keeps them.
 - If you go back to an older version of the add-on, it shows all bridges again and forgets which ones you had removed.
@@ -278,7 +280,8 @@ Not tried with a real lamp yet. It needs a bridge with the FastCon pairing actio
 
 1. Reset the lamp: delete it in the BRMesh app, then turn its power off and leave it off. A new lamp needs no reset. Close the app.
 2. Choose the bridge, the network whose key it uses, and a free number. The add-on cannot check which key a bridge uses.
-   It refuses a number that this bridge or its linked partner uses: once one of them has paired a lamp in a network, all numbers of that network.
+   It refuses a number that this bridge or its linked partner uses (with more than two linked bridges: any that may be linked to it). Once one of them
+   has paired a lamp in a network, that means all numbers of that network.
    If another network has the number and the add-on does not know which bridge reaches that lamp, it only warns.
 3. Search, then switch the lamp on: it may answer only for a short time after that. The search lists the lamps that answer and pairs none.
 4. Turn the lamp off again. Pick it in the list, name it and confirm, then switch it on. Only that lamp is paired. A new network is saved only now, not by the search.

@@ -166,7 +166,9 @@ class Store:
         if self.path:
             new = self.path.with_suffix(".new")
             try:
-                new.write_text(json.dumps(self.data), encoding="utf-8")
+                new.unlink(missing_ok=True)              # like the networks: only the add-on can read it
+                with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+                    file.write(json.dumps(self.data))
                 os.replace(new, self.path)
             except OSError as err:
                 LOG.warning("settings cannot be saved: %s", type(err).__name__)

@@ -349,7 +349,7 @@ class NotAdded(Case):
         self.assertEqual(hub.rekey._paired(hub.networks.get(other), NORTH), {3})
         for sensors in hub.world.sensors.values():                                                # now without the link
             sensors.pop("Bridge link", None)
-        hub.world.found[SOUTH]["link"] = False
+        hub.world.linked.clear()
         hub.world.lamps["light.x"] = {"entity_id": "light.x", "device_id": NORTH, "unique_id": "x"}
         hub.store["numbers"]["light.x"] = 3
         self.assertEqual(hub.rekey.reach(self.network), set())

@@ -92,9 +92,9 @@ class Pairing:
         return self.session is not None and self.session.state in ACTIVE and self.session.bridge == bridge
 
     def used_at(self, bridge):
-        """Lamp numbers this bridge or its partner is known to use, whatever network they are in."""
+        """Lamp numbers this bridge or one it may be linked to is known to use, whatever network they are in."""
         there, store = self.hub.there(), self.hub.store
-        bridges = self._reach(bridge)
+        bridges = self._may_reach(bridge)
         used = {number for number, _ in self._saved_at(bridges)}
         used |= {n for i, l in there.lamps.items() if l["device_id"] in bridges for n in there.numbers(i, store)}      # typed by the user, or told by the bridge
         for b in bridges:
@@ -114,6 +114,12 @@ class Pairing:
             partners.update({bridge: now, now: bridge})
             self.hub.store.dirty = True
         return [bridge, partners[bridge]] if bridge in partners else [bridge]
+
+    def _may_reach(self, bridge):
+        """For numbers only: these bridges and every added one that can be the other end of the link. With more than two linked bridges nobody knows which
+        one it is, and a number that is taken there may be taken here."""
+        there = self.hub.there()
+        return list(dict.fromkeys([*self._reach(bridge), *(b for b in there.ends(bridge) if b in there.bridges)]))
 
     def forget_wrong_partners(self):
         """A remembered pair does not count any more when both bridges still have a link, and nobody can say now that it is the one between them."""
@@ -164,7 +170,7 @@ class Pairing:
             return f"Number {number} may belong to a lamp whose pairing had no clear end. Choose another number."
         if old and (device_id is None or old.lamp.device_id != device_id):
             return f"Number {number} may still be in use by the lamp that had it ({old.lamp.name}). Choose a free number."
-        others = {n for n, d in self._saved_at(self._reach(bridge)) if d != device_id}
+        others = {n for n, d in self._saved_at(self._may_reach(bridge)) if d != device_id}
         if number in others | self.used_at(bridge) - mine:
             return f"Number {number} is in use on this bridge. Choose a free number."
         return None
@@ -172,6 +178,8 @@ class Pairing:
     def still_used(self, network, number, bridge):
         """Why a number that was freed in this network cannot be given to a lamp yet, or None: {"why": a word, "names": of networks}."""
         hub, there, bridges = self.hub, self.hub.world, self.hub.near(bridge)
+        if there and bridges is not None:
+            bridges = bridges | set(self._may_reach(bridge))
         others = hub.sharing(number, network.id, bridges)
         if number in network.unsure:
             return {"why": "doubt", "names": []}
@@ -520,7 +528,7 @@ class Pairing:
         for b in there.bridges:
             if there.own_radio(b):               # this computer's Bluetooth cannot pair
                 continue
-            used, near = self.used_at(b), self._reach(b)
+            used, near = self.used_at(b), self._may_reach(b)
             unnumbered = sum(l["device_id"] in near and not there.numbers(i, self.hub.store) and there.kind(i, self.hub.store) != "group"
                              for i, l in there.lamps.items())
             bridges.append({"id": b, "name": there.bridge_name(b), "problem": self.bridge_problem(b), "used": sorted(used),

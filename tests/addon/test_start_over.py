@@ -333,7 +333,77 @@ class Linked(unittest.IsolatedAsyncioTestCase):
         raw = newer(FIXTURE)
         raw["settings"]["partners"] = dict(pair)
         raw["entities"] = [e for e in raw["entities"] if e.get("original_name") != "Bridge link" or e["device_id"] != SOUTH]
-        self.assertEqual(hubs.FixtureHub(Store(), raw, "garden").store["partners"], pair)
+        raw["settings"]["reports"] = {f"{SOUTH}/79": {"verdict": "confirmed", "signal": -50, "best": -50, "by": "this", "questions": 1, "answers": 1, "heardAt": 5, "at": 5}}
+        hub = hubs.FixtureHub(Store(), raw, "garden")
+        self.assertEqual(hub.store["partners"], pair)
+        self.assertIn(79, hub.pairing.used_at(NORTH))
+
+    async def test_numbers_of_any_possible_other_end_are_taken(self):
+        """Nobody knows which one it is, so a number that is in use at one of them is not free. For everything else each bridge stays alone."""
+        for settings in ({}, {"partners": {NORTH: SOUTH, SOUTH: NORTH}}):
+            with self.subTest(settings=settings):
+                hub = linked({**settings, "numbers": {"light.south_1": 78}, "reports": {f"{SOUTH}/79": {
+                    "verdict": "confirmed", "signal": -50, "best": -50, "by": "this", "questions": 1, "answers": 1, "heardAt": 5, "at": 5}}})
+                garden = hub.networks.get(hub.networks.add("Garden", KEY))
+                hub.networks.add("Shed", bytes(4), [Lamp(77, "Far", device_id="be284a000055", bridge=SOUTH)])
+                house = hub.networks.get(hub.networks.add("House", b"abcd", [Lamp(77, "Own", device_id="be284a000001"), Lamp(76, "Own too", device_id="be284a000002")]))
+                self.assertIsNone(hub.pairing.number_problem(NORTH, house, 76, "be284a000002"))
+                self.assertIn("on this bridge", hub.pairing.number_problem(NORTH, house, 77, "be284a000001"))      # its own number, but Far has it too
+                taken = lambda bridge: [n for n in (76, 77, 78, 79) if hub.pairing.number_problem(bridge, garden, n)]
+                self.assertEqual([(b, taken(b)) for b in (NORTH, EAST, WEST)], [(NORTH, [77, 78, 79]), (EAST, [77, 78, 79]), (WEST, [])])      # West has the same role as South
+                self.assertLessEqual({77, 78, 79}, hub.pairing.used_at(NORTH))
+                view = {b["id"]: b["used"] for b in hub.pairing.view()["bridges"]}
+                self.assertEqual([n for n in view[NORTH] if n > 70], [77, 78, 79])
+                why = lambda bridge, n: (hub.pairing.still_used(garden, n, bridge) or {}).get("why")
+                self.assertEqual([why(NORTH, n) for n in (76, 77, 78)], [None, "network", "light"])
+                self.nobody_is_a_pair(hub)
+                unknown = lambda: next(b["unnumbered"] for b in hub.pairing.view()["bridges"] if b["id"] == NORTH)
+                before = unknown()
+                del hub.store["numbers"]["light.south_1"]
+                told_of = hub.world._told_keys(SOUTH, hub.world._ref(hub.world.lamps["light.south_1"], hub.world.bridges[SOUTH]))
+                for key in told_of:
+                    hub.store["entities"].pop(key, None)
+                self.assertEqual(unknown() - before, 1)
+                hub.store["numbers"]["light.south_1"] = 78
+                hub.start_over.remove(SOUTH)                                                       # only added ones: pairing is refused now anyway
+                self.assertEqual(taken(NORTH), [])
+                self.assertIsNone(why(NORTH, 78))
+
+    async def test_a_sensor_that_is_switched_off(self):
+        """The link goes on. So the two others of four are no pair, and two bridges stay one."""
+        def off(raw, bridges):
+            for row in raw["entities"]:
+                if row.get("original_name") == "Bridge link" and row["device_id"] in bridges:
+                    row["disabled_by"] = "user"
+        for bridges in ((SOUTH, EAST), (EAST, WEST), (SOUTH, WEST)):
+            for removed in ((), (EAST,)):
+                raw = newer(FIXTURE)
+                four(raw)
+                off(raw, bridges)
+                hub = hubs.FixtureHub(Store(), raw, "garden")
+                for bridge in removed:
+                    hub.start_over.remove(bridge)
+                self.nobody_is_a_pair(hub)
+        for bridges in ((), (NORTH,), (SOUTH,), (NORTH, SOUTH)):
+            raw = newer(FIXTURE)
+            off(raw, bridges)
+            hub = hubs.FixtureHub(Store(), raw, "garden")
+            self.assertEqual([hub.world.network(b) for b in (NORTH, SOUTH)], [[NORTH, SOUTH], [SOUTH, NORTH]])
+            hub.start_over.remove(SOUTH)
+            self.assertTrue(hub.world.apart(NORTH)["sure"])
+
+    async def test_actions_that_are_another_bridges_by_name(self):
+        """Saved when North had no name that told. Its name does not tell now either, and the actions are those of South."""
+        south = "ble_bridge_south"
+        for name, saved, wanted in (("Old one", south, None), ("Old one", "other_prefix", "other_prefix"), ("BLE Bridge North", south, "ble_bridge_north")):
+            raw = newer(FIXTURE)
+            next(d for d in raw["devices"] if d["id"] == NORTH)["name"] = name
+            raw["devices"].append({"id": "dev-old-board", "name": "Other prefix"})                     # a board that is switched off has no actions, so its name takes nothing away
+            raw["entities"].append({"entity_id": "sensor.old", "original_name": "Old", "device_id": "dev-old-board", "platform": "esphome", "disabled_by": "device"})
+            raw["esphome_services"]["other_prefix_fastcon_query_state"] = {}
+            raw["settings"]["prefixes"] = {NORTH: saved}
+            prefix = hubs.FixtureHub(Store(), raw, "garden").world.prefix
+            self.assertEqual((prefix.get(NORTH), prefix[SOUTH]), (wanted, south))
 
     async def test_who_may_be_the_other_end(self):
         def apart(change=lambda raw: None, removed=(SOUTH,)):
@@ -385,7 +455,8 @@ class Over(unittest.IsolatedAsyncioTestCase):
     async def test_nothing_is_left_in_memory(self):
         """What was found out about lights, handles of lamps that asked to be let in, and a pairing that is over."""
         hub = home()
-        memories = [hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles]
+        memories = [hub.asking, hub.told, hub.missed, hub.changes, hub.listed, hub.quieted, hub.quieting, hub.woken, hub.offers.handles,
+                    hub.start_over.restored]
         mark = hub.start_over.contents()[0]
         for memory in memories:
             memory.add("x") if isinstance(memory, set) else memory.update(x=5)
@@ -540,18 +611,19 @@ class Over(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(hub.store["numbers"], left)
 
     async def test_a_number_that_the_light_has_anyway_is_not_left_out(self):
-        """The bridge says it, and the wrong one that another light had goes."""
+        """The bridge says it. The wrong one that another light had is not from the backup, so it stays."""
         hub = home({"numbers": {"light.oak_10": 10}})
         found = backup.read(backup.write(*hub.start_over.contents()[1]))
         hub.store["numbers"].clear()
         hub.store["numbers"]["light.strip"] = 10
         self.assertEqual(hub.start_over.restore(found), 0)
-        self.assertEqual((hub.store["numbers"], hub.world.number("light.oak_10", hub.store)), ({}, 10))
+        self.assertEqual((hub.store["numbers"], hub.world.number("light.oak_10", hub.store)), ({"light.strip": 10}, 10))
 
     async def test_what_a_bridge_tells_after_a_restore(self):
         hub = home({"numbers": {"light.strip": 10}})
         data = hub.start_over.contents()[1]
         hub.store["entities"].clear()
+        hub.store["numbers"].clear()
         self.assertEqual(hub.start_over.restore(backup.read(backup.write(*data))), 0)
         hub.on_event("esphome.fastcon_light_entity", told(NORTH, "oak_10", "10")["data"], 5)
         self.assertEqual(hub.store["numbers"], {})
@@ -562,6 +634,26 @@ class Over(unittest.IsolatedAsyncioTestCase):
         hub.see_again()
         hub.on_event("esphome.fastcon_light_entity", told(NORTH, "oak_10", "10")["data"], 5)
         self.assertEqual(hub.store["numbers"], {"light.strip": 10})
+
+    async def test_a_restore_judges_only_its_own_numbers(self):
+        """Strip has a number that the bridge gives to Oak 10. That was so before the restore, so it stays, also when the bridge tells again."""
+        tell = lambda hub: hub.on_event("esphome.fastcon_light_entity", told(NORTH, "oak_10", "10")["data"], 5)
+        for numbers in ({}, {"light.oak_2": 2}, {"light.strip": 10}):                              # what is in the backup
+            hub = home({"numbers": dict(numbers)})
+            found = backup.read(backup.write(*hub.start_over.contents()[1]))
+            hub.store["numbers"].clear()
+            hub.store["numbers"]["light.strip"] = 10
+            self.assertEqual(hub.start_over.restore(found), 0)
+            tell(hub)
+            self.assertEqual(hub.store["numbers"], {**numbers, "light.strip": 10})
+        hub = home({"numbers": {"light.strip": 10}})
+        data = hub.start_over.contents()[1]
+        hub.store["entities"].clear()
+        hub.store["numbers"].clear()
+        self.assertEqual(hub.start_over.restore(backup.read(backup.write(*data))), 0)
+        hub.store["numbers"]["light.strip"] = 11                                                   # typed after the restore: not from the backup any more
+        hub.on_event("esphome.fastcon_light_entity", told(NORTH, "oak_10", "11")["data"], 5)
+        self.assertEqual(hub.store["numbers"], {"light.strip": 11})
 
     async def test_restore_leaves_bluetooth_lights_alone(self):
         """Their numbers are in their IDs. A number for one can only be from another home."""
@@ -720,6 +812,21 @@ class Over(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((hub.view()["lamps"], hub.store["numbers"]), ([], MINE["numbers"]))
         hub.start_over.add([NORTH, SOUTH])
         self.assertEqual(hub.view()["lamps"][0]["typedNumber"], 1)
+
+
+class Saved(unittest.TestCase):
+    def test_only_the_add_on_can_read_the_settings(self):
+        """Also a file from an older version, and with a half-written one still there."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "saved.json"
+            for p in (path, path.with_suffix(".new")):
+                p.write_text("{}", encoding="utf-8")
+                p.chmod(0o664)
+            store = Store(path)
+            store["numbers"]["light.oak_1"] = 7
+            self.assertTrue(store.save())
+            self.assertEqual((path.stat().st_mode & 0o777, os.listdir(folder)), (0o600, ["saved.json"]))
+            self.assertEqual(Store(path)["numbers"], {"light.oak_1": 7})
 
 
 class File(unittest.TestCase):

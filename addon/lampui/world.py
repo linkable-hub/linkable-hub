@@ -217,10 +217,14 @@ class World:
         esphome = [e for e in entities if e.get("platform") == "esphome" and not e.get("disabled_by") and e.get("device_id")]
         marked = {e["device_id"] for e in esphome if e.get("original_name") in BRIDGE_SENSORS}
         with_entities = {e["device_id"] for e in esphome}
+        # Also with a sensor that is switched off in Home Assistant: the link itself goes on
+        self.linked = {e["device_id"] for e in entities if e.get("platform") == "esphome" and e.get("original_name") == "Bridge link" and e.get("device_id")}
+        named = {slug(d.get("name")) for d in devices if d["id"] in with_entities}
         for device in devices:
             key = device["id"]
             name = slug(device.get("name"))
-            prefix = name if name in found else chosen.get(key) if chosen.get(key) in found else None
+            kept = chosen.get(key)                               # from when its name did not tell. By now it can be the name of another bridge
+            prefix = name if name in found else kept if kept in found and kept not in named else None
             if key in marked or (key in with_entities and prefix):
                 self.bridges[key] = device
                 self.sensors[key] = {}
@@ -259,7 +263,7 @@ class World:
         own = self.own_radio(bridge)
         lamps = [i for i, l in self.lamps.items() if l["device_id"] == bridge]
         sensors = self.sensors.pop(bridge)
-        self.found[bridge] = {"device": self.bridges.pop(bridge), "bluetooth": own, "lamps": len(lamps), "link": "Bridge link" in sensors, "role": self._role(bridge),
+        self.found[bridge] = {"device": self.bridges.pop(bridge), "bluetooth": own, "lamps": len(lamps), "role": self._role(bridge),
                               "entities": [*sensors.values(), *lamps]}
         for i in lamps:
             del self.lamps[i]
@@ -455,7 +459,7 @@ class World:
 
     def apart(self, device_id):
         """{"names": of the bridges that the user has not added and that can be the other end of this one's link, "sure": whether it is that one}, or None."""
-        names = sorted(self.found_name(b) for b in self._ends(device_id) if b in self.found)
+        names = sorted(self.found_name(b) for b in self.ends(device_id) if b in self.found)
         return {"names": names, "sure": self.other_end(device_id) is not None} if names else None
 
     def found_name(self, device_id):
@@ -494,10 +498,11 @@ class World:
         return other if other in self.bridges else None
 
     def links(self):
-        """Every bridge with a link -> its role, or None. Also those that are not added: a link does not end when the user removes a bridge from the page."""
-        return {**{b: self._role(b) for b in self.bridges if self.has_link(b)}, **{b: f["role"] for b, f in self.found.items() if f["link"]}}
+        """Every bridge with a link -> its role, or None. Also those that are not added, or whose sensor of the link is switched off: a link does not end
+        when the user removes a bridge from the page."""
+        return {**{b: self._role(b) for b in self.bridges if b in self.linked}, **{b: f["role"] for b, f in self.found.items() if b in self.linked}}
 
-    def _ends(self, device_id):
+    def ends(self, device_id):
         """The bridges that can be the other end of this one's link."""
         links = self.links()
         return [b for b, role in links.items() if b != device_id and (None in (role, links[device_id]) or role != links[device_id])] if device_id in links else []
@@ -505,7 +510,7 @@ class World:
     def other_end(self, device_id):
         """The one that surely is, added or not. A bridge does not tell which one it is linked to, so with more than two linked bridges, or two
         in the same role, nobody can say."""
-        ends = self._ends(device_id)
+        ends = self.ends(device_id)
         return ends[0] if ends and len(self.links()) == 2 else None
 
     def _role(self, device_id):
