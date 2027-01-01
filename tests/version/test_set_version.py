@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory() as d:
     set_version(root, "9.1.0-beta.1", "2026-01-02")
     assert problems(root, "v9.1.0-beta.1", "beta") == [] and "main has releases only" in problems(root, branch="main")[0]
     assert "\nname: LinkaBLE Hub (beta)\n" in (root / "repository.yaml").read_text(encoding="utf-8")
-    assert "@v9.1.0-beta.1\n" in (root / "README.md").read_text(encoding="utf-8")
+    assert "@beta\n" in (root / "README.md").read_text(encoding="utf-8")
     assert all("linkable-hub%23beta)" in (root / path).read_text(encoding="utf-8") for path in ("README.md", "addon/DOCS.md"))
     assert notes(log.read_text(encoding="utf-8"), "9.1.0-beta.1") == "- New lamp."
     commit("beta 1")
@@ -102,6 +102,7 @@ with tempfile.TemporaryDirectory() as d:
 
     # The release: plain name on beta, then beta into main without a conflict, then the next beta.
     set_version(root, "9.1.0", "2026-01-05")
+    assert "@v9.1.0\n" in (root / "README.md").read_text(encoding="utf-8")
     assert problems(root, "v9.1.0", "main") == [] and notes(log.read_text(encoding="utf-8"), "9.1.0") == "- New lamp."
     commit("9.1.0")
     git("checkout", "-q", "main")

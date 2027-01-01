@@ -35,7 +35,8 @@ def order(version):
 def marks(version):
     """What differs between a beta and a release. File: (pattern, what the part between its two groups has to be)."""
     name = "LinkaBLE Hub (beta)" if is_beta(version) else "LinkaBLE Hub"
-    pin = (r"(linkable-hub/linkable-hub@v)(?P<is>[\w.-]*\w)()", version)   # the firmware people are told to use
+    # The firmware people are told to use. A beta is often not tagged, so there it is the branch.
+    pin = (r"(linkable-hub/linkable-hub@)(?P<is>[\w.-]*\w)()", "beta" if is_beta(version) else f"v{version}")
     # The button and the address that add the add-on: what somebody reads on the beta branch leads to the beta.
     button = (r"(repository_url=https%3A%2F%2Fgithub\.com%2Flinkable-hub%2Flinkable-hub)(?P<is>[^)\s]*)(\))", "%23beta" if is_beta(version) else "")
     return {
@@ -85,7 +86,7 @@ def problems(root, tag=None, branch=None):
         for pattern, value in wanted:
             theirs = [m["is"] for m in re.finditer(pattern, text, re.M)]
             if set(theirs) != {value}:
-                what = "version" if value == ours else "name"
+                what = "version" if value in (ours, f"v{ours}", "beta") else "name"
                 out.append(f"{path}: {what} {', '.join(sorted(set(theirs))) or None}, but {VERSION_H} says {ours}, so it should be {value or 'empty'}")
     if tag is not None and tag.removeprefix("v") != ours:
         out.append(f"tag {tag}: {VERSION_H} says {ours}")
