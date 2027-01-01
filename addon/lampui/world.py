@@ -182,7 +182,7 @@ class World:
 
     def __init__(self, devices, entities, states, areas, services, scripts=None, show_prefix="", prefixes=None, added=None, removed=None):
         """services: names in the esphome domain. scripts: script name -> {"description": ...}, if known.
-        added: device id -> "added" or "removed" (store.py); without it every bridge counts as added.
+        added: device id -> "added", "waiting" or "removed" (store.py); without it every bridge counts as added.
         removed: what the user has removed from the app (removal.py)."""
         self.areas = {a["area_id"]: a["name"] for a in areas}
         self.services = frozenset(services)
@@ -259,7 +259,7 @@ class World:
 
     def _is_added(self, bridge, added):
         """The lights of this computer's Bluetooth are the add-on's own, because the user turned that on: they count until the user removes them."""
-        return not added or added.get(bridge) == "added" or bridge not in added and self.own_radio(bridge)
+        return not added or added.get(bridge) in ("added", "waiting") or bridge not in added and self.own_radio(bridge)
 
     @property
     def every(self):

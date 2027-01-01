@@ -217,7 +217,15 @@ class Adopted(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((hub.view()["bridges"], names(hub.view()["found"])), ([], {NORTH, SOUTH, "dev-own"}))
         hub.start_over.add(["dev-own"])
         self.assertIn("light.own", hub.world.bluetooth)
-
+        found = backup.read(backup.write(*hub.start_over.contents()[1]))                           # an import adds them too, where they are
+        self.assertEqual(found.bridges, {"dev-own": ""})
+        hub.start_over.remove("dev-own")
+        hub.start_over.restore(found)
+        self.assertIn("light.own", hub.world.bluetooth)
+        other = home()                                                                             # elsewhere nobody waits for them: they come with the option
+        self.assertEqual(other.start_over.summary(found)["bridges"], {"here": [], "missing": []})
+        other.start_over.restore(found)
+        self.assertNotIn("dev-own", other.store["bridges"])
 
     async def test_what_an_update_can_know_a_bridge_from(self):
         """One that is missing at that moment counts, whatever table has it. A light in the same tables is no bridge."""
@@ -523,7 +531,7 @@ class Over(unittest.IsolatedAsyncioTestCase):
                     left.pop()
                     real(*args)
                 with self.subTest(step), mock.patch("lampui.store.os.replace", once), mock.patch.object(hub.networks, "_save", side_effect=NotSaved("no")), \
-                        self.assertRaisesRegex(NotSaved, "Save a backup now"):
+                        self.assertRaisesRegex(NotSaved, "Export your config now"):
                     run()
                 self.assertEqual((hub.store.data, hub.networks.all(), hub.picture.data), (data, saved, jpeg))
                 self.assertTrue(hub.store.dirty)                                                   # it is tried again
@@ -538,7 +546,7 @@ class Over(unittest.IsolatedAsyncioTestCase):
             if len(times) > 1:
                 raise NotSaved("no")
             real(*args)
-        with mock.patch.object(hub.networks, "_save", save), mock.patch.object(hub.picture, "remove", side_effect=OSError), self.assertRaisesRegex(NotSaved, "Save a backup now"):
+        with mock.patch.object(hub.networks, "_save", save), mock.patch.object(hub.picture, "remove", side_effect=OSError), self.assertRaisesRegex(NotSaved, "Export your config now"):
             hub.start_over.clear(mark, False)
         self.assertEqual((hub.networks.all(), hub.store["numbers"]), (saved, MINE["numbers"]))
 
@@ -588,21 +596,18 @@ class Over(unittest.IsolatedAsyncioTestCase):
 
     async def test_numbers_that_wait_for_their_bridge(self):
         """Nobody could check them before the bridge was added, or told its own numbers."""
-        def start():
+        def start(before=lambda hub: None):
             hub = home({"numbers": {"light.strip": 10, "light.oak_2": 2}})                         # the bridge says that Oak 10 has the 10
             text = json.loads(backup.write(*hub.start_over.contents()[1]))
             hub.start_over.clear(hub.start_over.contents()[0], True)
-            self.assertEqual(hub.start_over.restore(backup.read(json.dumps(text))), 0)
-            self.assertEqual(hub.store["numbers"], {"light.strip": 10, "light.oak_2": 2})
+            before(hub)
+            self.assertEqual(hub.start_over.restore(backup.read(json.dumps(text))), 0)             # this adds the bridges
             return hub
         hub = start()
-        self.assertEqual(hub.start_over.add([NORTH]), 0)                                           # it has not told yet
+        self.assertEqual(hub.store["numbers"], {"light.strip": 10, "light.oak_2": 2})              # North has not told yet
         hub.on_event("esphome.fastcon_light_entity", told(NORTH, "oak_10", "10")["data"], 5)
         self.assertEqual(hub.store["numbers"], {"light.oak_2": 2})
-        hub = start()
-        hub.store["entities"][f"{NORTH}/name/0/x"] = {"group": False, "lights": [1]}
-        hub.store["numbers"]["light.oak_10"] = 10                                                  # two typed ones: the bridge confirms neither
-        self.assertEqual(hub.start_over.add([NORTH]), 1)
+        hub = start(lambda hub: hub.store["numbers"].update({"light.oak_10": 10}))                 # two typed ones: the one of the file counts
         self.assertEqual(sorted(hub.store["numbers"].values()), [2, 10])
 
     async def test_which_typed_number_goes(self):
@@ -724,12 +729,12 @@ class Over(unittest.IsolatedAsyncioTestCase):
         hub.start_over = type(hub.start_over)(hub)                                                # a restart
         self.assertNotEqual(hub.start_over.mark(), earlier)                                       # so the mark cannot be used to try out keys
         for mark in ("", "0" * 64, earlier):
-            with self.assertRaisesRegex(NotSaved, "Make a new one"):
+            with self.assertRaisesRegex(NotSaved, "Export it again"):
                 hub.start_over.clear(mark, True)
         for change in (lambda: hub.store["numbers"].update({"light.oak_10": 10}), lambda: hub.networks.add("Shed"), hub.picture.remove):
             mark = hub.start_over.contents()[0]
             change()
-            with self.assertRaisesRegex(NotSaved, "Make a new one"):
+            with self.assertRaisesRegex(NotSaved, "Export it again"):
                 hub.start_over.clear(mark, True)
         mark = hub.start_over.contents()[0]
         hub.on_event("esphome.fastcon_link_stats", FIXTURE["events"][0]["data"], 5)               # what a bridge tells is no change
@@ -812,11 +817,91 @@ class Over(unittest.IsolatedAsyncioTestCase):
         mark, contents = hub.start_over.contents()
         found = backup.read(backup.write(*contents))
         hub.start_over.clear(mark, True)
-        self.assertEqual(hub.start_over.summary(found)["missing"], 3)
-        hub.start_over.restore(found)
+        older = backup.Backup(found.tables, 0, found.networks, None)                              # of a version that did not say which bridges
+        hub.start_over.restore(older)
         self.assertEqual((hub.view()["lamps"], hub.store["numbers"]), ([], MINE["numbers"]))
         hub.start_over.add([NORTH, SOUTH])
         self.assertEqual(hub.view()["lamps"][0]["typedNumber"], 1)
+
+    def file(self, hub):
+        return json.loads(backup.write(*hub.start_over.contents()[1]))
+
+    async def test_an_import_adds_its_bridges(self):
+        hub = home()
+        data = self.file(hub)
+        self.assertEqual(data["bridges"], [{"id": b, "name": hub.world.bridge_name(b)} for b in hub.world.bridges])
+        hub.start_over.clear(hub.start_over.mark(), True)
+        found = backup.read(json.dumps(data))
+        self.assertEqual(hub.start_over.summary(found)["bridges"], {"here": [b["name"] for b in data["bridges"]], "missing": []})
+        with mock.patch.object(hub, "read_reports", side_effect=hub.read_reports) as asked:
+            self.assertEqual(hub.start_over.restore(found), 0)
+        asked.assert_called_once()
+        self.assertEqual((names(hub.view()["bridges"]), hub.view()["found"], hub.store["bridges"]), ({NORTH, SOUTH}, [], {NORTH: "added", SOUTH: "added"}))
+        self.assertEqual(mine(hub), MINE)
+        self.assertEqual(hub.start_over.summary(found)["bridges"]["missing"], [])                  # and once more: nothing changes
+        hub.start_over.restore(found)
+        self.assertEqual(hub.store["bridges"], {NORTH: "added", SOUTH: "added"})
+
+    async def test_a_removed_bridge_comes_back_only_with_a_file_that_has_it(self):
+        hub = home()
+        with_both = self.file(hub)
+        hub.start_over.remove(SOUTH)
+        only_north = self.file(hub)
+        self.assertEqual([b["id"] for b in only_north["bridges"]], [NORTH])
+        hub.start_over.restore(backup.read(json.dumps(only_north)))
+        self.assertEqual(hub.store["bridges"], {NORTH: "added", SOUTH: "removed"})
+        hub.start_over.restore(backup.read(json.dumps({**with_both, "bridges": [], "saved": {**with_both["saved"], "bridges": {SOUTH: "added"}}})))      # the list counts
+        self.assertEqual(hub.store["bridges"][SOUTH], "removed")
+        hub.start_over.restore(backup.read(json.dumps(with_both)))
+        self.assertEqual(hub.store["bridges"], {NORTH: "added", SOUTH: "added"})
+
+    async def test_a_bridge_that_appears_later(self):
+        """Its settings wait, also over a restart, and come once: what the user changes after that stays."""
+        text = json.dumps(self.file(home({"numbers": {"light.oak_1": 1, "light.strip": 10, "light.oak_10": 10}})))
+
+        def start(data, here):
+            raw = newer(FIXTURE)
+            raw["devices"] = [d for d in raw["devices"] if d["id"] != NORTH or here]
+            raw["entities"] = [e for e in raw["entities"] if e.get("device_id") != NORTH or here]
+            raw["settings"] = copy.deepcopy(data)
+            return hubs.FixtureHub(Store(), raw, "garden")
+        hub = start({"bridges": {SOUTH: "added"}}, False)
+        found = backup.read(text)
+        self.assertEqual(hub.start_over.summary(found)["bridges"], {"here": ["BLE Bridge South"], "missing": [found.bridges[NORTH]]})
+        hub.start_over.restore(found)
+        self.assertEqual((hub.store["bridges"], names(hub.view()["bridges"])), ({NORTH: "waiting", SOUTH: "added"}, {SOUTH}))
+        self.assertIn(NORTH, [b["id"] for b in self.file(hub)["bridges"]])                         # not lost in the next file
+        hub = start(hub.store.data, False)                                                         # a restart
+        self.assertEqual(hub.store["bridges"][NORTH], "waiting")
+        hub = start(hub.store.data, True)
+        self.assertEqual((names(hub.view()["bridges"]), hub.view()["found"], hub.store["bridges"][NORTH]), ({NORTH, SOUTH}, [], "added"))
+        self.assertEqual(hub.store["places"][NORTH], {"x": 0, "y": 1})
+        self.assertEqual(sorted(hub.store["numbers"].values()), [1, 10])                           # two lights of one bridge never have the same
+        hub.store["numbers"]["light.oak_1"], hub.store["places"][NORTH] = 7, {"x": 1, "y": 1}
+        again = start(hub.store.data, True)
+        self.assertEqual((again.store["numbers"]["light.oak_1"], again.store["places"][NORTH]), (7, {"x": 1, "y": 1}))
+
+    async def test_reset_also_forgets_a_bridge_that_waits(self):
+        hub = home({"bridges": {NORTH: "added", "dev-away": "waiting"}})
+        hub.start_over.clear(hub.start_over.mark(), True)
+        self.assertEqual(hub.store["bridges"]["dev-away"], "removed")
+
+    async def test_the_bridges_come_back_if_the_import_fails(self):
+        hub = home()
+        found = backup.read(json.dumps(self.file(hub)))
+        hub.start_over.remove(SOUTH)
+        for thing, step in ((hub.store, "save"), (hub.networks, "add_again"), (hub.picture, "save")):
+            failing = mock.Mock(return_value=False) if thing is hub.store else mock.Mock(side_effect=NotSaved("no"))
+            with mock.patch.object(thing, step, failing), self.assertRaises(NotSaved):
+                hub.start_over.restore(found)
+            self.assertEqual((hub.store["bridges"], names(hub.view()["bridges"]), hub.start_over.fresh), ({NORTH: "added", SOUTH: "removed"}, {NORTH}, set()))
+
+    async def test_an_export_before_a_bridge_was_removed_is_outdated(self):
+        hub = home()
+        mark = hub.start_over.mark()
+        hub.start_over.remove(SOUTH)
+        with self.assertRaisesRegex(NotSaved, "outdated"):
+            hub.start_over.clear(mark, True)
 
 
 class Saved(unittest.TestCase):
@@ -868,7 +953,7 @@ class File(unittest.TestCase):
                 backup.read(saved(**{table: kind(map(entry, range(most + 1)))}))
             self.hub.store.data[table] = kind(map(entry, range(most + 1)))
             with self.assertRaises(backup.TooLarge):                                               # nobody starts over with a file that cannot be read
-                backup.write(self.hub.store.data, [], None)
+                backup.write(self.hub.store.data, [], None, {})
             self.hub.store.data[table] = kind()
         good, bad = "x" * backup.MAX_ID, "x" * (backup.MAX_ID + 1)
         found = backup.read(saved(numbers={good: 1, bad: 1}, order=[good, bad], prefixes={NORTH: "x" * backup.MAX_VALUE, SOUTH: "x" * (backup.MAX_VALUE + 1)}))
@@ -905,7 +990,7 @@ class File(unittest.TestCase):
         change = {"key": "01020304", "at": 1, "lamps": {}, "bridges": {}, "backup": True, "back": False, "ending": False, "own": True, "made": False, "fresh": True}
         cut = self.text[:len(self.text) // 2]
         for text in ("", "x", "[]", "null", "5", "[" * 100_000, cut, "{}", json.dumps({"format": "else", "version": 1})):
-            with self.subTest(text[:20]), self.assertRaisesRegex(brmesh.ExportError, "not a backup"):
+            with self.subTest(text[:20]), self.assertRaisesRegex(brmesh.ExportError, "not a config"):
                 backup.read(text)
         for wrong in ({"version": 0}, {"version": True}, {"version": "1"}, {"version": 2}, {"saved": None}, {"saved": []}, {"networks": None}, {"networks": []}, {"networks": {}},
                       {"networks": networks_with(key="xyz")}, {"networks": networks_with(name="")}, {"networks": networks_with(name="a\nb")}, {"networks": networks_with(lamps=[{"number": 300}])},
@@ -925,11 +1010,30 @@ class File(unittest.TestCase):
         self.assertEqual((found.tables["numbers"], found.tables["places"], found.tables["imagery"], found.tables["same"], found.bad), ({"light.oak_1": 1}, {}, {}, {}, 5))
         self.assertEqual(set(found.tables), set(backup.MINE))
 
+    def test_the_list_of_bridges(self):
+        def read(**change):
+            return backup.read(json.dumps({**{k: v for k, v in self.data.items() if k != "bridges"}, **change}))
+        older = read()                                                                             # from before the list: the table of the store, without names
+        self.assertEqual((older.bridges, self.hub.start_over.summary(older)["bridges"]["missing"]), ({NORTH: None, SOUTH: None}, []))
+        away = read(saved={**self.data["saved"], "bridges": {NORTH: "removed", "dev-x": "added", "dev-y": "added", "dev-z": 5}})
+        self.assertEqual((away.bridges, self.hub.start_over.summary(away)["bridges"]), ({"dev-x": None, "dev-y": None}, {"here": [], "missing": ["2 bridges"]}))
+        self.assertEqual(read(saved={k: v for k, v in self.data["saved"].items() if k != "bridges"}).bridges, {})
+        found = read(bridges=[{"id": "dev-x", "name": "Shed"}, {"id": "dev-y", "name": "a\nb"}, {"id": "dev-z", "name": "x" * 256}, {"id": ""}, {"id": 5}, "x", None, {"id": "x" * 601}])
+        self.assertEqual((found.bridges, found.bad), ({"dev-x": "Shed", "dev-y": None, "dev-z": None}, 5))
+        self.assertEqual(self.hub.start_over.summary(found)["bridges"]["missing"], ["Shed", "2 bridges"])
+        for wrong in (None, {}, "x", 5):
+            with self.assertRaisesRegex(brmesh.ExportError, "damaged"):
+                read(bridges=wrong)
+        with self.assertRaisesRegex(brmesh.ExportError, "too many"):
+            read(bridges=[{"id": f"b{i}", "name": "x"} for i in range(backup.MAX_BRIDGES + 1)])
+        with self.assertRaises(backup.TooLarge):
+            backup.write(self.hub.store.data, [], None, dict.fromkeys(map(str, range(backup.MAX_BRIDGES + 1))))
+
     def test_each_file_in_its_place(self):
         export = exporting.write(self.hub.networks.all(), lambda b: None)
-        with self.assertRaisesRegex(brmesh.ExportError, "Networks, Import"):
+        with self.assertRaisesRegex(brmesh.ExportError, "not a config"):
             backup.read(export)
-        with self.assertRaisesRegex(brmesh.ExportError, "full backup"):
+        with self.assertRaisesRegex(brmesh.ExportError, "Import config"):
             exporting.parse(self.text)
 
 
@@ -945,8 +1049,8 @@ class Damaged(unittest.IsolatedAsyncioTestCase):
             hub = home()
             with self.assertLogs("lampui", "WARNING"):
                 hub.networks = Networks(path)
-            self.assertEqual(hub.start_over.problem(), "The saved networks are damaged. Start over, then restore your backup. Or restore this app in Home Assistant.")
-            with self.assertRaisesRegex(NotSaved, "Start over, then restore"):
+            self.assertEqual(hub.start_over.problem(), "The saved networks are damaged. Reset them, then import your config. Or restore this app in Home Assistant.")
+            with self.assertRaisesRegex(NotSaved, "Reset them, then import"):
                 hub.start_over.restore(found)
             self.assertEqual(path.read_text(), "{broken")
             hub.networks.start_over()

@@ -19,9 +19,10 @@ from .store import EMPTY
 
 LOG = logging.getLogger("lampui.start_over")
 ADDED, REMOVED = "added", "removed"
+WAITING = "waiting"      # from an imported config, and not in Home Assistant then: it counts as added as soon as it is there
 OWN_LIGHTS = "This computer's Bluetooth lights need the networks. Keep them, or remove them one by one."
 UNSAVED = "Could not be saved. Nothing changed."
-HALF = "Not everything was saved. A restart may lose some. Save a backup now."
+HALF = "Not everything was saved. A restart may lose some. Export your config now."
 BY_BRIDGE = ("stats", "info", "reports", "earlier", "entities")          # tables with keys that start with a bridge ("lengths" has scripts too)
 
 
@@ -38,6 +39,10 @@ class StartOver:
         """The first time there is a bridge, all that are there count as added: after an update nobody loses one, and a new installation just works.
         From then on a new bridge is shown as found, and the user adds it."""
         table, there = self.hub.store["bridges"], self.hub.world.bridges
+        for bridge in [b for b in there if table.get(b) == WAITING]:     # its settings are saved since the import. Only its numbers could not be checked then
+            table[bridge] = ADDED
+            self.fresh.add(bridge)
+            self.hub.store.dirty = True
         new = [b for b in there if b not in table]                       # later only the add-on's own lights, see World._is_added()
         if new:
             if not table:                                                # Home Assistant may still be starting, and miss one that was here before
@@ -58,9 +63,14 @@ class StartOver:
             raise NotSaved("This bridge is gone. Look again.")
         self.fresh.update(bridges)
         self._decide(bridges, ADDED)
-        hub.told = {(p, action) for p, action in hub.told if p not in {hub.world.prefix.get(b) for b in bridges}}         # it is asked again: what it told meanwhile was not kept
-        hub._later(hub.read_reports())
+        self._ask(bridges)
         return before - len(hub.store["numbers"])
+
+    def _ask(self, bridges):
+        """Bridges that were added are asked again: what they told meanwhile was not kept."""
+        hub = self.hub
+        hub.told = {(p, action) for p, action in hub.told if p not in {hub.world.prefix.get(b) for b in bridges}}
+        hub._later(hub.read_reports())
 
     def settle_numbers(self, bridge=None):
         """Two lights of one bridge never have the same number. Whoever types one is told so. A number that was saved before its bridge was added could not
@@ -126,13 +136,15 @@ class StartOver:
     def mark(self):
         """Stands for what a backup made now would bring back. It changes when the user changes something. The page gets it, so it must not help to find a key."""
         hub = self.hub
-        facts = [{k: hub.store[k] for k in backup.MINE}, saved_form(hub.networks.all()), hub.picture.about]
+        facts = [{k: hub.store[k] for k in backup.MINE}, sorted(b for b, how in hub.store["bridges"].items() if how != REMOVED), saved_form(hub.networks.all()), hub.picture.about]
         return hmac.new(self.secret, json.dumps(facts, sort_keys=True).encode(), hashlib.sha256).hexdigest()
 
     def contents(self):
         """(mark, what backup.write() needs): a copy, for a thread."""
         self.check()
-        return self.mark(), (copy.deepcopy(self.hub.store.data), self.hub.networks.all(), self.hub.picture.data)
+        there, table = self.hub.there(), self.hub.store["bridges"]
+        bridges = {**dict.fromkeys(b for b, how in table.items() if how == WAITING), **{b: "" if there.own_radio(b) else there.bridge_name(b)[:backup.MAX_VALUE] for b in there.bridges}}
+        return self.mark(), (copy.deepcopy(self.hub.store.data), self.hub.networks.all(), self.hub.picture.data, bridges)
 
     # -- start over ----------------------------------------------------------------------------------------------------
 
@@ -147,7 +159,7 @@ class StartOver:
         hub, there = self.hub, self.hub.there()
         self.check()
         if not hmac.compare_digest(mark.encode(), self.mark().encode()):
-            raise NotSaved("The backup is missing or outdated. Make a new one.")
+            raise NotSaved("Your exported config is missing or outdated. Export it again.")
         if not keep_networks and self._makes_own_lights():
             raise NotSaved(OWN_LIGHTS)
         store, old = hub.store, hub.store.data
@@ -189,15 +201,19 @@ class StartOver:
         """What a backup would bring back, for the page. No key and no IDs."""
         hub, tables = self.hub, found.tables
         there, keys = hub.there(), {k for n in hub.networks.all() for k in n.keys}
-        lights = {i for t in ("numbers", "kinds", "pins", "places", "ground") for i in tables[t] if i.startswith("light.")} | set(tables["order"])
+        missing = [name for i, name in found.bridges.items() if name != "" and i not in there.bridges and i not in there.found]
+        if unnamed := missing.count(None):
+            missing = [n for n in missing if n] + [f"{unnamed} {'bridge' if unnamed == 1 else 'bridges'}"]
         return {
             "created": found.created, "bad": found.bad, "order": len(tables["order"]), "numbers": len(tables["numbers"]), "kinds": len(tables["kinds"]),
             "same": len(tables["same"]), "pins": len(tables["pins"]), "places": len(tables["places"]), "ground": len(tables["ground"]),
-            "picture": found.picture is not None, "source": imagery.hosts(tables["imagery"].get("source")), "missing": len(lights - set(there.every)),
+            "picture": found.picture is not None, "source": imagery.hosts(tables["imagery"].get("source")), 
+            "bridges": {"here": [(there.bridge_name if i in there.bridges else there.found_name)(i) for i in found.bridges if i in there.bridges or i in there.found], "missing": missing},
             "networks": [{"name": n.name, "lamps": len(n.lamps), "here": hub.networks.get(n.id) is not None or bool(keys & set(n.keys))} for n in found.networks]}
 
     def restore(self, found):
-        """Puts back what is in the backup. What is not in it stays. All or nothing. Returns how many typed numbers were left out."""
+        """Puts back what is in the config, and adds its bridges: one that is not in Home Assistant yet as soon as it is. What is not in the file stays, also a
+        bridge that the user has removed. All or nothing. Returns how many typed numbers were left out."""
         hub, store = self.hub, self.hub.store
         there = hub.there()
         self.check()
@@ -208,13 +224,18 @@ class StartOver:
                 new[name].update(copy.deepcopy(found.tables[name]))
         if found.tables["order"]:
             new["order"] = list(dict.fromkeys([*found.tables["order"], *old["order"]]))
+        back = [b for b in found.bridges if b in there.found]
+        new["bridges"].update({b: ADDED if b in there.bridges or b in there.found else WAITING for b, name in found.bridges.items() if name != "" or b in there.found})
         store.data = new
         self._put_numbers(wanted, old["numbers"])
         count = len(hub.networks.all())
         self._all_or_nothing(old, (lambda: hub.networks.add_again(found.networks),), lambda: found.picture and hub.picture.save(*found.picture))
         # What a bridge tells from now on may still say that a number is taken. One that was there before is not from the backup.
         self.restored.update({i: n for i, n in wanted.items() if store["numbers"].get(i) == n != old["numbers"].get(i)})
+        self.fresh.update(back)
         hub.see_again()
+        if back:
+            self._ask(back)
         LOG.info("restored a backup with %d networks, %d of them new", len(found.networks), len(hub.networks.all()) - count)
         there = hub.world
         return sum((there.number(i, store) if i in there.every else store["numbers"].get(i)) != number for i, number in wanted.items())

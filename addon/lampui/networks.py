@@ -399,7 +399,7 @@ class Networks:
         except (ValueError, RecursionError) as err:      # the error itself may quote the file
             # The file stays where it is until the user has decided, so that a restart does not make this look like "no networks".
             LOG.warning("saved networks are damaged (%s); they stay as they are", type(err).__name__)
-            self.locked, self.damaged = "The saved networks are damaged. Start over, then restore your backup. Or restore this app in Home Assistant.", True
+            self.locked, self.damaged = "The saved networks are damaged. Reset them, then import your config. Or restore this app in Home Assistant.", True
         try:
             os.chmod(self.path, 0o600)
         except OSError as err:                           # what was read is good all the same

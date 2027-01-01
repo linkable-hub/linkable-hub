@@ -68,7 +68,7 @@ async def post_make(request):
         text = await asyncio.to_thread(backup.write, *contents, password)
     except backup.TooLarge:
         raise BadRequest("This is too large for one file.") from None
-    LOG.info("made a backup")
+    LOG.info("exported the config")
     return web.json_response({"mark": mark, "text": text}, headers=STORED)
 
 
@@ -87,7 +87,7 @@ async def post_read(request):
     data = await asyncio.to_thread(fields, raw, "text", "password")
     text, password = data["text"], data["password"]
     if type(text) is not str or len(text) > backup.MAX_TEXT:
-        raise BadRequest("This is too large for a backup.")
+        raise BadRequest("This file is too large.")
     if password is not None and (type(password) is not str or len(password) > MAX_PASSWORD):
         raise BadRequest("Type the password of the file.")
     try:
@@ -104,7 +104,7 @@ async def post_restore(request):
     ticket = (await body(request, "ticket"))["ticket"]
     found = request.app[BACKUPS].get(ticket)
     if found is None:
-        raise BadRequest("The backup was closed. Choose the file again.")
+        raise BadRequest("The file was closed. Choose it again.")
     left_out = ready(request).start_over.restore(found)
     request.app[BACKUPS].done(ticket)
     return web.json_response({"done": 1, "leftOut": left_out})
