@@ -182,13 +182,16 @@ bridge to see its board and version.
   shows the time. "Not in its current counts": it heard the lamp once, but its counts say nothing about it, and nobody knows why. "Never heard" means that the add-on has no record of it at all.
 - **One bridge:** pick it above the map. Then the map, the panel and the table show only what this bridge measured itself. Lamps that it never heard, as
   far as the add-on knows, or not since it started, are below the line. Lamps that only bridges without a link to it have are left out: it can't know them.
-- **The place of a lamp:** next to the bridge that hears it best. The map shows no distances and no rooms. An answer may have been passed on by another
+- **The place of a lamp in the diagram:** next to the bridge that hears it best. The map shows no distances and no rooms. An answer may have been passed on by another
   lamp, so its signal can be that of the other lamp.
+
+**Place lamps and bridges:** this button above the map puts them where they really are. The diagram has no places, so there it first asks: on a satellite or street map, or on
+a picture of your own. Then tap the place of each one. Bridges without lamps and without a link can be placed, too.
 
 **A picture of your property:** choose your own picture from above, such as a drone photo or a screenshot of a satellite map (PNG, JPEG or WebP). Then the
 lamps, bridges and lines are drawn on it. "Diagram" goes back to the plain map.
 
-- **Place lamps:** drag each lamp and bridge to its place, or tap it and then its place. With the keyboard: Tab to it, then the arrow keys; Shift makes
+- **Placing:** drag each lamp and bridge to its place, or tap it and then its place. With the keyboard: Tab to it, then the arrow keys; Shift makes
   the steps larger. What has no place yet stands below the picture, without lines. Names, and the words on a bridge link, are left out where they don't fit: tap the lamp or the link.
 - **Privacy:** the picture is kept only in the add-on's own folder (`/data/lampui/property.jpg`), so it is part of Home Assistant's backups of the add-on. It is not in
   exports, support bundles or logs, and no map service is asked for it. Your browser makes a new JPEG of it before it is sent, at most 2400 pixels wide or
@@ -219,7 +222,7 @@ service there. **The map pictures come from that service. It learns your interne
   https. An address in your home network is only for a map server of your own. The service must also let other web pages read its pictures (CORS). Many WMS servers don't; then the map says that no pictures come.
   If the address has a key of yours in it, that key is in the backups, too.
 - **Start:** the map opens at the home location of Home Assistant (Settings, System, General). The add-on has no location of its own. If there is none, move the map to your home.
-- **Placing:** first the bridges, then the lamps: zoom in and tap the place of each one. Drag to correct it. Lamps that are close together come apart when you zoom in.
+- **Placing:** "Place lamps and bridges" above the map. First the bridges, then the lamps: zoom in and tap the place of each one. Drag to correct it. Lamps that are close together come apart when you zoom in.
   The add-on never guesses a place. These places are separate from the ones on your own picture.
 - **Moving a bridge:** the add-on asks whether you moved the bridge itself or only correct the map. With the arrow keys it asks when you go on to something else. After a real move its
   earlier numbers are gray, until it hears the lamps again. Its totals still include the questions from before; restart the bridge to count anew.

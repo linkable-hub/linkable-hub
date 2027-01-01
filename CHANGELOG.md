@@ -92,6 +92,10 @@ Experimental features that live on unreleased branches are listed once they reac
 
 ### Fixed
 - **Add-on: Home Assistant shows what is new when it offers an update.** It said "No changelog found".
+- **Add-on: pages no longer jump while you scroll.** With each update the satellite map pushed the page up by its own height, and a finger that was scrolling could lose its
+  hold. Now every page stays where it is, also when something above gets longer, and is updated when the scrolling has ended.
+- **Add-on: how to place lamps and bridges on the network map.** The button "Place lamps and bridges" is now above every kind of map, also the plain diagram. Before, it
+  was far below, and named only lamps. The list of what has no place yet counts both, and the map also shows bridges while there are no lamps at all.
 - **Add-on: a lamp's page no longer says "what was asked for" when nothing was asked there.** The bridge compares the lamp with its own last command, which can
   come from Home Assistant or from before a restart. The page now says "what its bridge expects" then.
 - **Add-on: a slow answer no longer holds up your next command.** Each command waited until the page had the new state, up to

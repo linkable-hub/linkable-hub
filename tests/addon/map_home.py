@@ -59,7 +59,7 @@ def home(offline=(), pins=(), lamps=None):
             add(bridge, f"binary_sensor.{short}_link", "Bridge link", "on")
             add(bridge, f"sensor.{short}_link_rssi", "Bridge link RSSI", "-71" if bridge == HOUSE else "-73")
             add(bridge, f"sensor.{short}_link_heard", "Bridge link last heard", "4")
-    for number, (name, heard) in (lamps or LAMPS).items():
+    for number, (name, heard) in (LAMPS if lamps is None else lamps).items():
         for bridge, (asked, answered, rate, rssi, ago, direct, relay) in heard.items():
             light = f"light.{BRIDGES[bridge][0]}_{number}"
             add(bridge, light, name, "on", supported_color_modes=["rgb", "white"], color_mode="white", brightness=200)
