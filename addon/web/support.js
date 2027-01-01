@@ -94,7 +94,7 @@ function result(ctx) {
       : h("a", {class: "primary", href: `api/support/file/${bundle.ticket}`, download: bundle.name, k: "download", onclick: e => download(e, ctx)}, icon("down"), "Download"),
     h("button", {type: "button", class: "outlined copy", k: "copy", disabled: long, onclick: copy}, "Copy"),
     long && h("p", {class: "quiet between"}, "Too long to copy"),
-    h("p", {class: "quiet between"}, `Download does nothing? Use ${long ? "" : "Copy or "}a browser.`));
+    h("p", {class: "quiet between"}, `Download does nothing? ${long ? "Open" : "Use Copy, or open"} this page in a browser.`));
 }
 
 export function supportPage(ctx) {

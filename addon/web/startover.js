@@ -93,7 +93,7 @@ export function startOverPage(ctx) {
     card(null, h("h2", null, "2. Start over"),
       form.mark ? tick("have", "I have the backup") : h("p", {class: "quiet"}, "Save a backup first."),
       tick("keep", "Keep networks and keys", view.startOver.ownLights ? "Bluetooth lights here need them."
-        : !form.keep && "Else only the backup has them.", view.startOver.ownLights && {checked: true, disabled: true}),
+        : !form.keep && "If not, only the backup has them.", view.startOver.ownLights && {checked: true, disabled: true}),
       h("button", {type: "button", class: "primary", k: "clear", disabled: form.busy || !form.mark || !form.have, onclick: () => confirmFirst("Start over?", [
         "All bridges, lights, numbers and places are forgotten.",
         !keep && "So are the networks and keys. Only the backup has them.",

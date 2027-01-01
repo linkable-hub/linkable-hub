@@ -50,7 +50,7 @@ export function effectsPage({view, now, act, render, hold}) {
       groups.length > 0 && single.length > 0 && h("button", {type: "button", class: "opener", k: "single", "aria-expanded": String(spread), "aria-controls": "single", onclick: () => set({single: !spread})},
         `${count(single.length, "lamp")}${few ? `, ${few} chosen` : ""}`, icon(spread ? "up" : "down")),
       spread && h("div", {id: "single"}, single.length > 0 && lampChips("Lights", single),
-        left > 0 && h("p", {class: "quiet"}, `${count(left, "light")} not listed: no effects, number or connection`)),
+        left > 0 && h("p", {class: "quiet"}, `${count(left, "light")} can't play effects now`)),
       chosen.length > 0 && h("button", {type: "button", class: "tonal", k: "done", onclick: settle}, `Done, ${chosen.length} chosen`));
 
   const effect = lamps.length > 0 && card(null, h("h2", null, "Effect"),
@@ -73,7 +73,7 @@ export function effectsPage({view, now, act, render, hold}) {
     }}, pick.speed, "Speed", v => `${v} of ${view.speedMax}`, v => set({speed: v}), hold), h("small", {"aria-hidden": "true"}, "Fast"), h("b", {class: "level"}, String(pick.speed)));
   const start = usable && h("button", {type: "button", class: "big start", k: "start", onclick: () => act.effect(lamps.map(l => l.id), preset ? {preset: preset.key, speed: pick.speed} : pick.effect)}, icon("play"), "Start");
   const stop = ends.length > 0 && h("button", {type: "button", class: "big", k: "stop", onclick: () => act.effectEnd(ends)}, icon("stop"), others ? `Stop all (${count([...running, ...lamps].filter((l, i, all) => !l.members && all.indexOf(l) === i).length || ends.length, "light")})` : "Stop");
-  return {top: topBar("Effects", {actions: help("About effects", "An effect runs inside each lamp. The bridge plays a show across the lamps.", "Stop brings back the look from before.")}),
+  return {top: topBar("Effects", {actions: help("About effects", "An effect runs inside each lamp. The bridge plays a show across the lamps.", "Missing lights have no effects, no lamp number or no connection.", "Stop brings back the look from before.")}),
     foot: (start || stop) && h("div", {class: "stop"}, speed, start, stop), body: h("div", {class: "page effects"},
       listed.length || running.length ? [listed.length > 0 && who, effect, runs] : h("p", {class: "empty"}, "No lamps with effects"))};
 }

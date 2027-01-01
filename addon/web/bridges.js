@@ -45,7 +45,7 @@ export function bridgesPage(ctx) {
           : chip("Link", b.link.up ? "good" : b.link.up === null ? "none" : "bad", b.link.up ? "Connected" : b.link.up === null ? "Not known yet" : "Not connected")),
         firmwareChip(b)),
       todo(b, view.install),
-      !b.actions && h("div", {class: "todo"}, icon("warn"), h("span", null, "Its actions are not known."),
+      !b.actions && h("div", {class: "todo"}, icon("warn"), h("span", null, b.freeActions.length ? "Choose which actions are this bridge's." : "Its actions are not known yet."),
         b.freeActions.length > 0 && h("button", {type: "button", class: "plain", k: `a-${b.id}`, onclick: () => choose(`Actions of ${b.name}`,
           b.freeActions.map(a => [a, `esphome.${a}_…`]), null, actions => act.bridge({bridge: b.id, actions}))}, "Choose")),
       about.shown && details(b, about.id));

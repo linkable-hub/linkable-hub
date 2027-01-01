@@ -9,15 +9,15 @@ const MAX_TEXT = 1024 * 1024;
 
 export async function showBlock(act, network, number = null) {
   const answer = await act.call("networks/block", {network, number});
-  if (answer) showText("Block for ESPHome", ["Add this in ESPHome, then flash the bridge. The key is not included."], answer.text);
+  if (answer) showText("Lines for ESPHome", ["Add this in ESPHome, then flash the bridge. The key is not included."], answer.text);
 }
 
 // Instead of the networks, when their file cannot be used.
 export const troubleCard = ({view, act}) => card({class: "card note"}, icon("warn"), h("div", null,
-  h("h2", null, "Networks not available"), h("p", null, view.networksProblem.text),
+  h("h2", null, view.networksProblem.startOver ? "Saved networks are damaged" : "Networks not available"), h("p", null, view.networksProblem.startOver ? "Restore a backup, or start over." : view.networksProblem.text),
   view.networksProblem.startOver && h("button", {type: "button", class: "outlined between", k: "start-over", onclick: () => confirmFirst("Start over?", [
     "All networks, keys and lamps are forgotten.",
-    "Give new lamps only numbers that no lamp has."],
+    "Give new lamps numbers no other lamp uses."],
   "Start over", () => act.call("networks/start-over", {}))}, "Start over")));
 
 export const keyPill = n => h("span", {class: `pill ${n.key ? "good" : "none"}`}, n.key ? "Key saved" : "No key");
@@ -78,7 +78,7 @@ function preview(n, at, ctx) {
   if (n.saved) return card(null, h("div", {class: "head"}, icon("check"), h("div", null, h("h2", null, "Saved"),
     h("p", null, [(n.saved.lamps > 0 || !n.saved.changed) && `${count(n.saved.lamps, "new lamp")}.`, n.saved.changed > 0 && `${count(n.saved.changed, "lamp")} changed.`, n.saved.numbers > 0 && `${count(n.saved.numbers, "light")} numbered.`].filter(Boolean).join(" ")))),
   h("p", null, "Add them to your ESP32 bridge, too."),
-  h("div", {class: "links"}, n.lamps.length > 0 && h("button", {type: "button", class: "plain", k: `block-${at}`, onclick: () => showBlock(ctx.act, n.saved.network)}, "Block for ESPHome"),
+  h("div", {class: "links"}, n.lamps.length > 0 && h("button", {type: "button", class: "plain", k: `block-${at}`, onclick: () => showBlock(ctx.act, n.saved.network)}, "Lines for ESPHome"),
     h("a", {class: "plain", href: "#/networks", k: `to-${at}`}, "Show networks")));
 
   const byNumber = n.matches.filter(m => m.by === "number"), others = new Set(n.target.stays.filter(s => !["same", "changed"].includes(s.kind) && !n.take.has(s.number)).map(s => s.number)),
@@ -99,7 +99,7 @@ function preview(n, at, ctx) {
     differ.map(d => decision(n, at, d, ctx)),
     h("div", {class: "part"}, h("h3", null, "Lamps"), n.lamps.length ? h("ul", {class: "numbered"}, n.lamps.map(l => lampLine(l, l.group))) : h("p", {class: "quiet"}, "None")),
     n.skipped.length > 0 && h("div", {class: "part"}, h("h3", null, "Left out"), h("ul", {class: "points"}, n.skipped.map(s => h("li", null, `${s.name}: ${s.why}`)))),
-    byName.length > 0 && h("div", {class: "part"}, h("h3", null, "Same name in Home Assistant"), h("p", {class: "quiet"}, "Untick other lamps."),
+    byName.length > 0 && h("div", {class: "part"}, h("h3", null, "Same name in Home Assistant"), h("p", {class: "quiet"}, "Untick any that are another lamp."),
       byName.map(m => h("label", {class: "tick"}, h("input", {type: "checkbox", k: `m-${at}-${m.light}`, checked: !n.off.has(m.light),
         onchange: e => { n.off[e.target.checked ? "delete" : "add"](m.light); }}), h("span", null, `${m.lightName}: number ${m.number}`,
           m.joins && h("small", null, `Only if it is the same lamp as ${m.joins}.`))))),

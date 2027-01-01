@@ -110,12 +110,12 @@ export function facts(lamp, view, act, at) {
     number: ["Lamp number", lamp.number ? [String(lamp.number), !lamp.bluetooth && h("small", null, lamp.typedNumber ? "typed by you" : "from the bridge"),
       differs && h("small", {class: "fair"}, `The bridge says ${lamp.toldNumber}. Clear yours to use that.`)] : null,
     !lamp.bluetooth && edit("Set lamp number", () => askNumber("Lamp number",
-      "The light_id in ESPHome. Empty: unknown.",
+      "It's the light_id in ESPHome. Not sure? Leave it empty.",
       lamp.typedNumber, number => set({number})))],
     kind: ["Stands for", KINDS[lamp.kind || (lamp.number && "lamp")] || null, edit("Set what it stands for", () => choose("This light stands for",
       [[null, lamp.toldKind ? `As the bridge says: ${KINDS[lamp.toldKind].toLowerCase()}` : "Not known yet"], ["lamp", "One lamp"],
         ["group", "Several lamps", "Listed under Groups"]], lamp.typedKind, kind => set({kind})))],
-    area: ["Area", areas.size > 1 ? [lamp.ways.map(w => h("small", null, `${w.area || "No area"} at ${w.bridge}`)), h("small", null, "Set one for all.")] : [lamp.area || "No area", lamp.area && !lamp.areaOwn && h("small", null, "from its device")],
+    area: ["Area", areas.size > 1 ? [lamp.ways.map(w => h("small", null, `${w.area || "No area"} at ${w.bridge}`)), h("small", null, "Set one area for all.")] : [lamp.area || "No area", lamp.area && !lamp.areaOwn && h("small", null, "from its device")],
       edit("Set area", () => pickArea({view, act}, [lamp]))],
   };
 }

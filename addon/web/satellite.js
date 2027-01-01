@@ -262,8 +262,8 @@ async function save(id, ask, keep) {
   const spot = moved.get(id), bridge = things.find(t => t.id === id && t.kind === "bridges"), before = context.view.map.ground[id];
   if (ask && bridge && before && spot && !same(before, spot)) {
     let answer = null;
-    const node = choose("Did the bridge itself move?", [[true, `I moved ${bridge.name}`, "Old numbers turn gray"],
-      [false, "Only the map"]], undefined, value => { answer = value; });
+    const node = choose("Did the bridge itself move?", [[true, `I moved ${bridge.name}`, "Old measurements turn gray"],
+      [false, "No, only its place on the map was wrong"]], undefined, value => { answer = value; });
     await new Promise(end => node.addEventListener("close", end));
     if (answer === null && keep) toast("Saved as a correction.");
     else if (answer === null) { saving.delete(id); moved.delete(id); context.render(); return; }

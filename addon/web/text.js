@@ -65,8 +65,8 @@ export const REACH = {
 
 export const ASK_PROBLEM = {
   number: "Set its number below first.",
-  group: "Several lamps: ask each.",
-  actions: "Choose the actions under Bridges.",
+  group: "Ask its lamps one by one.",
+  actions: "Choose the bridge's actions on the Bridges page.",
 };
 
 export function signal(rssi) {

@@ -59,7 +59,7 @@ export function showsPage({view, now, act, starting}) {
   const rows = view.shows.length > 0 && h("ul", {class: "shows"}, shows.map(one)), last = calls.map(one);
   list = rows;
   const body = h("div", {class: "page wide"},
-    rows ||  h("p", {class: "empty"}, "No shows yet. Scripts? Check show_script_prefix."),
+    rows ||  h("p", {class: "empty"}, "No shows yet. Have scripts? Check show_script_prefix in the app's settings."),
     unseen && h("div", {class: "unseen"}, h("p", {class: "quiet"}, "A show started elsewhere may not appear here."),
       h("button", {type: "button", class: "outlined", k: "stop", onclick: act.stop}, icon("stop"), "Stop")),
     h("h2", {class: "between"}, "Order of the lamps"),
@@ -118,7 +118,7 @@ export function orderPage({view, act, hold, render}) {
   }
 
   return {top: topBar("Lamp order", {back: "#/shows"}), body: h("div", {class: "page"},
-    card({class: "card note"}, icon("warn"), h("p", null, h("b", null, "The bridge does not use this order yet."))),
+    card({class: "card note"}, icon("warn"), h("p", null, h("b", null, "Shows don't use this order yet."))),
     h("ol", {class: "order"}, lamps.map((l, i) => {
       const row = h("li", {class: "card", "data-id": l.id},
         h("span", {class: "handle", onpointerdown: e => drag(e, row), title: "Drag"}, icon("drag")),

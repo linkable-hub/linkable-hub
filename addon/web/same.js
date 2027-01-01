@@ -41,7 +41,7 @@ export function waysCard(ctx, lamp) {
     pinned && pinned !== used && h("p", {class: "caution"}, icon("warn"), `${pinned.bridge} can't reach it now. Meanwhile ${used.bridge} sends.`),
     lamp.sender?.note && h("p", {class: "caution"}, icon("warn"), lamp.sender.note),
     lamp.ways.map(w => heardLine(w, ctx, w.id, {mark: mark(w), more: details(w)})),
-    lamp.signals.map(s => heardLine(s, ctx, `${lamp.id}|${s.device}`, {mark: mark(s), more: h("p", {class: "quiet"}, "Hears it. No light there.")})));
+    lamp.signals.map(s => heardLine(s, ctx, `${lamp.id}|${s.device}`, {mark: mark(s), more: h("p", {class: "quiet"}, "Hears the lamp, but has no light for it.")})));
 }
 
 // Lamps that this one could be too: at another bridge, and not with another number.
@@ -91,7 +91,7 @@ export function samePage({view, act}) {
   };
   const all = (some, names) => confirmFirst(`All ${some.length} are the same?`, [`Only if ${names} control the same lamps.`, "You can undo it per lamp."], "All are the same", () => answer(some, true));
   const body = !view.questions.length ? h("p", {class: "empty"}, "Nothing to check") : h("div", {class: "page"},
-    h("p", {class: "quiet"}, "See which lamp blinks."),
+    h("p", {class: "quiet"}, "Tap the eye to see which lamp blinks."),
     [...pairs].map(([key, some]) => {
       const names = JSON.parse(key).join(" and "), numbered = some.filter(q => q.why === "number");
       return card(null, h("h2", null, names), some.map(one), numbered.length > 1 && h("div", {class: "part links"},

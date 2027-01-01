@@ -275,7 +275,7 @@ A Home Assistant backup of the add-on contains the keys, so treat it like a pass
 If the file is damaged, the page says so and the add-on changes nothing until you restore a backup or start over.
 
 An ESP32 bridge gets nothing from here by itself. It needs the key and a `light:` entry per lamp in its own configuration;
-"Block for ESPHome" writes the entries. Only when you [change the key](#change-the-key) does the add-on give a bridge a key.
+"Lines for ESPHome" writes the entries. Only when you [change the key](#change-the-key) does the add-on give a bridge a key.
 
 Going back to an older version: one that knows networks leaves a newer file alone and says so. Versions from before networks do not know the file at all and
 show nothing of it; it stays where it is. To be safe, make a backup before you update, and restore that one to go back.

@@ -34,7 +34,7 @@ function remove(act, network, lamps, after) {
   const one = lamps.length === 1;
   confirmFirst(one ? `Remove “${lamps[0].name}”?` : `Remove ${lamps.length} lamps?`, [
     !one && lamps.map(l => l.name).join(", "),
-    `Not reset: the BRMesh app and other bridges still reach ${one ? "it" : "them"}.`,
+    `${one ? "It is" : "They are"} not reset: the BRMesh app and other bridges still reach ${one ? "it" : "them"}.`,
     `${one ? `Number ${lamps[0].number} stays` : "Their numbers stay"} reserved.`].filter(Boolean), one ? "Remove lamp" : "Remove lamps", async () => {
     const answer = await act.call("networks/remove", {network: network.id, numbers: lamps.map(l => l.number)});
     if (!answer) return;
@@ -45,7 +45,7 @@ function remove(act, network, lamps, after) {
 
 const putBack = async (act, network, l) => {
   if (await act.call("networks/put-back", {network: network.id, numbers: [l.number]}))
-    toast(l.otherKey ? `${l.name} is back, but still has the old key.` : `${l.name} is back.`);
+    toast(l.otherKey ? `${l.name} is back, but still has the old key. Reset and pair it again.` : `${l.name} is back.`);
 };
 
 const freed = (network, number, used) => used ? {
@@ -108,8 +108,8 @@ export function networkPage({view, now, act, render, go}, id) {
   const clear = () => { picked.numbers.clear(); render(); };
   const drop = () => confirmFirst(`Remove the network “${n.name}”?`, [
     n.key && "Its key is deleted. Export it first to keep it.",
-    n.lamps.length > 0 && "Its lamps are not reset.",
-    n.lamps.length + n.removed.length + n.unsure.length > 0 && "Used numbers are forgotten."].filter(Boolean), n.lamps.length ? `Remove it with ${count(n.lamps.length, "lamp")}` : "Remove network", async () => {
+    n.lamps.length > 0 && "Its lamps are not reset: they keep the key.",
+    n.lamps.length + n.removed.length + n.unsure.length > 0 && "The app forgets which numbers are used."].filter(Boolean), n.lamps.length ? `Remove it with ${count(n.lamps.length, "lamp")}` : "Remove network", async () => {
     if (await act.call("networks/delete", {network: id, mark: n.mark})) { toast("Network removed."); go("#/networks"); }
   });
 
@@ -125,7 +125,7 @@ export function networkPage({view, now, act, render, go}, id) {
         h("b", null, String(l.number)), h("span", null, l.name, h("small", null, about(l)))),
         iconButton("edit", `Rename ${l.name}`, () => rename(act, n, l), {k: `r-${l.number}`}),
         iconButton("close", `Remove ${l.name}`, () => remove(act, n, [l]), {k: `x-${l.number}`})))),
-      h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "block", onclick: () => showBlock(act, id)}, "Block for ESPHome"))]);
+      h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "block", onclick: () => showBlock(act, id)}, "Lines for ESPHome"))]);
 
   const removed = n.removed.length > 0 && card(null, h("h2", null, "Off the list"),
     n.removed.map(l => h("div", {class: "part"}, h("h3", null, l.name), h("p", {class: "quiet"}, `Number ${l.number}, taken off ${age(l.at, now)}`),
@@ -141,7 +141,7 @@ export function networkPage({view, now, act, render, go}, id) {
       (n.change || n.flash.length > 0) && h("a", {class: "card go", href: `#/rekey/${id}`, k: "rekey"}, h("span", {class: "badge dark"}, icon("key")), h("div", null,
         h("h2", null, n.change ? "Key change not finished" : "New key: one step left"), h("p", {class: "quiet"}, n.change ? moved(n) : "Put it into ESPHome.")), icon("right")),
       lamps, removed,
-      n.unsure.length > 0 && card(null, h("h2", null, "Numbers in doubt"), h("p", {class: "quiet"}, "A lamp may have them."),
+      n.unsure.length > 0 && card(null, h("h2", null, "Numbers in doubt"), h("p", {class: "quiet"}, "A pairing had no clear end. A lamp may use them."),
         n.unsure.map(x => h("div", {class: "part"}, h("h3", null, `Number ${x}`), h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: `doubt-${x}`,
           "aria-label": `Free number ${x}`, onclick: () => freeDoubt(act, n, x)}, "Free the number"))))),
       !n.change && !n.flash.length && n.key && card(null, h("h2", null, "Key"),

@@ -349,7 +349,7 @@ class OneLamp(unittest.TestCase):
         page.get_by_role("button", name="Set area").click()
         expect(page.locator("dialog [aria-pressed=true]")).to_have_count(0)
         page.get_by_role("dialog").get_by_role("button", name=self.areas[1], exact=True).click()
-        expect(page.get_by_text("Set one for all.")).to_have_count(0)
+        expect(page.get_by_text("Set one area for all.")).to_have_count(0)
         self.assertEqual(self.sent("area")[0]["lamps"], [A])
 
     def test_the_question_by_keyboard(self):
@@ -635,7 +635,7 @@ class NetworkMap(unittest.TestCase):
         page.get_by_role("button", name="Measure now").click()
         page.get_by_role("dialog").get_by_role("button", name="Ask each lamp once").click()
         expect(page.get_by_text("Question 3 of 3")).to_be_visible(timeout=20000)
-        expect(page.get_by_text("1 of 3 questions did not go out.").first).to_be_visible(timeout=12000)
+        expect(page.get_by_text("1 of 3 questions were not sent.").first).to_be_visible(timeout=12000)
         expect(page.get_by_role("button", name="Measure now")).to_be_visible()
         self.assertEqual(len({lamps[0] for _, lamps in asked}), 3)
         for (one, _), (two, _) in zip(asked, asked[1:]):
@@ -649,7 +649,7 @@ class NetworkMap(unittest.TestCase):
         page.route("**/api/ask", lambda route: route.fulfill(status=503, json={"error": "Home Assistant did not take it. Try again."}))
         page.get_by_role("button", name="Measure now").click()
         page.get_by_role("dialog").get_by_role("button", name="Ask each lamp once").click()
-        expect(page.get_by_text("Stopped: 3 questions in a row did not go out.").first).to_be_visible(timeout=20000)
+        expect(page.get_by_text("Stopped: 3 questions in a row were not sent. Check your bridges.").first).to_be_visible(timeout=20000)
         expect(page.get_by_role("button", name="Measure now")).to_be_visible()
         self.assertEqual(len(self.sent("ask")), 3)
         self.problems = []
@@ -673,7 +673,7 @@ class NetworkMap(unittest.TestCase):
             page.wait_for_timeout(200)                           # its answer
             if number < 6:
                 page.clock.run_for(6500)
-        expect(page.get_by_text("Stopped: 3 questions in a row did not go out.").first).to_be_visible()
+        expect(page.get_by_text("Stopped: 3 questions in a row were not sent. Check your bridges.").first).to_be_visible()
         self.assertEqual(len(asked), 6)
         self.problems = []
 

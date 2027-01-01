@@ -145,7 +145,7 @@ const lamps = (text, left) => answer => text(count(answer.done, "light")) + (ans
 const act = {
   light: (ids, change) => post("light", {lamps: ids, change}, ids.length > 1 ? lamps(n => `Sent to ${n}.`, n => `Left out ${n} that cannot do this.`) : null),
   ask: ids => post("ask", {lamps: ids}, lamps(n => `Asking ${n}…`, n => `Left out ${n}: no number, or no bridge free.`)),
-  identify: ids => post("identify", {lamps: ids}, lamps(n => `${n} will blink.`, n => `Left out ${n}: no number, or not offered.`)),
+  identify: ids => post("identify", {lamps: ids}, lamps(n => `${n} will blink.`, n => `Left out ${n}: no number, or the bridge can't do it.`)),
   info: ids => post("info", {lamps: ids}, () => "Reading…"),
   stats: ids => post("stats", {lamps: ids}, () => "Reading…"),
   area: (ids, area) => post("area", {lamps: ids, area}, () => "Saved in Home Assistant."),

@@ -5,7 +5,7 @@ import {h, choose, confirmFirst, dialog, icon, showText, toast} from "./util.js"
 import {count} from "./text.js";
 import {card, topBar} from "./parts.js";
 import {download, saveFile} from "./export.js";
-import {ending} from "./pair.js";
+import {YOURS, ending} from "./pair.js";
 import {troubleCard} from "./networks.js";
 
 const fresh = () => ({network: null, busy: null, ticks: new Map(), more: false, history: false});
@@ -71,7 +71,7 @@ function start(c) {
       h("li", null, `Reset and pair ${count(n.lamps.length, "lamp")} again: 5 minutes each.`),
       h("li", null, "The BRMesh app loses them. No tested way back."),
       h("li", null, "Groups in the lamps are lost."),
-      h("li", null, "Last, flash your bridge.")),
+      h("li", null, "At the end, flash your bridge in ESPHome.")),
       !able && h("p", {class: "caution between"}, icon("warn"), view.keyBridges.length ? "No bridge is ready." : "Needs an ESP32 bridge"),
       !able && view.keyBridges.map(b => h("p", {class: "quiet"}, `${b.name}: ${BRIDGE[b.problem][0]}`)),
       button(c, "start", "Make a new key", () => send("start", "rekey/start"), {disabled: c.off || !able}))];
@@ -79,7 +79,7 @@ function start(c) {
 
 const cancel = c => h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "cancel", disabled: c.off, onclick: async () => {
   if (await c.send("turn", "rekey/turn", {back: true})) toast("New key thrown away");
-}}, "Throw away new key"));
+}}, "Throw away the new key"));
 
 const imported = () => card(null, h("h2", null, "From a file"), h("p", null, "Give your bridges the key, then check each lamp."));
 
@@ -91,23 +91,23 @@ const haveIt = c => c.send("filed", "rekey/filed");
 
 const copy = c => card(null, h("h2", null, "Save a copy first"),
   h("p", null, "You need it if Home Assistant fails."),
-  c.n.change.made ? [h("p", {class: "between"}, "In your downloads?"), button(c, "filed", "I have the file", () => haveIt(c)),
+  c.n.change.made ? [h("p", {class: "between"}, "Is the file in your downloads?"), button(c, "filed", "I have the file", () => haveIt(c)),
     h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "copy", disabled: c.off, onclick: () => saveBoth(c)}, "Save it again"))]
     : [button(c, "copy", "Save the file", () => saveBoth(c)), h("div", {class: "links"}, h("a", {class: "plain", href: "#/export", k: "export"}, "With a password"))]);
 
 // Not in the way: the older file still has both keys, only not what has happened since.
-const newer = c => card(null, h("p", {class: "quiet"}, c.n.change.made ? "Then delete the older file." : "Your file is outdated."),
+const newer = c => card(null, h("p", {class: "quiet"}, c.n.change.made ? "Is the new file there? Then delete the older one." : "Your backup file is outdated."),
   h("div", {class: "links"}, c.n.change.made && h("button", {type: "button", class: "plain", k: "filed", disabled: c.off, onclick: () => haveIt(c)}, "Yes, I have it"),
     h("button", {type: "button", class: "plain", k: "copy", disabled: c.off, onclick: () => saveBoth(c)}, c.n.change.made ? "Save it again" : "Save a new file")));
 
 const RECORDER = "recorder:\n  exclude:\n    event_types:\n      - call_service\n";
 const snippet = () => showText("Keep keys out of history", ["Add this to configuration.yaml, then restart. Remove it later.", "“recorder:” exists? Add only the rest."], RECORDER);
 
-const strange = some => some.length > 0 && h("p", {class: "caution between"}, icon("warn"), `${some.map(b => b.name).join(", ")}: unknown key. Import its network first, or lose lamps there.`);
+const strange = some => some.length > 0 && h("p", {class: "caution between"}, icon("warn"), `${some.map(b => b.name).join(", ")}: a key the app doesn't know. Import its network first, or you lose its lamps.`);
 
 // Bridges that the user has not added get no key.
-const notAdded = n => n.change.apart.map(b => b.sure ? `${b.name} is not added and has lamps here: no new key.`
-  : `${b.name} is not added: no new key. Any lamps here?`);
+const notAdded = n => n.change.apart.map(b => b.sure ? `${b.name} has lamps here, but is not added. Add it, or it gets no new key.`
+  : `${b.name} is not added. Does it control these lamps? Then add it, or it gets no new key.`);
 const toBridges = n => n.change.apart.length > 0 && [warn(notAdded(n)), h("div", {class: "links"}, h("a", {class: "plain", href: "#/bridges", k: "to-bridges"}, "Add a bridge"))];
 
 // Which bridges get the new key. known: those that reach lamps of this network are ticked at first.
@@ -119,19 +119,19 @@ function give(c, some) {
   const alone = chosen.find(b => b.partner && able.some(p => p.name === b.partner && !chosen.includes(p)));
   const skipped = able.filter(b => near.has(b.id) && !chosen.includes(b));
   return card(null, h("h2", null, "Give bridges the key"),
-    h("p", null, "All that control these lamps"),
+    h("p", null, "Choose all that control these lamps."),
     list.map(b => !usable(b) ? h("p", {class: "quiet between"}, `${b.name}: ${BRIDGE[b.problem][0]}`) : [
       h("label", {class: "tick"}, h("input", {type: "checkbox", k: `b-${b.id}`, checked: on(b), onchange: e => { form.ticks.set(b.id, e.target.checked); render(); }}),
         h("span", null, b.name, b.partner && h("small", null, `Linked with ${b.partner}`),
         b.problem && h("small", null, `${BRIDGE[b.problem][0]}, maybe this one`)))]),
-    alone && h("p", {class: "caution between"}, icon("warn"), `Choose ${alone.partner}, too, or it loses moved lamps.`),
-    !alone && skipped.length > 0 && h("p", {class: "caution between"}, icon("warn"), `${skipped.map(b => b.name).join(", ")}: loses moved lamps.`),
+    alone && h("p", {class: "caution between"}, icon("warn"), `Choose ${alone.partner}, too, or it can't control moved lamps.`),
+    !alone && skipped.length > 0 && h("p", {class: "caution between"}, icon("warn"), `${skipped.map(b => b.name).join(", ")} can't control moved lamps.`),
     toBridges(n),
     strange(n.change.strange.filter(b => chosen.some(x => x.id === b.id))),
     h("h3", {class: "between"}, "Home Assistant's history"),
-    h("p", null, "It records the keys."),
-    h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "snippet", onclick: snippet}, "Show the lines")),
-    [["done", "Excluded and restarted"], ["never", "Leave keys in history"]].map(([value, text]) => h("label", {class: "tick"},
+    h("p", null, "It would record the keys. Exclude them first."),
+    h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "snippet", onclick: snippet}, "Show how")),
+    [["done", "I excluded them and restarted"], ["never", "Keep the keys in the history"]].map(([value, text]) => h("label", {class: "tick"},
       h("input", {type: "radio", name: "history", k: `history-${value}`, checked: form.history === value, onchange: () => { form.history = value; render(); }}), h("span", null, text))),
     button(c, "give", form.busy === "give" ? "Sending… (takes minutes)" : "Give the new key", () => send("give", "rekey/give",
       {bridges: chosen.map(b => b.id)}).then(answer => { if (answer) form.more = false; }), {disabled: c.off || !chosen.length || !form.history}));
@@ -144,9 +144,9 @@ function lamps(c, s) {
   const text = {arrived: `On the ${side} key`, said: `On the ${side} key: blinked`, tried: "Tried, not moved yet", unclear: "Key not sure", noted: "New key, says the file", waiting: `Still on the ${n.change.back ? "new" : "old"} key`};
   const begin = (l, bridge) => confirmFirst(`Move ${l.name}`, [
     !n.change.back && "Delete it in the BRMesh app. Close the app.",
-    `${n.change.back ? "Reset it" : "Not in the app"}: switch it off and on fast, several times.`,
+    n.change.back ? "Reset it: switch it off and on fast, several times." : "Not in the app? Switch it off and on fast, several times.",
     `Leave it off, close to ${bridge.name}.`,
-    "Once reset, it works only after pairing."].filter(Boolean), "Search for the lamp",
+    "After the reset it works only once it is paired."].filter(Boolean), "Search for the lamp",
   () => c.send("move", "rekey/move", {number: l.number, bridge: bridge.id}));
   const move = l => {
     const way = ready.filter(b => l.bridges?.includes(b.name)), some = way.length ? way : ready;
@@ -207,8 +207,8 @@ function session(c, s) {
     const over = s.state === "found";
     const pair = f => confirmFirst(`Is this ${s.name}?`, [
       `${f.typeText || `Kind not known (${f.type})`}, ID ending in ${f.end}.${f.known.length ? "" : " Maybe a neighbor's."}`,
-      "Not sure? Search with yours off: it must disappear.",
-      "Turn it off. Confirm. Turn it on."].filter(Boolean), "Yes, move it",
+      YOURS,
+      "Turn the lamp off, confirm, then turn it on."].filter(Boolean), "Yes, move it",
     () => c.send("join", "pair/join", {network: undefined, session: s.id, lamp: f.handle, number: s.number, name: s.name, again: true}));
     return {foot: !over && stop("Stop the search"), cards: [
       card(null, head("search", over ? `${count(s.lamps.length, "lamp")} found` : `Searching for ${s.name}`, !over ? "Turn the lamp on now."
@@ -225,8 +225,8 @@ function session(c, s) {
     h("button", {type: "button", class: "primary", k: "close", disabled: c.off, onclick: close}, "Continue"))]};
   const [title, text] = ending(s), unsure = s.state === "unknown";
   return {cards: [card(null, head(s.state === "stopped" ? "stop" : "warn", title, s.why === "refused" ? "Refused. Try again in a minute." : text),
-    unsure && h("p", {class: "between"}, "Check it in the list."),
-    s.state === "failed" && l && h("p", {class: "between"}, `If reset, ${s.name} works only after pairing.`),
+    unsure && h("p", {class: "between"}, "Check the lamp in the list."),
+    s.state === "failed" && l && h("p", {class: "between"}, `If you reset ${s.name}, it works only once it is paired.`),
     h("button", {type: "button", class: "primary", k: "close", disabled: c.off, onclick: close}, "Back to the list"))]};
 }
 
@@ -236,8 +236,8 @@ const line = (b, ...more) => h("div", {class: "part"}, h("h3", null, b.name), h(
 // Also while the add-on waits for a bridge: that ends the wait.
 const out = (c, b) => h("button", {type: "button", class: "plain", k: `out-${b.id}`, "aria-label": `Leave out ${b.name}`, disabled: c.off && c.n.change.slow !== "waits", onclick: () => confirmFirst(`Leave out ${b.name}?`, [
   "Only if broken or unused.",
-  b.trial ? "It may keep the new key: flash it before use."
-    : "It loses moved lamps: flash it before use."], "Leave it out", () => c.act.call("rekey/leave-out", {network: c.n.id, bridge: b.id}, true))}, "Leave it out");
+  b.trial ? "It may keep the new key. Flash it before you use it again."
+    : "It can't control moved lamps until you flash it."], "Leave it out", () => c.act.call("rekey/leave-out", {network: c.n.id, bridge: b.id}, true))}, "Leave it out");
 const update = (c, b, text) => h("button", {type: "button", class: "plain", k: `update-${b.id}`, "aria-label": `${text}: ${b.name}`, disabled: c.off, onclick: async () => {
   if (await c.send("update", "rekey/update", {bridge: b.id})) toast(`${b.name} is up to date.`);
 }}, text);
@@ -249,7 +249,7 @@ function bridges(c) {
     b.map(x => line(x, h("div", {class: "links"}, ["behind", "lost"].includes(x.status) && update(c, x, "Update it"), x.status === "out" && update(c, x, "Take it back in"),
       !["ready", "out", "done"].includes(x.status) && out(c, x)))),
     strange(n.change.strange.filter(s => b.some(x => x.id === s.id && x.status !== "out"))),
-    more.length > 0 && !n.change.back && [h("p", {class: "caution between"}, icon("warn"), `${more.map(m => m.name).join(", ")}: loses moved lamps.`),
+    more.length > 0 && !n.change.back && [h("p", {class: "caution between"}, icon("warn"), `${more.map(m => m.name).join(", ")} can't control moved lamps.`),
       h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "more", "aria-expanded": String(form.more), onclick: () => { form.more = !form.more; render(); }}, "Give it the key"))],
     !more.length && others.length > 0 && !n.change.back && h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "more", "aria-expanded": String(form.more),
       onclick: () => { form.more = !form.more; render(); }}, "Add another bridge"))),
@@ -258,7 +258,7 @@ function bridges(c) {
 
 // Bridges that nobody asks any more and that may have the new key although they should not.
 const kept = (n, back) => n.change.bridges.filter(b => b.status === "out" && (b.trial || back && b.new)).map(b =>
-  `${b.name} may keep the new key: flash it before use.`);
+  `${b.name} may keep the new key. Flash it before you use it again.`);
 const warn = some => some.map(text => h("p", {class: "caution between"}, icon("warn"), text));
 
 function finish(c) {
@@ -269,7 +269,7 @@ function finish(c) {
   };
   const lines = [`Can't be undone. Only your file keeps the ${goes} key.`, ...(back ? [] : notAdded(n)), ...kept(n, back)].filter(Boolean);
   const ask = again => confirmFirst(`Forget the ${goes} key?`, lines, "Forget it", go, again);
-  return card(null, h("h2", null, all && !left.length ? "Last step here" : all ? "Before the end" : "Give up the rest"), warn(kept(n, back)), !back && toBridges(n),
+  return card(null, h("h2", null, all && !left.length ? "Last step" : all ? "Some lamps may be left" : "Give up the rest"), warn(kept(n, back)), !back && toBridges(n),
     left.length ? [h("p", {class: "quiet"}, `Maybe on the ${goes} key. They will need a reset:`),
       h("ul", {class: "points between"}, left.map(l => h("li", null, name(l)))),
       h("button", {type: "button", class: "outlined between", k: "finish", disabled: c.off, onclick: () => confirmFirst(`Give up ${count(left.length, "lamp")}?`, [
@@ -289,7 +289,7 @@ function turn(c) {
       () => send("turn", "rekey/turn", {back: !back}))}, back ? "Go on with the new key" : "Go back")));
 }
 
-const ends = c => card(null, h("h2", null, `Forgetting the ${c.n.change.back ? "new" : "old"} key`), h("p", null, "Some bridges aren't done."), warn(kept(c.n, c.n.change.back)),
+const ends = c => card(null, h("h2", null, `Forgetting the ${c.n.change.back ? "new" : "old"} key`), h("p", null, "Some bridges aren't done. Try again, or leave them out."), warn(kept(c.n, c.n.change.back)),
   c.n.change.bridges.map(b => line(b, !["done", "out"].includes(b.status) && h("div", {class: "links"}, out(c, b)))),
   button(c, "finish", form.busy === "finish" ? "Working…" : "Try again", async () => {
     const answer = await c.send("finish", "rekey/finish", {give_up: []});
@@ -299,20 +299,20 @@ const ends = c => card(null, h("h2", null, `Forgetting the ${c.n.change.back ? "
 function lastStep(c) {
   const {n, send} = c, late = n.flash.filter(b => !b.got), several = n.flash.some(b => b.several);
   return [card(null, h("div", {class: "head"}, icon("check"), h("div", null, h("h2", null, "Lamps have the key"), h("p", null, "One step is left"))),
-    h("p", null, "Not in ESPHome yet"),
+    h("p", null, "The new key is not in ESPHome yet."),
     late.length > 0 && h("p", {class: "caution between"}, icon("warn"), `${late.map(b => b.name).join(", ")}: works only once flashed.`)),
   card({k: "steps"}, h("ol", {class: "points"},
     h("li", null, "Save the file. Keep it safe: it has your key."),
     h("li", null, "In ESPHome, replace the old key under Secrets."),
-    several && h("li", null, "No line? See the file."),
+    several && h("li", null, "No such line? The file says what to do."),
     h("li", null, "Delete the groups' stored_group lines."),
     h("li", null, "Flash the bridge."), h("li", null, "Delete the file. Export again.")),
   button(c, "secret", [icon("save"), "Save the file"], async () => {
     const answer = await send("secret", "rekey/secret");
     if (answer) { saveFile(answer.text, "text/plain", "new-mesh-key.txt"); toast("Saving the file…"); }
   })),
-  card(null, h("h2", null, "Have you flashed them?"), n.flash.map(b => h("div", {class: "part"}, h("h3", null, b.name),
-    h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: `flash-${b.id}`, "aria-label": `${b.name} is flashed or unused`, disabled: c.off, onclick: async () => {
+  card(null, h("h2", null, "Have you flashed them?"), h("p", {class: "quiet"}, "Not using a bridge any more? Tap Done, too."), n.flash.map(b => h("div", {class: "part"}, h("h3", null, b.name),
+    h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: `flash-${b.id}`, "aria-label": `${b.name}: done`, disabled: c.off, onclick: async () => {
       if (await send("flashed", "rekey/flashed", {bridge: b.id}) && n.flash.length === 1) toast("Done.");
-    }}, "Flashed or unused")))))];
+    }}, "Done")))))];
 }

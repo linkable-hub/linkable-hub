@@ -665,7 +665,7 @@ class Networks:
         """The user has the file with both keys."""
         network = self._still(network_id)
         if network.change is None or not network.change.made:
-            raise NotSaved("Your file is outdated. Save it again.")
+            raise NotSaved("Your backup file is outdated. Save it again.")
         self.set_change(network_id, backup=True, fresh=True, made=False)
 
     @staticmethod

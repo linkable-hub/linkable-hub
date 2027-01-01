@@ -65,7 +65,7 @@ class Networks(test_browser.Browser):
                 self.look(page, "picked")
                 page.get_by_role("button", name="Remove 2 lamps").click()
                 dialog = page.get_by_role("dialog")
-                for text in ("Oak 1, Porch", "Not reset", "the BRMesh app and other bridges still reach them", "stay reserved"):
+                for text in ("Oak 1, Porch", "They are not reset", "the BRMesh app and other bridges still reach them", "stay reserved"):
                     expect(dialog).to_contain_text(text)
                 self.look(page, "remove")
                 self.assertEqual(self.sent("networks/remove"), [])

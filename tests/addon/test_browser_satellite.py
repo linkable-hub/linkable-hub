@@ -384,7 +384,7 @@ class Satellite(unittest.TestCase):
         expect(page.get_by_role("dialog")).to_have_count(0)
         page.wait_for_timeout(200)
         self.assertEqual((page.evaluate(DOTS)["Garden shed bridge"], self.sent("map/spot")), (before, []))
-        drag().get_by_role("button", name="Only the map").click()
+        drag().get_by_role("button", name="No, only its place on the map was wrong").click()
         page.wait_for_timeout(300)
         page.get_by_role("button", name="Done").click()
         self.assertEqual(page.locator(".over .wire.old").count(), 0)

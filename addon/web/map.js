@@ -423,8 +423,8 @@ async function measure({act, render}, lamps, times) {
   }
   run = null;
   render();
-  if (row >= GIVE_UP) toast(`Stopped: ${row} questions in a row did not go out.`);
-  else if (failed) toast(`${failed} of ${count(mine.at, "question")} did not go out.`);
+  if (row >= GIVE_UP) toast(`Stopped: ${row} questions in a row were not sent. Check your bridges.`);
+  else if (failed) toast(`${failed} of ${count(mine.at, "question")} were not sent.`);
 }
 
 function measuring(context, lamps) {
@@ -442,7 +442,7 @@ function measuring(context, lamps) {
 // The diagram has no places. So there it asks first what to put them on.
 function placeButton(context, sat) {
   const {source} = context.view.map.satellite, onPicture = () => startPhoto(context), onMap = () => { showMap("satellite"); startGround(context); };
-  return h("div", {class: "links-row", k: "place-row"}, h("button", {type: "button", class: "tonal", k: "place", onclick: sat ? onMap : onPhoto(context.view) ? onPicture : () => choose("Place them on what?", [
+  return h("div", {class: "links-row", k: "place-row"}, h("button", {type: "button", class: "tonal", k: "place", onclick: sat ? onMap : onPhoto(context.view) ? onPicture : () => choose("Which background?", [
     [onMap, nameOf(source), source ? null : "From the internet"],
     [onPicture, context.view.map.picture ? "My picture" : "My own picture", "Stays in this app"]], undefined, start => start())}, icon("pin"), "Place lamps and bridges"));
 }

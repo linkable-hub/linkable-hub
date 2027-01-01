@@ -60,10 +60,10 @@ function notes(view, lights, silent, unheard, has, act) {
   const asked = lights.filter(l => silent.includes(l) || l.heardAt).length;
   return [silent.length > 1 && h("div", {class: "tell"}, h("p", null, `${silent.length} of ${count(asked, "lamp")} didn't answer the last question.`),
     h("button", {type: "button", class: "plain", k: "again", onclick: () => act.ask(silent.map(l => l.id))}, "Ask again")),
-  unheard.length > 1 && h("p", {class: "tell"}, `${unheard.length} lamps asked, but maybe no bridge listened (query_listen).`),
+  unheard.length > 1 && h("p", {class: "tell"}, `${unheard.length} lamps asked, but maybe no bridge listens. Set query_listen in ESPHome.`),
   sameNote(view),
   !has.signal && lights.length > 0 && h("p", {class: "tell quiet"}, view.reports
-    ? "No signal known right now" : "No signal known. Needs newer bridge firmware.")];
+    ? "No signal known right now" : "No signal known. Update your bridges.")];
 }
 
 export function lampsPage({view, now, render, act, go}) {

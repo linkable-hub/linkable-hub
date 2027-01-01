@@ -49,10 +49,10 @@ function builderCard(b, link, newest) {
   return card(null, h("h2", null, "With ESPHome Device Builder"),
     h("ol", {class: "points between"},
       h("li", null, `Open the configuration of ${b.name}.`),
-      h("li", null, `Set linkable-hub to ${want} everywhere, after @ or ref:.`),
+      h("li", null, `Set linkable-hub to ${want} in every place (after @ or ref:).`),
       beta && h("li", null, "Put refresh: 0s below it."),
       !b.firmware?.version && h("li", null, "Not using our packages? Add linkable_firmware, too."),
-      h("li", null, "Save, then Install, Wirelessly.")),
+      h("li", null, "Save. Tap Install, then Wirelessly.")),
     link ? h("a", {class: "outlined between", href: link, target: "_top", k: "builder"}, "Open ESPHome Device Builder")
       : h("p", {class: "quiet between"}, "Device Builder not found in Home Assistant."));
 }
@@ -84,7 +84,7 @@ function fileCard(b, at, {act, render}) {
     });
   };
   const pick = (text, main) => h("label", {class: `${main ? "primary" : "outlined between"} file`}, text, h("input", {type: "file", accept: ".bin", k: "firmware", "aria-label": text, disabled: mine.busy || at.problem, onchange: choose}));
-  if (!file) return card(null, title, h("p", null, "From ESPHome: firmware.ota.bin"),
+  if (!file) return card(null, title, h("p", null, "Choose firmware.ota.bin from ESPHome."),
     at.problem && h("p", {class: "caution between", role: "alert"}, icon("warn"), h("span", null, at.problem)),
     pick(mine.busy ? "Reading…" : "Choose file", true));
   const install = (sure, address) => confirmFirst(`Install on ${b.name}?`, [
@@ -104,7 +104,7 @@ function fileCard(b, at, {act, render}) {
   };
   return card(null, title,
     h("p", {k: "file"}, `File: ${file.node}, ${versions(file)}`),
-    h("div", {class: "facts"}, fact("Chip", "", file.chip), file.older && fact("", "fair", "Older than now"), file.same && fact("", "", "Same version as now")),
+    h("div", {class: "facts"}, fact("Chip", "", file.chip), file.older && fact("", "fair", "Older than the one that runs now"), file.same && fact("", "", "Same version as now")),
     !file.version && h("p", {class: "caution between"}, icon("warn"), h("span", null, "No LinkaBLE version in this file")),
     h("label", {class: "field"}, "Address of the bridge", h("input", {type: "text", k: "address", autocomplete: "off", autocapitalize: "none", spellcheck: "false", maxlength: 260,
       value: mine.address ?? at.address, oninput: e => { mine.address = e.target.value; }})),

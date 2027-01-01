@@ -141,7 +141,7 @@ class Update(unittest.TestCase):
         expect(page.locator("#toast")).to_contain_text("Another device has this address.")
         page.get_by_label("Address of the bridge").fill("quiet")
         page.get_by_role("button", name="Continue").click()
-        expect(page.get_by_role("dialog").get_by_text("did not say its name")).to_be_visible()
+        expect(page.get_by_role("dialog").get_by_text("quiet did not say its name. Is it this bridge?")).to_be_visible()
         expect(page.get_by_role("dialog").get_by_text("was found")).to_have_count(0)
         page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
         self.assertEqual(self.sent("update/start"), [])
@@ -159,7 +159,7 @@ class Update(unittest.TestCase):
         page.get_by_role("button", name="Details of North bridge").click()
         page.get_by_role("link", name="Install firmware").click()
         self.choose(page, firmware(node="ble-bridge-north", version="0.1.0", chip=9))
-        expect(page.get_by_text("Older than now")).to_be_visible()
+        expect(page.get_by_text("Older than the one that runs now")).to_be_visible()
         page.get_by_role("button", name="Continue").click()
         expect(page.get_by_role("dialog").get_by_text("Older than the version that runs now")).to_be_visible()
 
@@ -280,7 +280,7 @@ class Update(unittest.TestCase):
         expect(page.locator("input[type=file]")).to_be_disabled()
 
     def test_the_steps_for_device_builder(self):
-        for newest, version, want, others in (("0.2.0", "0.2.0-beta.4", "Set linkable-hub to v0.2.0 everywhere", 0), ("0.3.0-beta.1", "0.2.0", "Set linkable-hub to beta everywhere", 1), ("0.2.0", None, "Set linkable-hub to v0.2.0", 0)):
+        for newest, version, want, others in (("0.2.0", "0.2.0-beta.4", "Set linkable-hub to v0.2.0 in every place", 0), ("0.3.0-beta.1", "0.2.0", "Set linkable-hub to beta in every place", 1), ("0.2.0", None, "Set linkable-hub to v0.2.0", 0)):
             with self.subTest(newest=newest, version=version):
                 self.home()
                 page = self.open("#/bridges")

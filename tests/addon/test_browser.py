@@ -736,7 +736,7 @@ class Browser(unittest.TestCase):
 
     def test_order(self):
         page = self.open("#/order")
-        expect(page.get_by_text("The bridge does not use this order yet.")).to_be_visible()
+        expect(page.get_by_text("Shows don't use this order yet.")).to_be_visible()
         names = page.locator(".order .name")
         first, second, third = names.all_inner_texts()[:3]
         down = page.get_by_role("button", name=f"Move {first} down")
@@ -862,7 +862,7 @@ class Browser(unittest.TestCase):
             self.assertTrue(page.get_by_role("checkbox", name="Porch: number 3").is_checked())
             page.get_by_role("button", name="Save", exact=True).click()
             expect(page.get_by_text("3 new lamps. 1 light numbered.")).to_be_visible()
-            page.get_by_role("button", name="Block for ESPHome").click()
+            page.get_by_role("button", name="Lines for ESPHome").click()
             block = page.get_by_role("dialog").get_by_role("textbox").input_value()
             self.assertIn("light_id: 4", block)
             self.assertNotIn("1234abcd", block)
@@ -888,8 +888,8 @@ class Browser(unittest.TestCase):
         self.look(page)
         page.get_by_role("button", name="Pair this lamp").click()
         dialog = page.get_by_role("dialog")
-        for text in ("as number 30?", "not a neighbor's?", "ID ending in",
-                     "BRMesh app loses it", "No tested way back", "Turn it off. Confirm. Turn it on."):
+        for text in ("as number 30?", "Is it yours? Turn your lamp off and search again. If it's still listed, it isn't.", "ID ending in",
+                     "BRMesh app loses it", "No tested way back", "Turn the lamp off, confirm, then turn it on."):
             expect(dialog).to_contain_text(text)
         expect(dialog.get_by_role("button", name="Pair this lamp")).to_be_enabled()
         self.look(page)
@@ -908,7 +908,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(len(self.sent("pair/search")), 1)
         self.assertEqual([(j["number"], j["again"]) for j in self.sent("pair/join")], [(30, True)])
         self.assertFalse(any("2aad00000002" in (d or "") for m, u, d in self.requests if "/pair/" in u))
-        page.get_by_role("button", name="Block for ESPHome").click()
+        page.get_by_role("button", name="Lines for ESPHome").click()
         self.assertIn("light_id: 30", page.get_by_role("dialog").get_by_role("textbox").input_value())
 
     def test_stop_a_search_by_keyboard(self):
@@ -918,7 +918,7 @@ class Browser(unittest.TestCase):
         page.keyboard.press("Enter")
         page.locator(".found").first.wait_for()
         self.look(page)
-        expect(page.get_by_text("Maybe a neighbor's? Search with yours off", exact=False)).to_be_visible()
+        expect(page.get_by_text("Is it yours? Turn your lamp off and search again", exact=False)).to_be_visible()
         page.get_by_role("button", name="Stop the search").focus()
         page.keyboard.press("Enter")
         expect(page.get_by_text("No lamp was changed.")).to_be_visible()
@@ -1129,7 +1129,7 @@ class Browser(unittest.TestCase):
             page = self.open(where, width=320)
             page.route("**/api/state*", state)
             page.reload()
-            expect(page.get_by_text(damaged["text"])).to_be_visible()
+            expect(page.locator("main")).to_contain_text("Saved networks are damagedRestore a backup, or start over.")
             for name in ("Search", "Read", "Import", "Pair a lamp"):
                 self.assertEqual(page.locator("main").get_by_role("button", name=name, exact=True).count() + page.locator("main").get_by_role("link", name=name, exact=True).count(), 0)
             self.look(page)
@@ -1223,6 +1223,12 @@ class Browser(unittest.TestCase):
         expect(oaks.get_by_role("button", name="Lamps of All oaks")).to_be_focused()
         drive.get_by_role("button", name="Lamps of Drive lights").click()
         expect(drive).to_contain_text("Lamps not known yet")
+        for state, online, text in (("current", True, "Lamps not known."), ("unknown", True, "Lamps not known. Update the bridge."), ("unknown", False, "Lamps not known.")):
+            def bridge(view):                                                                  # only old firmware is a reason to update
+                group = next(l for l in view["lamps"] if l["name"] == "Drive lights")
+                next(b for b in view["bridges"] if b["id"] == group["device"]).update(online=online, firmware={"version": None, "newest": "1.0.0", "state": state, "waiting": []})
+            self.altered(page, bridge)
+            expect(drive.locator("p.quiet").first).to_have_text(text)
         expect(oaks.get_by_role("button", name="All oaks: On")).to_have_attribute("aria-pressed", "true")
         expect(drive).not_to_contain_text("confirmed")
         expect(oaks.locator(".who")).to_have_text("3 lamps: Oak 1, Oak 2, Oak 10")
@@ -1669,7 +1675,7 @@ class Browser(unittest.TestCase):
         self.serve(self.without_signals())
         for width, view in ((1400, "table"), (412, "normal")):
             page = self.open(width=width, view=view)
-            expect(page.get_by_text("Needs newer bridge firmware")).to_have_count(1)
+            expect(page.get_by_text("No signal known. Update your bridges.")).to_have_count(1)
             for text in ("Signal not known", "Not heard yet", "Not confirmed"):
                 expect(page.get_by_text(text)).to_have_count(0)
             expect(page.locator("th", has_text="Signal")).to_have_count(0)
@@ -1677,7 +1683,7 @@ class Browser(unittest.TestCase):
             page.context.close()
         self.serve(self.newer)
         page = self.open(width=1400)
-        expect(page.get_by_text("Needs newer bridge firmware")).to_have_count(0)
+        expect(page.get_by_text("No signal known. Update your bridges.")).to_have_count(0)
         expect(page.locator("th", has_text="Signal")).to_be_visible()
 
     def test_no_signal_but_a_lamp_was_heard(self):

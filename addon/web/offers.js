@@ -39,11 +39,11 @@ export function offerCards(ctx) {
       h("h2", null, l.state === "paired" ? `${l.number ? `Lamp ${l.number}` : "A lamp"} is paired` : `Pairing ${l.number ? `lamp ${l.number}` : "a lamp"}`), h("p", null, facts))),
       l.state === "pairing" && h("p", null, "Turn the lamp off and on again."),
       l.reason === "needs_light" && h("p", null, "Add it in ESPHome, then flash the bridge."),
-      l.reason === "no_slot" && h("p", {class: "caution"}, icon("warn"), "No free lamp slot: no light in Home Assistant."));
+      l.reason === "no_slot" && h("p", {class: "caution"}, icon("warn"), "No free lamp slot on the bridge, so no light in Home Assistant."));
     const open = form.open === l.handle, number = lampNumber(form.number), taken = number !== null && number !== l.number && o.used.includes(number);
     const go = () => confirmFirst(`Pair “${form.name.trim()}” as number ${number}?`, [
-      `Yours, not a neighbor's? ${what}, ID ending in ${l.end}.`,
-      "The BRMesh app loses this lamp.", "Confirm, then turn it off and on."],
+      `Is it yours, not a neighbor's? ${what}, ID ending in ${l.end}.`,
+      "The BRMesh app loses this lamp.", "Confirm, then turn the lamp off and on."],
     "Pair this lamp", () => send("offer/accept", {bridge: o.bridge, lamp: l.handle, number, name: form.name}));
     return card({class: "card offer"}, h("div", {class: "head"}, icon("bulb"), h("div", null, h("h2", null, "New lamp found"), h("p", null, facts))),
       Object.hasOwn(WHY, l.reason) && h("p", {class: "quiet"}, WHY[l.reason]),
