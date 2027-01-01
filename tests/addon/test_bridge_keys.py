@@ -348,12 +348,60 @@ class Taking(unittest.IsolatedAsyncioTestCase):
                 hub = home({NORTH: answer, SOUTH: answer}, linked=linked)
                 garden = hub.networks.add("Garden", bytes.fromhex(KEY), [Lamp(1, "Oak", bridge=NORTH)])
                 hub.networks._networks[garden] = replace(hub.networks.get(garden), flash={SOUTH if linked else NORTH: number})
-                await self.refused(hub, "This bridge still has the old key of Garden. Put the new key in ESPHome first.", asked=1 + linked)
+                name = "BLE Bridge South" if linked else "North bridge"
+                await self.refused(hub, "This bridge still has the old key of Garden. Put the new key in ESPHome first." if number else
+                                   f"This may be the old key of Garden. If not, tap Done for {name} under Networks, Garden.", asked=1 + linked)
                 self.assertEqual(hub.store["keyed"], {})
         hub = home({NORTH: says((1, OTHER, (3,)), (2, KEY, (1,)))})                         # it has the new one, and one of another network
         garden = hub.networks.add("Garden", bytes.fromhex(KEY), [Lamp(1, "Oak", bridge=NORTH)])
         hub.networks._networks[garden] = replace(hub.networks.get(garden), flash={NORTH: 2})
         self.assertEqual([n["what"] for n in (await self.take(hub))["networks"]], ["new", "saved"])
+
+    async def test_the_linked_bridge_of_a_network_with_a_new_key(self):
+        """It was never in that network. Its key is another one, and the only copy of it: nobody may be told to replace it."""
+        def changed():
+            hub = home({NORTH: says((1, KEY, (1, 3))), SOUTH: says((1, OTHER, (4,)))}, (OAK, PORCH, GATE), linked=True)
+            garden = hub.networks.add("Garden", bytes.fromhex(KEY), [Lamp(1, "Oak", bridge=NORTH), Lamp(3, "Porch", bridge=NORTH)])
+            hub.networks._networks[garden] = replace(hub.networks.get(garden), flash={NORTH: 2, SOUTH: None})
+            return hub, garden
+        hub, garden = changed()
+        await self.refused(hub, "This may be the old key of Garden. If not, tap Done for BLE Bridge South under Networks, Garden.", bridge=SOUTH, asked=2)
+        self.assertEqual(hub.store["keyed"], {})
+        hub.networks.flashed(garden, SOUTH)
+        self.assertEqual((await self.take(hub, SOUTH))["networks"], [{"name": "BLE Bridge South", "what": "new", "lamps": 1}])
+        self.assertEqual(self.saved(hub), [("Garden", KEY, [(1, "Oak"), (3, "Porch")]), ("BLE Bridge South", OTHER, [(4, "Gate")])])
+        hub, garden = changed()
+        hub.networks.add("Patio", bytes.fromhex(OTHER))                                    # a network has it, so it is not the old one
+        self.assertEqual((await self.take(hub, SOUTH))["networks"], [{"name": "Patio", "what": "saved", "lamps": 1}])
+
+    async def test_what_is_sure_comes_first(self):
+        hub = home({NORTH: says((1, OTHER, (1,))), SOUTH: says((1, OTHER, (4,)))}, (OAK, GATE), linked=True)
+        garden = hub.networks.add("Garden", bytes.fromhex(KEY))
+        hub.networks._networks[garden] = replace(hub.networks.get(garden), flash={NORTH: None, SOUTH: 2})
+        await self.refused(hub, "This bridge still has the old key of Garden. Put the new key in ESPHome first.", asked=2)
+
+    async def test_a_network_with_a_bridge_that_is_not_added(self):
+        hub = home()
+        garden = hub.networks.add("Garden", None, [Lamp(1, "Oak", bridge=NORTH), Lamp(4, "Gate", bridge=SOUTH)])
+        hub.start_over.remove(SOUTH)
+        self.assertEqual((await self.take(hub))["ask"]["networks"], [{"id": garden, "name": "Garden"}])
+
+    async def test_the_placeholder_at_the_linked_bridge(self):
+        """It has the same key, but nobody knows which one its lamp is on."""
+        hub = home({NORTH: says((1, KEY, (1,))), SOUTH: says((2, KEY, ()), placeholder=True)}, (OAK, GATE), linked=True)
+        garden = hub.networks.add("Garden", None, [Lamp(4, "Gate", bridge=SOUTH)])
+        self.assertEqual((await self.take(hub))["ask"]["networks"], [{"id": garden, "name": "Garden"}])
+
+    async def test_it_disappears_while_it_answers(self):
+        hub = home()
+        answer = hub._ask_keys
+
+        async def slow(call):
+            said = await answer(call)
+            hub.start_over.remove(NORTH)
+            return said
+        hub._ask_keys = slow
+        await self.refused(hub, "This bridge isn't connected.", asked=1)
 
     async def test_one_write(self):
         answer = {NORTH: says((1, KEY, (1,)), (2, OTHER, (3,)))}

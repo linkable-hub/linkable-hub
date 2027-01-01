@@ -12,7 +12,7 @@ async function get(bridge, act, chosen = {}) {
   const answer = await act.step("networks/bridge-key", {bridge, chosen});
   if (answer?.ask) choose(answer.ask.several ? `Save key ${answer.ask.key} as` : "Save as", [...answer.ask.networks.map(n => [n.id, n.name]), [null, "A new network"]], undefined,
     id => get(bridge, act, {...chosen, [answer.ask.key]: id}));
-  else if (answer) toast([...answer.networks.map(n => WHAT[n.what](n)), 
+  else if (answer) toast([...answer.networks.map(n => WHAT[n.what](n)),
     answer.unclear > 0 && `${count(answer.unclear, "lamp")} left out: key not clear`, answer.reserved > 0 && `${count(answer.reserved, "lamp")} left out: number reserved`].filter(Boolean).join(". "));
 }
 

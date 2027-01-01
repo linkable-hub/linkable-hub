@@ -81,7 +81,11 @@ class BridgeKeys:
     def check(self, bridge):
         """Raises why this bridge can't be asked right now."""
         hub, there = self.hub, self.hub.there()
-        if bridge not in there.bridges or not self.can(bridge):
+        if bridge not in there.bridges:
+            raise Problem("This bridge isn't connected.")
+        if there.online(bridge) is not True:
+            raise Problem("This bridge is offline.")
+        if not self.can(bridge):
             raise Problem("This bridge can't tell its key. Update its firmware.")
         hub.networks.settle()
         if hub.networks.locked:
@@ -90,8 +94,6 @@ class BridgeKeys:
             raise Problem(f"The key of {change.name} is being changed. Finish that first.")
         if busy := hub.install.busy(bridge):
             raise Problem(busy)
-        if there.online(bridge) is not True:
-            raise Problem("This bridge is offline.")
         near, session, pending = {bridge, *hub.pairing._reach(bridge)}, hub.pairing.session, hub.networks.pending
         if session and session.state in ACTIVE and session.bridge in near or pending and pending.bridge in near or any(b in there.bridges and hub.pairing._pairs_lamps(b) for b in near):
             raise Problem("This bridge is searching or pairing. Stop that first.")
@@ -129,7 +131,10 @@ class BridgeKeys:
         if not keys:
             raise Problem("This bridge has no key of its own yet.")
         near = self._near(bridge, told)
-        if old := next((n for n in networks.all() for b in near if b in n.flash and self._still_old(n, b, told[b][0])), None):
+        suspects = [(n, b) for n in networks.all() for b in near if b in n.flash and self._maybe_old(n, b, told[b][0])]
+        for old, b in sorted(suspects, key=lambda s: (s[0].flash[s[1]] is None, s[1] != bridge)):      # what is sure comes first
+            if old.flash[b] is None:             # left out of the change, or only linked to a bridge of this network: no advice to replace its key, it may be another one
+                raise Problem(f"This may be the old key of {old.name}. If not, tap Done for {hub.there().told_name(b)} under Networks, {old.name}.")
             raise Problem(f"This bridge still has the old key of {old.name}. Put the new key in ESPHome first.")
         homes, question = self._homes(bridge, near, told, [k for k in keys if not networks.by_key(k.key)], chosen)
         if question:
@@ -155,10 +160,10 @@ class BridgeKeys:
         """This bridge, and the linked one if it has the same keys."""
         return {b for b, (keys, _) in told.items() if {k.key for k in keys} == {k.key for k in told[bridge][0]}}
 
-    def _still_old(self, network, bridge, keys):
-        """Whether the bridge has the key that this network had before its key was changed. Nobody keeps the old one, so this goes by what the bridge
-        should have. One that was left out of the change (None) may have both: then a key that nobody knows is the old one, as far as anybody can tell."""
-        return network.key not in {k.key for k in keys} or network.flash[bridge] is None and any(not self.hub.networks.by_key(k.key) for k in keys)
+    def _maybe_old(self, network, bridge, keys):
+        """Whether the bridge may have the key that this network had before its key was changed. Nobody keeps the old one: it can only be a key that no
+        network has. A bridge that got the new one (a number) has lost the old one if it still has the new one. Any other (None) may have both."""
+        return any(not self.hub.networks.by_key(k.key) for k in keys) and (network.flash[bridge] is None or network.key not in {k.key for k in keys})
 
     @staticmethod
     def _one_key(told):
