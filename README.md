@@ -89,7 +89,7 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://linkable-hub/linkable-hub@v0.2.0-beta.2
+  - source: github://linkable-hub/linkable-hub@v0.2.0-beta.3
     components: [fastcon, linkable_firmware]
 
 linkable_firmware:   # tells Home Assistant and the add-on which version this is
