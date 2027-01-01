@@ -55,6 +55,7 @@ class Update(unittest.TestCase):
 
     def fill(self, page, secret=""):
         expect(page.get_by_text("File: ble-bridge-south, LinkaBLE 0.2.0-beta.4, ESPHome 2026.12.3")).to_be_visible()
+        expect(page.get_by_text("Without an encryption key, your Wi-Fi password and lamp keys are sent unencrypted.")).to_be_visible()
         page.get_by_label("Encryption key or OTA password").fill(secret)
         page.get_by_role("button", name="Continue").click()
 

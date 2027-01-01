@@ -473,7 +473,7 @@ export function mapPage(context) {
     for (const one of [b, view.bridges.find(x => x.id === other)]) if (one && !bridges.includes(one)) bridges.push(one);
   }
   if (!lamps.length && !bridges.length) return {top, body: h("p", {class: "empty"}, "Nothing here yet")};
-  const total = lamps.length, all = bridges, width = Math.min(document.documentElement.clientWidth, 1400) - 24;
+  const total = lamps.length, all = bridges, width = Math.max(0, Math.min(document.documentElement.clientWidth, 1400) - 24);
   if (placing(view)) {
     return {top, wide: true, body: h("div", {class: "page wide"}, placingBar(context, thingsOf(view, lamps, bridges)), picture(context, lamps, bridges, width), photoCard(context))};
   }
