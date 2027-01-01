@@ -50,7 +50,7 @@ class Maps(unittest.TestCase):
         path.write_text(json.dumps(raw), encoding="utf-8")
         self.serve(path)
 
-    def open(self, kind="no", updates=True, **more):
+    def open(self, kind="no", updates=True, lamps=True, **more):
         """updates: every answer of the add-on is a new one, so the page is drawn anew every two seconds."""
         def prepare(page):
             self.service = Service(page)
@@ -63,7 +63,7 @@ class Maps(unittest.TestCase):
             page.get_by_role("button", name="Done").click()
         if kind == "satellite":
             page.wait_for_selector(".over .node")
-        expect(page.locator(".map-list")).to_be_visible()
+        expect(page.locator(".map-list" if lamps else "svg.map")).to_be_visible()
         return page
 
 
@@ -73,9 +73,9 @@ class Scrolling(Maps):
         raw["settings"]["places"] = {b if n is None else f"light.{BRIDGES[b][0]}_{n}": {"x": x, "y": y} for (b, n), (x, y) in property_picture.SPOTS.items()}
         self.home(raw)
 
-    def drawn(self, page, times=2):
+    def drawn(self, page, times=2, timeout=12000):
         before = page.evaluate("events.filter(e => e === 'draw').length")
-        page.wait_for_function("n => events.filter(e => e === 'draw').length >= n", arg=before + times, timeout=12000)
+        page.wait_for_function("n => events.filter(e => e === 'draw').length >= n", arg=before + times, timeout=timeout)
 
     def touch(self, page):
         """A finger: down(x, y), to(x, y) and up()."""
@@ -107,7 +107,7 @@ class Scrolling(Maps):
         page.wait_for_timeout(100)
         events = page.evaluate("events")                                           # "touchend" is missing if the page under the finger was replaced
         self.assertNotIn("draw", events[events.index("touchstart"):events.index("touchend") if "touchend" in events else None])
-        self.drawn(page, 1)
+        self.drawn(page, 1, 4000)                                                  # soon, and not only when a lost finger is given up
 
     def test_an_update_moves_nothing(self):
         self.full()
@@ -229,6 +229,23 @@ class Scrolling(Maps):
         self.assertLessEqual(max(moved) - min(moved), 1, moved)                    # half a pixel is rounded
 
 
+class Opening(Maps):
+    def test_what_was_tapped_stays(self):
+        """The card above is under the top bar, and what opens in it must not go up out of the window."""
+        self.serve(self.newer)
+        page = self.open_page("#/lamp/light.oak_1", touch=True)
+        details = page.get_by_role("button", name="Details").first
+        for _ in range(2):                                                         # it opens, and closes
+            details.evaluate("n => scrollBy(0, n.getBoundingClientRect().top - 80)")
+            page.wait_for_timeout(500)
+            before = base.box_of(details)["y"]
+            self.assertLess(abs(before - 80), 30)
+            details.click()
+            page.wait_for_timeout(400)
+            self.assertLess(abs(base.box_of(details)["y"] - before), 2)
+            page.wait_for_timeout(2500)                                            # also with the next update
+
+
 class Placing(Maps):
     def node(self, page, name):
         return page.locator("svg.map").get_by_role("button", name=name)
@@ -295,8 +312,13 @@ class Placing(Maps):
     def test_only_a_bridge(self):
         raw = with_bench(home(lamps={}))
         self.home(raw)
-        page = self.open(updates=False)
+        page = self.open(updates=False, lamps=False)
         expect(self.node(page, "Test bridge")).to_be_visible()
+        expect(page.get_by_text("No lamps yet, only bridges.")).to_be_visible()
+        expect(page.get_by_text("All numbers")).to_have_count(0)
+        page.goto(self.url + "#/bridges")
+        expect(page.get_by_role("link", name="Network map")).to_be_visible()
+        page.goto(self.url + "#/map")
         expect(page.get_by_role("button", name="Place lamps and bridges")).to_be_visible()
 
     def test_fits_on_a_phone(self):

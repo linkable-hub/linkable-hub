@@ -234,7 +234,11 @@ addEventListener("keydown", () => stopped(true), true);
 addEventListener("keydown", e => { if (e.key === " " && e.target.closest?.("button, input[type=checkbox]")) press(10000); }, true);
 addEventListener("keyup", up, true);
 addEventListener("blur", letGo);
-addEventListener("click", () => {     // here it is; what it does may redraw at once
+// What was tapped last stays where it is, and not the block below it: what opens belongs to it. For as long as an answer usually takes.
+const ANSWER_MS = 2000;
+let used = null;
+addEventListener("click", e => {      // here it is; what it does may redraw at once
+  used = {k: e.target.closest?.("[data-k]")?.dataset.k, at: performance.now()};
   pressed = false;
   stopped(true);
   clearTimeout(release);
@@ -249,7 +253,13 @@ function atTheTop() {
   return [...all.filter(([, r]) => r.top >= from && r.top < innerHeight / 2), ...all.filter(([, r]) => r.top < from && r.bottom > from)]
     .filter(([name]) => all.filter(([other]) => other === name).length === 1);
 }
-function stay(before) {
+const control = k => k && app.querySelector(`[data-k="${CSS.escape(k)}"]`);
+function stay(before, mine) {
+  if (mine) {
+    const top = control(used.k)?.getBoundingClientRect().top;
+    if (top !== undefined && mine.bottom > 0 && mine.top < innerHeight && Math.abs(top - mine.top) >= 1) scrollBy(0, top - mine.top);
+    return;
+  }
   const now = blocks();
   for (const [name, {top}] of before) {
     const same = now.filter(([other]) => other === name);
@@ -268,6 +278,7 @@ function render() {
   const caret = ["search", "text", "textarea", "password"].includes(active?.type) ? [active.selectionStart, active.selectionEnd] : null;
   // The positions, too: the satellite map leaves the old page while the new one is made, and the browser scrolls up by its height.
   const scrolled = [...app.querySelectorAll(".scroller")].map(n => [n.dataset.k, n.scrollLeft, n.scrollTop]), y = scrollY, before = y > 0 ? atTheTop() : [];
+  const mine = used && performance.now() - used.at < ANSWER_MS ? control(used.k)?.getBoundingClientRect() || {} : null;
   const [page, id, tab] = route();
   const context = {view, now: clock + performance.now(), act, render, hold, go: hash => { location.hash = hash; }};
   const parts = !view ? {top: topBar(lost ? "No connection" : "Loading"), body: h("p", {class: "empty"}, lost ? "The add-on does not answer. Trying again." : "")}
@@ -291,7 +302,7 @@ function render() {
   }
   document.documentElement.style.setProperty("--bar-height", `${app.querySelector(".bottom").offsetHeight}px`);     // for the toast
   scrollTo(0, y);
-  stay(before);
+  stay(before, mine);
   put.set(document.scrollingElement, [scrollX, scrollY]);
   if (focus) {
     const node = app.querySelector(`[data-k="${CSS.escape(focus)}"]`);
@@ -314,6 +325,7 @@ addEventListener("hashchange", () => {
   forgetStartOver();
   forgetMap();
   held = pressed = false;
+  used = null;
   stopped(true);
   forgetColors();
   say("");

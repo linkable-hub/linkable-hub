@@ -493,7 +493,7 @@ export function mapPage(context) {
   return {top, wide: true, foot: panel(context, lamps, bridges), body: h("div", {class: "page wide"},
     mapPicker(context), off ? sourceCard(context) : placeButton(context, sat),
     all.length > 1 && h("div", {class: "chips scroller", k: "map-bridges", role: "group", "aria-label": "Which bridge"}, pick(null, "All bridges"), all.map(b => pick(b.id, b.name))),
-    h("p", {class: "quiet"}, one ? `Only what ${one.name} measured itself. Tap a lamp or a line for the numbers.` : "Each line shows how well a bridge hears a lamp. Tap a lamp or a line for the numbers.",
+    h("p", {class: "quiet"}, !total ? "No lamps yet, only bridges." : one ? `Only what ${one.name} measured itself. Tap a lamp or a line for the numbers.` : "Each line shows how well a bridge hears a lamp. Tap a lamp or a line for the numbers.",
       total > lamps.length && ` ${count(total - lamps.length, "lamp")} of other bridges ${total - lamps.length === 1 ? "is" : "are"} not shown.`),
     !off && picture(context, lamps, bridges, width),
     measuring(context, lamps),
@@ -504,5 +504,5 @@ export function mapPage(context) {
       sample("unknown", `Not measured enough: fewer than ${view.map.enough} questions`), sample("good relayed", "Gaps: answers only through other lamps"), sample("old", "Gray: old numbers, or the bridge is offline"))),
     card(null, h("h2", null, "What the map can't show"), h("p", null, "Lamps pass messages on to each other, but they don't say which lamp reaches which. So there are no lines between lamps."),
       h("p", null, (onPhoto(view) || sat ? "Lamps and bridges stand where you put them." : `${one ? "" : "A lamp stands next to the bridge that hears it best. "}The diagram shows no distances and no rooms.`) + " The signal is that of the lamp's answers, and an answer may have been passed on by another lamp nearby."))),
-    card({class: "card map-list"}, h("h2", null, "All numbers"), table(lamps, bridges, now, view.map.recent)))};
+    total > 0 && card({class: "card map-list"}, h("h2", null, "All numbers"), table(lamps, bridges, now, view.map.recent)))};
 }

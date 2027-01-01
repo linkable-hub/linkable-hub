@@ -51,7 +51,7 @@ export function bridgesPage(ctx) {
   const tile = (href, k, sign, text) => h("a", {class: "tile", href, k}, icon(sign), text);
   return {top: topBar("Bridges"), body: h("div", {class: "page wide"},
     offerCards(ctx),
-    h("nav", {class: "tiles", "aria-label": "More about the bridges"}, view.map?.lamps.length > 0 && tile("#/map", "map", "map", "Network map"), tile("#/networks", "networks", "key", "Networks"),
+    h("nav", {class: "tiles", "aria-label": "More about the bridges"}, view.map && view.bridges.length > 0 && tile("#/map", "map", "map", "Network map"), tile("#/networks", "networks", "key", "Networks"),
       tile("#/support", "support", "ask", "Get help")),
     foundBridges(ctx),
     view.bridges.length ? h("div", {class: "bridges"}, view.bridges.map(one)) : !view.found.length && h("p", {class: "empty"}, "Home Assistant has no LinkaBLE Hub bridge yet."),
