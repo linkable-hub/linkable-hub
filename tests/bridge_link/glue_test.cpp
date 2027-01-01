@@ -1595,6 +1595,22 @@ static void test_readback_after_a_command() {
   CHECK(b.state23.performs == 0);
 }
 
+// The secondary asks every minute for the primary. Its pairing status is the user's: it says nothing about that.
+static void test_readback_and_the_pairing_status() {
+  Bridges b(true, true, 0, true, 60000);
+  text_sensor::TextSensor pairing;
+  b.secondary_fc.set_pairing_sensor(&pairing);
+  int listened = 0;
+  bool before = false;
+  for (int i = 0; i < 4 * 60000; i++) {
+    b.tick();
+    const bool now = b.secondary_fc.is_pairing();
+    listened += now && !before;
+    before = now;
+  }
+  CHECK(listened >= 3 && pairing.published == 0);
+}
+
 static void test_readback_ignores_answers_from_before_a_command() {
   Bridges b(true, true, 0, true);
   b.run(3000);
@@ -2202,6 +2218,7 @@ int main() {
   route_tests();
   setvbuf(stdout, nullptr, _IONBF, 0);
   RUN(test_readback_after_a_command);
+  RUN(test_readback_and_the_pairing_status);
   RUN(test_no_readback_while_the_command_waits);
   RUN(test_readback_ignores_answers_from_before_a_command);
   RUN(test_a_command_ends_the_secondary_question);

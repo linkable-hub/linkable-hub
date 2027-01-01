@@ -482,7 +482,7 @@ void FastconController::delivery_loop_(uint32_t now) {
   // pairing hears them already). With the defaults that is all of a light's fast phase (a query about every 4 s) and
   // `listen` seconds a minute after it.
   if (queried && !(this->pairing_ && !this->listen_only_))
-    this->listen_for_replies_(static_cast<int32_t>(this->delivery_listen_s_));
+    this->listen_for_replies_(static_cast<int32_t>(this->delivery_listen_s_), false, true);
   this->delivery_flush_();
 }
 

@@ -811,6 +811,7 @@ namespace esphome
             static const uint32_t TARGET_SDK = 0x114;
             static const size_t SDK_IDS_MAX = 64;  // light IDs per SDK call (one frame each)
             bool listen_only_{false};
+            bool listen_own_{false};  // see listen_for_replies_
             bool listen_until_answered_{false};  // started by query_listen: ends once every lamp asked has answered
             // state_reply_hold in ms, plus 1, of each light entity that follows the replies (by light ID; 0 = none does)
             std::array<uint32_t, 256> reply_hold_{};
@@ -942,6 +943,8 @@ namespace esphome
             {
                 return pairing_ && listen_only_ && ask_listen_ && ask_until_ == pairing_until_;
             }
+            // A listen that nobody asked for. Some come every minute, so the pairing status sensor stays as it is.
+            bool own_listen_() const { return pairing_ && listen_only_ && listen_own_; }
             void delivery_hold_queries_();
 
             // Diagnostic frame builders (fastcon_diag.cpp).
@@ -955,7 +958,8 @@ namespace esphome
             // a command never cuts the repeats of another command or of the same command for another lamp.
             static uint32_t sdk_target_(const cmd::Inner &inner);
             static const uint32_t TARGET_SDK_BASE = 0x100000;
-            void listen_for_replies_(int32_t seconds, bool until_answered = false);
+            // own: nobody asked for it with an action (readback, a linked bridge, the delivery manager).
+            void listen_for_replies_(int32_t seconds, bool until_answered = false, bool own = false);
             // True when the frame was decoded and logged as a REPLY: the raw LISTEN line is then left
             // out (the log must not reveal key material).
             bool handle_reply_(const uint8_t *frame, size_t len, uint8_t high);
@@ -1103,6 +1107,8 @@ namespace esphome
             void pairing_set_scanning_(bool on, bool light = false);
             // Removes the pairing packets (TARGET_PAIRING and the replies at TARGET_PAIRING + 0x100 + ID).
             void pairing_drop_packets_();
+            void start_session_(const std::vector<int32_t> &light_ids, int32_t seconds, const std::string &known_lamps,
+                                const std::string &only_devices, bool force, bool listen_only);
             void pairing_publish_();
             std::vector<PairingLamp> pairing_lamps_;
             std::deque<uint16_t> pairing_free_ids_;
