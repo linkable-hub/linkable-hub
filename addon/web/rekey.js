@@ -4,7 +4,7 @@
 import {h, choose, confirmFirst, dialog, icon, showText, toast} from "./util.js";
 import {count} from "./text.js";
 import {card, topBar} from "./parts.js";
-import {download, saveFile} from "./export.js";
+import {download, saveFile} from "./config.js";
 import {YOURS, ending} from "./pair.js";
 import {troubleCard} from "./networks.js";
 

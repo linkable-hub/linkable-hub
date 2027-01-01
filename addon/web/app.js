@@ -9,14 +9,14 @@ import {effectsPage} from "./effects.js";
 import {forgetColors, lampPage, severalPage} from "./lamp.js";
 import {leaveOrder, orderPage, showsPage, tickShows} from "./shows.js";
 import {bridgesPage} from "./bridges.js";
-import {forgetImport, importPage, networksPage} from "./networks.js";
-import {exportPage, forgetExport} from "./export.js";
+import {networksPage} from "./networks.js";
+import {exportPage, forgetConfig, importPage} from "./config.js";
 import {networkPage} from "./network.js";
 import {pairPage} from "./pair.js";
 import {forgetRekey, rekeyPage} from "./rekey.js";
 import {forgetMap, leaveMap, mapPage} from "./map.js";
 import {samePage} from "./same.js";
-import {forgetStartOver, nothingAdded, restorePage, startOverPage} from "./startover.js";
+import {addBridgePage, nothingAdded} from "./add.js";
 import {forgetSupport, supportLink, supportPage} from "./support.js";
 import {forgetUpdate, updatePage} from "./update.js";
 
@@ -205,13 +205,17 @@ function route() {
   const parent = name === "lamp" && from && view?.lamps?.find(l => l.kind === "group" && encodeURIComponent(l.id) === from);
   if (parent) return [context => lampPage(context, lamp, `#/lamp/${from}`), lamp, "#/groups"];
   if (name === "groups") return [groupsPage, "", "#/groups"];
-  if (name === "start-over" || name === "restore") return [name === "restore" ? restorePage : startOverPage, "", "#/bridges"];
+  if (name === "add-bridge") return [addBridgePage, "", "#/bridges"];
+  if (name === "add-light") return [pairPage, "", "#/lights"];
+  if (name === "pair") return [context => pairPage(context, "", "#/networks"), "", "#/bridges"];
+  if (name === "export" || name === "start-over") return [exportPage, "", "#/bridges"];      // the second ones are old addresses
+  if (name === "import" || name === "restore") return [importPage, "", "#/bridges"];
   if (name === "update") return [updatePage, lamp, "#/bridges"];
   if (name === "effects") return [effectsPage, "", "#/effects"];
   return name === "lamp" ? [lampPage, lamp, "#/lights"] : name === "several" ? [severalPage, "", "#/lights"] : name === "same" ? [samePage, "", "#/lights"] : name === "shows" ? [showsPage, "", "#/shows"]
     : name === "order" ? [orderPage, "", "#/shows"] : name === "bridges" ? [bridgesPage, "", "#/bridges"] : name === "networks" ? [networksPage, "", "#/bridges"]
-    : name === "network" ? [networkPage, lamp, "#/bridges"] : name === "rekey" ? [rekeyPage, lamp, "#/bridges"] : name === "export" ? [exportPage, "", "#/bridges"]
-    : name === "map" ? [mapPage, "", "#/bridges"] : name === "import" ? [importPage, "", "#/bridges"] : name === "pair" ? [pairPage, "", "#/bridges"] : name === "support" ? [supportPage, "", "#/bridges"]
+    : name === "network" ? [networkPage, lamp, "#/bridges"] : name === "rekey" ? [rekeyPage, lamp, "#/bridges"]
+    : name === "map" ? [mapPage, "", "#/bridges"] : name === "support" ? [supportPage, "", "#/bridges"]
     : [lampsPage, "", "#/lights"];      // also an old #/lamps
 }
 
@@ -345,11 +349,9 @@ addEventListener("hashchange", () => {
   here = location.hash;
   document.querySelector("dialog[open]")?.close();
   leaveOrder();
-  forgetImport();
-  forgetExport();
+  forgetConfig();
   forgetRekey();
   forgetSupport();
-  forgetStartOver();
   forgetMap();
   forgetUpdate(act);
   held = pressed = false;

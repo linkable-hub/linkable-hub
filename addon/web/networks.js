@@ -5,8 +5,6 @@ import {h, choose, confirmFirst, icon, showText, toast} from "./util.js";
 import {count} from "./text.js";
 import {card, rows, topBar} from "./parts.js";
 
-const MAX_TEXT = 1024 * 1024;
-
 export async function showBlock(act, network, number = null) {
   const answer = await act.call("networks/block", {network, number});
   if (answer) showText("Lines for ESPHome", ["Add this in ESPHome, then flash the bridge. The key is not included."], answer.text);
@@ -14,11 +12,11 @@ export async function showBlock(act, network, number = null) {
 
 // Instead of the networks, when their file cannot be used.
 export const troubleCard = ({view, act}) => card({class: "card note"}, icon("warn"), h("div", null,
-  h("h2", null, view.networksProblem.startOver ? "Saved networks are damaged" : "Networks not available"), h("p", null, view.networksProblem.startOver ? "Start over, then restore your backup. Or restore this app in Home Assistant." : view.networksProblem.text),
-  view.networksProblem.startOver && h("button", {type: "button", class: "outlined between", k: "start-over", onclick: () => confirmFirst("Start over?", [
+  h("h2", null, view.networksProblem.startOver ? "Saved networks are damaged" : "Networks not available"), h("p", null, view.networksProblem.startOver ? "Reset the networks, then import your config. Or restore this app in Home Assistant." : view.networksProblem.text),
+  view.networksProblem.startOver && h("button", {type: "button", class: "outlined between", k: "start-over", onclick: () => confirmFirst("Reset networks?", [
     "All networks, keys and lamps are forgotten here. The damaged file is kept.",
     "Give new lamps numbers no other lamp uses."],
-  "Start over", () => act.call("networks/start-over", {}))}, "Start over")));
+  "Reset", () => act.call("networks/start-over", {}))}, "Reset networks")));
 
 export const keyPill = n => h("span", {class: `pill ${n.key ? "good" : "none"}`}, n.key ? "Key saved" : "No key");
 
@@ -33,33 +31,19 @@ export function networksPage({view, act}) {
   const top = topBar("Networks", {back: "#/bridges"});
   if (view.networksProblem) return {top, body: h("div", {class: "page"}, troubleCard({view, act}))};
   return {top, body: h("div", {class: "page"}, view.networks.map(one),
-    card({k: "add"}, !view.networks.length && h("p", null, "No networks yet"), h("div", {class: view.networks.length ? "links-row" : "links-row between"}, h("a", {class: "tonal", href: "#/import", k: "import"}, icon("down"), "Import"),
-      view.networks.length > 0 && h("a", {class: "tonal", href: "#/export", k: "export"}, icon("save"), "Export"),
-      h("a", {class: "tonal", href: "#/pair", k: "pair"}, icon("add"), "Pair a lamp"))))};
+    !view.networks.length && h("p", {class: "empty"}, "No networks yet"))};
 }
 
 // -- import ------------------------------------------------------------------------------------------------------------------
-const fresh = () => ({text: "", password: "", locked: false, busy: false, ticket: null, networks: []});
+// The networks in a file that config.js has read, until each is saved or the page is left.
+const fresh = () => ({busy: false, ticket: null, networks: []});
 let now = fresh();
-export function forgetImport() { now = fresh(); }
-
-async function read(text, {act, render}) {
-  if (now.busy) return;
-  if (!text.trim()) { toast("This file is empty."); return; }
-  if (text.length > MAX_TEXT) { toast("Too large for an export."); return; }
-  const mine = now;
-  now.busy = true;
-  render();
-  const answer = await act.call("import/read", {text, password: now.locked ? now.password : null});
-  mine.busy = false;
-  if (answer?.needsPassword) Object.assign(mine, {locked: true, text});
-  else if (answer) {
-    Object.assign(mine, {text: "", password: "", locked: false});
-    mine.ticket = answer.ticket;
-    mine.networks = answer.networks.map(n => ({...n, target: n.targets[0], name: n.targets[0].name, off: new Set(n.matches.filter(m => m.joins).map(m => m.light)), take: new Set(), saved: null}));
-  }
-  render();
+export function forgetFound() { now = fresh(); }
+export function foundNetworks({ticket, networks}) {
+  Object.assign(now, {ticket, networks: networks.map(n => ({...n, target: n.targets[0], name: n.targets[0].name, off: new Set(n.matches.filter(m => m.joins).map(m => m.light)), take: new Set(), saved: null}))});
 }
+export const networksFound = ctx => now.networks.length > 0 && (ctx ? [
+  now.networks.length > 1 && h("p", {class: "quiet"}, `${now.networks.length} networks. Save the ones you want.`), now.networks.map((n, at) => preview(n, at, ctx))] : true);
 
 // confirm: the lights of the question that the user said yes to.
 async function save(n, at, {act, render}, confirm) {
@@ -105,7 +89,7 @@ function preview(n, at, ctx) {
           m.joins && h("small", null, `Only if it is the same lamp as ${m.joins}.`))))),
     byNumber.length > 0 && h("div", {class: "part"}, h("h3", null, "Same number in Home Assistant"), h("ul", {class: "points"}, byNumber.map(m =>
       h("li", null, `Number ${m.number} is ${m.lightName}`)))),
-    h("button", {type: "button", class: "primary", k: `save-${at}`, disabled: now.busy, onclick: () => save(n, at, ctx)}, added || n.take.size || !n.target.id ? "Save" : "Save, no new lamps"));
+    h("button", {type: "button", class: "primary short", k: `save-${at}`, disabled: now.busy, onclick: () => save(n, at, ctx)}, added || n.take.size || !n.target.id ? "Save" : "Save, no new lamps"));
 }
 
 // One lamp of the export that does not simply fit in. What is saved stays unless the user says otherwise.
@@ -124,30 +108,4 @@ function decision(n, at, d, ctx) {
       (yes ? d.theirAbout : d.savedAbout) && h("small", null, yes ? d.theirAbout : d.savedAbout), yes && d.effects.map(([what, at, name]) => h("small", null, EFFECTS[what](at, name)))));
   return h("div", {class: "part", role: "group", "aria-label": `Number ${d.number}`}, h("h3", null, `Number ${d.number}`), h("p", {class: "caution"}, icon("warn"), h("span", null, why)),
     pick(false, keep), pick(true, take));
-}
-
-export function importPage(ctx) {
-  const top = topBar("Import", {back: "#/networks"});
-  if (ctx.view.networksProblem) return {top, body: h("div", {class: "page"}, troubleCard(ctx))};
-  if (now.networks.length) return {top, body: h("div", {class: "page"},
-    now.networks.length > 1 && h("p", {class: "quiet"}, `${now.networks.length} networks. Save the ones you want.`),
-    now.networks.map((n, at) => preview(n, at, ctx)),
-    h("button", {type: "button", class: "outlined", k: "again", onclick: () => { forgetImport(); ctx.render(); }}, "Choose another file"))};
-  if (now.locked) return {top, body: h("div", {class: "page"}, card(null, h("h2", null, "This file has a password"),
-    h("label", {class: "field"}, "Password", h("input", {type: "password", maxlength: 200, autocomplete: "off", k: "password", value: now.password,
-      oninput: e => { now.password = e.target.value; }, onkeydown: e => { if (e.key === "Enter") read(now.text, ctx); }})),
-    h("button", {type: "button", class: "primary", k: "open", disabled: now.busy, onclick: () => read(now.text, ctx)}, now.busy ? "Reading…" : "Open")),
-  h("button", {type: "button", class: "outlined", k: "again", onclick: () => { forgetImport(); ctx.render(); }}, "Choose another file"))};
-  return {top, body: h("div", {class: "page"},
-    card({k: "upload"}, h("label", {class: "primary file"}, icon("down"), now.busy ? "Reading…" : "Choose file", h("input", {type: "file", k: "file", disabled: now.busy, "aria-label": "Choose file",
-        onchange: async e => {
-          const file = e.target.files[0];
-          if (!file) return;
-          if (file.size > MAX_TEXT) toast("Too large for an export.");
-          else read(await file.text().catch(() => ""), ctx);
-        }})),
-      h("p", {class: "quiet between"}, "BRMesh backup or LinkaBLE export")),
-    card({k: "qr"}, h("label", {class: "field"}, "Paste QR text", h("textarea", {rows: 4, k: "paste", spellcheck: "false", autocomplete: "off", autocapitalize: "off", value: now.text,
-        oninput: e => { now.text = e.target.value; ctx.render(); }})),
-      h("button", {type: "button", class: "primary", k: "read", disabled: now.busy || !now.text.trim(), onclick: () => read(now.text, ctx)}, now.busy ? "Reading…" : "Read")))};
 }

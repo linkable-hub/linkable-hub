@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Chris Valentino
 import {h, choose, icon} from "./util.js";
 import {age} from "./text.js";
-import {card, fact as chip, fold, rows, signalFact, topBar} from "./parts.js";
+import {addLink, card, fact as chip, fold, rows, signalFact, topBar} from "./parts.js";
 import {modeLine, offerCards} from "./offers.js";
-import {backupLinks, foundBridges, removeButton} from "./startover.js";
+import {foundBridges, removeBridge} from "./add.js";
+import {configLinks} from "./config.js";
 import {progressText, updateHref, updateLink} from "./update.js";
 
 const ONLINE = b => b.online ? ["good", "Online"] : b.online === null ? ["none", "Not known yet"] : ["bad", "Offline"];
@@ -33,7 +34,7 @@ export function bridgesPage(ctx) {
       ["Messages", b.link.sent === null && b.link.received === null ? null : `${b.link.sent?.toLocaleString("en-US") ?? "?"} sent, ${b.link.received?.toLocaleString("en-US") ?? "?"} received`]]),
     b.link && !b.link.to && h("p", {class: "quiet"}, b.link.apart ? b.link.apart.sure ? `Linked to ${b.link.apart.names[0]}, which is not added here.`
       : `Perhaps linked to ${b.link.apart.names.join(" or ")}. Add ${b.link.apart.names.length === 1 ? "it" : "them"} before pairing.` : "Linked bridge not known"),
-    modes(b) && modeLine(modes(b), ctx), updateLink(b), removeButton(b, ctx));
+    modes(b) && modeLine(modes(b), ctx), updateLink(b), removeBridge(b, ctx));
   const one = b => {
     const about = fold(b.id, `Details of ${b.name}`, render), [kind, state] = ONLINE(b), last = b.online === false && age(b.reportAt, now);
     return card({class: "card bridge"},
@@ -51,12 +52,12 @@ export function bridgesPage(ctx) {
       about.shown && details(b, about.id));
   };
   const tile = (href, k, sign, text) => h("a", {class: "tile", href, k}, icon(sign), text);
-  return {top: topBar("Bridges"), body: h("div", {class: "page wide"},
+  return {top: topBar("Bridges", {actions: addLink("#/add-bridge", "Add bridge")}), body: h("div", {class: "page wide"},
     offerCards(ctx),
     h("nav", {class: "tiles", "aria-label": "More about the bridges"}, view.map && view.bridges.length > 0 && tile("#/map", "map", "map", "Network map"), tile("#/networks", "networks", "key", "Networks"),
       tile("#/support", "support", "ask", "Get help")),
     foundBridges(ctx),
     view.bridges.length ? h("div", {class: "bridges"}, view.bridges.map(one)) : !view.found.length && h("p", {class: "empty"}, "No bridges in Home Assistant yet"),
-    backupLinks(),
+    configLinks(ctx),
     h("p", {class: "quiet total"}, `LinkaBLE Hub ${view.version}`))};
 }
