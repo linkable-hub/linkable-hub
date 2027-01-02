@@ -2,7 +2,7 @@
 
 **Not published yet, and not tried on a board.** Until then: [quick start](../README.md#quick-start).
 
-For BRMesh / FastCon lamps. MELK lamps need their address in a YAML.
+For BRMesh / FastCon lamps. MELK lamps need their address in a YAML. Needs Home Assistant 2025.8 or newer, better 2026.8 (see [below](#what-is-open-and-until-when)).
 
 1. Plug an ESP32, ESP32-S3 or ESP32-C3 (4 MB of flash or more) into a computer and open the page in Chrome or Edge.
 2. **Install**, then choose your Wi-Fi (2.4 GHz).
@@ -15,9 +15,10 @@ For BRMesh / FastCon lamps. MELK lamps need their address in a YAML.
 |---|---|
 | No port to choose | Try another cable: many only charge. Then the board's other USB socket. |
 | It can't connect | Hold BOOT, press RESET, let go of BOOT, try again. |
-| No Wi-Fi question | Join the Wi-Fi "LinkaBLE Hub Setup" with your phone. |
+| No Wi-Fi question | Join the Wi-Fi "LinkaBLE Hub Setup" with your phone. It is there until the bridge has a Wi-Fi, for 30 minutes after each start. |
 | New router or password | Plug the bridge into the computer, open the page, **Change Wi-Fi**. |
 | Update | Home Assistant offers it. Or plug the bridge in and open the page. Key, lamps and names stay. |
+| Home Assistant is gone, without a backup | The bridge still has the old one's key and lets no other in. Don't erase it: give it [your own YAML](#your-own-yaml-later) with the cable. |
 
 ## What is open, and until when
 
@@ -25,11 +26,15 @@ Everybody gets the same file, so it can't hold a password or key.
 
 | | Open to | Until |
 |---|---|---|
-| The connection for Home Assistant | anyone in your network: they can use the bridge, or add it before you | Home Assistant has added it. It makes a key at once; without that key nobody gets in. |
-| The bridge's own Wi-Fi, "LinkaBLE Hub Setup" | anyone near: they can choose the Wi-Fi, and load other firmware | the bridge knows a Wi-Fi. It doesn't come back when your Wi-Fi is away. |
+| The connection for Home Assistant | anyone in your network: they can use the bridge, or add it before you | Home Assistant has added it. It makes a key at once; without that key nobody gets in, however long your network or Home Assistant is away. |
+| The bridge's own Wi-Fi, "LinkaBLE Hub Setup" | anyone near: they can choose the Wi-Fi, and load other firmware | the bridge is connected to a Wi-Fi. It doesn't come back, not even when that Wi-Fi is away or has a new password. |
 | Both | | at the latest 30 minutes after the start, if Home Assistant hasn't added the bridge |
+| The connection again, after you remove the bridge from Home Assistant | anyone in your network, as at first | Home Assistant has added it again, or 30 minutes. The bridge restarts once for that. It keeps its Wi-Fi, lamps and their key. |
 | Updates | nobody: the bridge takes none from the network, it fetches them from our page over HTTPS | |
 | The USB socket | anyone who holds the bridge | always |
+
+Whoever adds the bridge can read the key of your lamps. Before that, the bridge doesn't tell it. Home Assistant from 2025.8 to 2026.7 sends its new key
+unencrypted, once: who listens in your network at that moment can read it. From 2026.8 on it is encrypted.
 
 The updates have a checksum but no signature, so who can change our page can change the firmware.
 
@@ -37,7 +42,8 @@ The updates have a checksum but no signature, so who can change our page can cha
 
 ESPHome Builder shows the bridge with **Take control**. Then install **with the cable**, without erasing: the bridge takes no
 firmware over Wi-Fi from ESPHome until your own config is on it. Key, lamps and names stay, as long as you keep the `packages:` line that
-ESPHome writes. Home Assistant asks for the new API key once. From then on updates come from ESPHome, not from us.
+ESPHome writes. Home Assistant asks for the new API key once. This also works when the old Home Assistant is gone: the key in your YAML takes the place of the
+stored one. From then on updates come from ESPHome, not from us.
 
 ## For maintainers
 
