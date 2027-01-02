@@ -1600,6 +1600,7 @@ then has the newest state. The log says so at debug level: "Little memory is fre
 
 These numbers are smaller than what ESPHome's `debug:` shows. On a plain ESP32 its "free" also counts instruction memory that nothing here can use, about
 23 KB in our builds: 28 KB here is about 51 KB there, and "23 KB free" there can mean that nothing is left.
+`packages/free_memory.yaml` adds two sensors with the numbers that count: free now, and the lowest since the start.
 
 | Field | Meaning |
 |---|---|

@@ -37,6 +37,7 @@ button:
   name: "Restart"
 
 packages:
+  free_memory: !include ../packages/free_memory.yaml
   fastcon: !include ../packages/fastcon_without_key.yaml
   fastcon_lamp_slots: !include ../packages/fastcon_lamp_slots.yaml      # room for 20 lamps
   fastcon_pairing_mode: !include ../packages/fastcon_pairing_mode.yaml
