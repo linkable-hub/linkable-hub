@@ -16,12 +16,14 @@ import asyncio
 import logging
 
 from . import rekey, removal
-from .calls import FIRST, FORGET, SET_KEY, SET_LIGHTS, Call, NotTaken, Refused
+from .calls import FIRST, FORGET, SET_KEY, SET_LIGHTS, Call, NotReady, NotTaken, Refused
 from .networks import NotSaved
 from .pairing import TROUBLE, Problem
 
 LOG = logging.getLogger("lampui.first_key")
 SILENT = "No answer yet. Try again in a moment: the key stays the same."
+TWINS = "Two bridges have this name in ESPHome."
+UNSURE = "Update this bridge's firmware first. Another bridge may have no key either, and the add-on can't tell them apart."
 
 
 class Strays(Exception):
@@ -118,7 +120,7 @@ class FirstKey:
         if there.online(bridge) is not True:
             raise Problem("This bridge is offline.")
         if f"{there.prefix.get(bridge)}_{SET_KEY}" not in there.services or not keys.can(bridge):
-            raise Problem("This bridge's actions are not known yet.")
+            raise Problem(TWINS if there.same_name(bridge) else "This bridge's actions are not known yet.")
         if there.key_ring(bridge) is None:
             raise Problem("This bridge does not say yet whether it has a key. Try later.")
         keys.check_quiet(bridge)
@@ -161,6 +163,9 @@ class FirstKey:
         self._check(bridge)
         if not self.hub.there().no_key(bridge) and not self._begun(bridge):
             raise Problem("This bridge has a key already.")
+        if self.hub.there().no_key(bridge) and not self.hub.world.sure_of(bridge):
+            raise Problem(UNSURE)
+        await self._check_choice(bridge)
         begun, network, old = self._begun(bridge), self._network(bridge, network_id), self.moves(bridge)
         if old and not self.hub.there().no_key(bridge):
             return await self._move(bridge, network, old, lost)
@@ -182,6 +187,29 @@ class FirstKey:
             self.using = None
         return network.id
 
+    async def _check_choice(self, bridge):
+        """Which actions are this bridge's comes from its name in Home Assistant or from the user, and that can be wrong. So before a key goes there: whoever answers must
+        have none, as this bridge says, or the one of a try before. Otherwise it is another bridge, and a choice is undone. So it is if nobody answers, as for a bridge that is gone."""
+        hub, begun = self.hub, self._begun(bridge)
+        if bridge in hub.world.nodes or not hub.there().no_key(bridge):
+            return
+        try:
+            wrong = {k.key for k in (await hub.bridge_keys.ask(bridge))[0]} - {begun.key if begun else None} and "That name belongs to another bridge. Choose again."
+        except TROUBLE as err:
+            if isinstance(err, NotReady) and not isinstance(err, NotTaken):
+                raise Problem("No connection to Home Assistant. Nothing changed.") from None
+            wrong = "No answer under that name. Choose again."
+        if wrong:
+            self._choose_again(bridge)
+            raise Problem(wrong if bridge not in hub.world.prefix else "No answer. Nothing changed." if wrong.startswith("No") else "Its name belongs to another bridge. Update this bridge's firmware first.")
+        self._check(bridge)                      # asking took a while
+
+    def _choose_again(self, bridge):
+        """What the user has chosen as this bridge's actions counts no more, so the page asks again."""
+        if bridge not in self.hub.world.nodes and self.hub.store["prefixes"].pop(bridge, None):
+            self.hub.store.dirty = True
+            self.hub.see_again()
+
     async def _send(self, bridge, network):
         call = Call("esphome", f"{self.hub.there().prefix[bridge]}_{SET_KEY}", {"kvno": FIRST, "key_hex": network.key.hex(), "make_active": True})
         self.permit = bridge, call
@@ -195,6 +223,7 @@ class FirstKey:
             self.permit = None
         if not await self.hub.rekey._until(bridge, lambda ring: ring["keys"], rekey.READ_S):
             self.hub.rekey._doubt(bridge)
+            self._choose_again(bridge)           # maybe that was wrong, and another bridge has got it
             raise Problem(SILENT)
 
     async def _prove(self, bridge, network):
@@ -202,6 +231,7 @@ class FirstKey:
         try:
             told = await self.hub.bridge_keys.ask(bridge)
         except TROUBLE:
+            self._choose_again(bridge)
             raise Problem(SILENT) from None
         if network.key not in {k.key for k in told[0]}:
             self.hub.store["first"].pop(bridge, None)

@@ -239,22 +239,24 @@ for f in *.yaml; do
   config "$f" || { cat "$tmp/out.txt"; exit 1; }
 done
 echo "== the version of LinkaBLE Hub: once for both protocols, and gone if you say so"
-sensors() { config "$1" || { cat "$tmp/out.txt" >&2; exit 1; }; grep -c "name: LinkaBLE firmware" "$tmp/out.txt" || true; }
-[ "$(sensors all-packages.yaml)" = 1 ] || { echo "not one version sensor for both protocols" >&2; exit 1; }
+sensors() { config "$1" || { cat "$tmp/out.txt" >&2; exit 1; }; grep -cE "name: LinkaBLE (firmware|node name)$" "$tmp/out.txt" || true; }
+[ "$(sensors all-packages.yaml)" = 2 ] || { echo "not one pair of sensors for both protocols" >&2; exit 1; }
 for f in fastcon-basic elk-bledom-basic; do
-  [ "$(sensors $f.yaml)" = 1 ] || { echo "no version sensor in $f.yaml" >&2; exit 1; }
+  [ "$(sensors $f.yaml)" = 2 ] || { echo "no version sensor in $f.yaml" >&2; exit 1; }
   { cat $f.yaml; echo "linkable_firmware: !remove"; } > no-version.yaml
   [ "$(sensors no-version.yaml)" = 0 ] || { echo "$f.yaml: linkable_firmware: !remove leaves the version sensor" >&2; exit 1; }
 done
 { cat fastcon-basic.yaml; echo 'linkable_firmware: {name: Mine}'; } > no-version.yaml
 if config no-version.yaml; then echo "the version sensor's name must be refused: the add-on looks for it" >&2; exit 1; fi
 grep -q 'the add-on finds this sensor by its name' "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
+{ cat fastcon-basic.yaml; echo 'linkable_firmware: {node_name: {name: Mine}}'; } > no-version.yaml
+if config no-version.yaml; then echo "the other sensor's name must be refused, too" >&2; exit 1; fi
 rm no-version.yaml
 echo "== the short configs: README.md, docs/BETA.md, scripts/addon_import.py"
 short() {  # from here instead of GitHub
   grep -q 'source: github://linkable-hub/linkable-hub@' "$1" || { echo "$1: no source" >&2; exit 1; }
   sed -i 's#source: github://.*#source: {type: local, path: ../components}#; /^ *refresh:/d' "$1"
-  [ "$(sensors "$1")" = 1 ] || { echo "$1: no version sensor" >&2; exit 1; }
+  [ "$(sensors "$1")" = 2 ] || { echo "$1: no version sensor" >&2; exit 1; }
 }
 block() { awk -v want="$2" '/^ *```yaml$/ {on = 1; text = ""; next} /^ *```$/ {if (on && text ~ want) printf "%s", text; on = 0} on {text = text $0 "\n"}' "$1"; }
 { echo 'esphome: {name: short}'; block "$here/README.md" 'mesh_key: !secret'; } > short.yaml

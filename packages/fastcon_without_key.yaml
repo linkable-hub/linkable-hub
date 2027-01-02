@@ -5,16 +5,17 @@
 # If you have a key already, use packages/fastcon.yaml: this file plus the key from your secrets.yaml.
 # Lights themselves are declared in your own YAML (see examples/fastcon-basic.yaml, and fastcon-group.yaml for several lamps in one light).
 # Protocol notes, key ring and pairing: docs/protocols/fastcon.md.
+substitutions:
+  linkable_source: ../components   # where the components are; firmware/bridge.yaml takes them from GitHub
 external_components:
-- source:
-    type: local
-    path: ../components
+- source: ${linkable_source}
   components: [fastcon, linkable_firmware]
 
 esp32_ble:
 
 # The sensor "LinkaBLE firmware": the version of LinkaBLE Hub in this firmware, for Home Assistant and the add-on.
-# To leave it out, put this into your own YAML: `linkable_firmware: !remove`
+# It also brings "LinkaBLE node name", from which the add-on knows which actions are this bridge's.
+# To leave both out, put this into your own YAML: `linkable_firmware: !remove`
 linkable_firmware:
 
 fastcon:
@@ -298,7 +299,7 @@ api:
       device_id: string
       force: bool
     then:
-    - lambda: id(fastcon_controller).pair_device(light_id, seconds, device_id, force);
+    - lambda: if (fastcon::allowed("fastcon_pair_device")) id(fastcon_controller).pair_device(light_id, seconds, device_id, force);
   - action: fastcon_stop_pairing
     then:
     - lambda: id(fastcon_controller).stop_pairing();
@@ -314,19 +315,27 @@ api:
   - action: fastcon_get_keys
     supports_response: only
     then:
-    - api.respond:
-        data: !lambda |-
-          JsonArray keys = root["keys"].to<JsonArray>();
-          for (const auto &told : id(fastcon_controller).keys_told()) {
-            JsonObject key = keys.add<JsonObject>();
-            key["number"] = told.number;
-            key["key"] = told.key;
-            key["active"] = told.active;
-            JsonArray lamps = key["lamps"].to<JsonArray>();
-            for (uint8_t lamp : told.lamps)
-              lamps.add(lamp);
-          }
-          root["placeholder"] = false;
+    - if:
+        condition:
+          lambda: return fastcon::allowed("fastcon_get_keys");
+        then:
+        - api.respond:
+            data: !lambda |-
+              JsonArray keys = root["keys"].to<JsonArray>();
+              for (const auto &told : id(fastcon_controller).keys_told()) {
+                JsonObject key = keys.add<JsonObject>();
+                key["number"] = told.number;
+                key["key"] = told.key;
+                key["active"] = told.active;
+                JsonArray lamps = key["lamps"].to<JsonArray>();
+                for (uint8_t lamp : told.lamps)
+                  lamps.add(lamp);
+              }
+              root["placeholder"] = false;
+        else:
+        - api.respond:
+            success: false
+            error_message: "This bridge has no encryption key for Home Assistant yet, so it doesn't tell its mesh keys"
   # Stores a key (8 hex digits) under a number. make_active: new pairings use it. The first key of a bridge without one is
   # always made active. Without a key every action that needs one is refused with "no_key" in the log, and nothing is sent.
   - action: fastcon_set_key
@@ -335,23 +344,23 @@ api:
       key_hex: string
       make_active: bool
     then:
-    - lambda: id(fastcon_controller).set_key(kvno, key_hex, make_active);
+    - lambda: if (fastcon::allowed("fastcon_set_key")) id(fastcon_controller).set_key(kvno, key_hex, make_active);
   - action: fastcon_use_key
     variables:
       kvno: int
     then:
-    - lambda: id(fastcon_controller).use_key(kvno);
+    - lambda: if (fastcon::allowed("fastcon_use_key")) id(fastcon_controller).use_key(kvno);
   - action: fastcon_forget_key
     variables:
       kvno: int
     then:
-    - lambda: id(fastcon_controller).forget_key(kvno);
+    - lambda: if (fastcon::allowed("fastcon_forget_key")) id(fastcon_controller).forget_key(kvno);
   - action: fastcon_set_light_kvno
     variables:
       light_ids: int[]
       kvno: int
     then:
-    - lambda: id(fastcon_controller).set_light_kvno(light_ids, kvno);
+    - lambda: if (fastcon::allowed("fastcon_set_light_kvno")) id(fastcon_controller).set_light_kvno(light_ids, kvno);
   # EXPERIMENTAL: status query under one key only, listening for replies (a reply proves the lamp's key).
   - action: fastcon_verify_key
     variables:

@@ -275,7 +275,7 @@ Tried with Home Assistant 2026.12.4 and a simulated bridge with made-up lights (
 
 ### Lamp slots
 
-**Not yet tried on real lamps or on a real ESP32.** This version was tested with the host tests. An earlier one also with ESPHome's
+**Tried with one lamp at a time so far,** also pairing into a slot (one RGBW lamp, ESP32-S3, 2027-01-02), but not removing one that was paired that way. The rest was tested with the host tests, an earlier version also with ESPHome's
 host build and simulated Bluetooth, read through ESPHome's API: names, numbers and saved states over several restarts. What
 Home Assistant makes of it, as described below, is read from its source code (2026.2.3 and 2026.12.3), not tried with this
 version.
@@ -624,7 +624,8 @@ two RGBW models tried, and the old color stayed.
     Home Assistant's history. Two exceptions: debug logs (ESPHome's `VERY_VERBOSE`, which shows the other key actions too, or Home Assistant's own), and
     the traces of a script that asks for it.
     **Whoever can call ESPHome actions in Home Assistant can read the mesh key with it.** Without API encryption, so can anyone who listens on your network
-    at that moment.
+    at that moment. With `encryption:` but no key yet, as in the [ready-made firmware](../INSTALL.md), the bridge refuses this, and everything that changes keys,
+    lamp slots or pairing.
 - The ring and each lamp's key number survive reboots (stored in flash). Older builds also stored the key
   active before the latest switch (byte 0 of the light table); it is ignored and written as 0 now. Older builds
   also gave listed lamps a key number at each switch; those numbers are kept and still apply.
@@ -634,7 +635,7 @@ two RGBW models tried, and the old color stayed.
 
 ### A bridge without a key
 
-For new lamps that never were in the BRMesh app. **Tested in simulation only, not yet on a bridge or with a lamp.**
+For new lamps that never were in the BRMesh app. **Tried on one real bridge (ESP32-S3) with one RGBW lamp, 2027-01-02, also through a firmware update.**
 Example: `examples/fastcon-first-bridge.yaml`; steps: [README](../../README.md#new-lamps-no-brmesh).
 
 - `mesh_key` is left out (and `mesh_key_kvno` with it). The placeholder `00000000` is still refused.
@@ -790,7 +791,8 @@ not counted: they have no checksum-and-shape test that says "a reply on another 
 
 ## Pairing modes
 
-**No new lamp was paired this way yet, only simulated ones in the host tests. Changing the modes works on a real ESP32.**
+**"Ask first" was tried with one RGBW lamp on one ESP32-S3 (2027-01-02):** after a power cycle the lamp was offered, and then paired into a lamp slot through the add-on's search. Automatic
+pairing was tested only with simulated lamps in the host tests. Changing the modes works on a real ESP32.
 
 What the bridge does with a lamp that offers itself for pairing:
 
@@ -854,6 +856,9 @@ A number in use is refused: by a light in the YAML, a lamp slot, or a lamp this 
 | `no_answer` | it was offered its number, but the bridge didn't hear from it afterwards. It may be paired or not; the number stays reserved for it |
 | `stopped`, `refused` | it stopped answering, or the pairing could not start |
 | `needs_light`, `no_slot`, `name` | paired, but it has no light yet, or its light could not get the name |
+
+A lamp that is paired another way (`fastcon_slot_pair`, `fastcon_pair_device`) stays in the list as a waiting offer until the bridge restarts, or for 30 minutes after its
+last answer. The add-on hides it.
 
 The sensor "FastCon pairing offers" has the same as one line, `<mode>|<light id>,<device id>,<type>,<signal>,<state>,<reason>;...`,
 for the add-on. Home Assistant keeps the history of this sensor and records the events, a neighbor's device ID included. To leave them
@@ -1600,6 +1605,8 @@ then has the newest state. The log says so at debug level: "Little memory is fre
 
 These numbers are smaller than what ESPHome's `debug:` shows. On a plain ESP32 its "free" also counts instruction memory that nothing here can use, about
 23 KB in our builds: 28 KB here is about 51 KB there, and "23 KB free" there can mean that nothing is left.
+`packages/free_memory.yaml` adds two sensors with the numbers that count: free now, and the lowest since the start
+(worst case: it can be a little lower than it ever really was).
 
 | Field | Meaning |
 |---|---|

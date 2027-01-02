@@ -88,7 +88,8 @@ ALLOWED_HOSTS = {'homeassistant', 'esphome', 'example', 'bridge', 'my-bridge', '
 # A Wi-Fi name: `ssid:` in YAML, or ESPHome's log line "SSID: 'name'" (redacted there by ESPHome's own log option only).
 YAML_SSID = re.compile(r'^\s*(?:-\s*)?(ssid|wifi_ssid|ap_ssid)\s*:\s*(.*?)\s*$', re.IGNORECASE)
 LOG_SSID = re.compile(r'\bSSID:?\s*[\'"]([^\'"]+)[\'"]')
-ALLOWED_SSIDS = {'MyWifi', 'MyWiFi', 'x', 'example', 'your-wifi', '...', '<name>', 'REDACTED'}
+ALLOWED_SSIDS = {'MyWifi', 'MyWiFi', 'x', 'example', 'your-wifi', '...', '<name>', 'REDACTED',
+                 'LinkaBLE Hub Setup'}  # the ready-made firmware's own network
 
 LOCAL_PATH = re.compile(r'/home/[a-z][a-z0-9_-]*(?=[/\s"\'`)]|$)|/Users/[^/\n]+/|/root/|'
                         r'[A-Za-z]:\\\\?Users\\\\?[^\\\n]+', re.IGNORECASE)
@@ -111,9 +112,10 @@ FORBIDDEN_FILES = re.compile(r'(^|/)(secrets\.ya?ml|\.env(\..*)?|[^/]*\.(pem|key
                              r'btsnoop[^/]*|id_(rsa|ed25519|ecdsa|dsa)[^/]*|tmpcreds|Bitwarden\.txt|'
                              r'\.check_secrets_private)$', re.IGNORECASE)
 
-# Third-party legal text, the scanner itself, and its test file (whose fixtures are deliberately bad).
+# Third-party legal text, ESP Web Tools (tests/firmware checks that it is unchanged), the scanner itself, and its test file (whose
+# fixtures are deliberately bad).
 SKIP_FILES = re.compile(r'^(LICENSES/|LICENSE$|components/fastcon/LICENSE$|tests/secrets/test_check_secrets\.py$|'
-                        r'scripts/check_secrets\.py$)')
+                        r'scripts/check_secrets\.py$|docs/install/esp-web-tools/[\w-]+\.js$)')
 
 
 def git(*args):

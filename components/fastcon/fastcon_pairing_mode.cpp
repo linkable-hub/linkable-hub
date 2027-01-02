@@ -525,11 +525,18 @@ bool FastconPairingMode::start_(Offer &offer, uint32_t now) {
 
 void FastconPairingMode::session_(uint32_t now) {
   if (!this->session_on_) {
-    // A lamp paired by hand (fastcon_pair_device) is one of this bridge's lamps too: not reported when it answers later.
+    // A lamp paired by hand (fastcon_pair_device, fastcon_slot_pair) is one of this bridge's lamps too, and no longer offers
+    // itself. If it is reset later, it answers again after this session: that is a new offer.
     if (this->c_->pairing_ && !this->c_->listen_only_)
       for (const auto &lamp : this->c_->pairing_lamps_)
-        if (lamp.state == FastconController::PairingLamp::State::OK && lamp.light_id <= 255)
+        if (lamp.state == FastconController::PairingLamp::State::OK && lamp.light_id <= 255) {
           this->remember_(lamp.did, static_cast<uint8_t>(lamp.light_id), Memory::PAIRED);
+          const Offer *offer = this->find_(lamp.did);
+          if (offer != nullptr && offer->state != State::PAIRED) {  // PAIRED: by accept(), slot_() still reports it
+            this->offers_.erase(this->offers_.begin() + (offer - this->offers_.data()));
+            this->dirty_ = true;
+          }
+        }
     return;
   }
   for (const auto &seen : this->c_->pairing_skipped_) {  // others that answered the session's requests

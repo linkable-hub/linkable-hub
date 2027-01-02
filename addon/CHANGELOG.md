@@ -2,13 +2,24 @@
 
 The short version, for the app. Everything, with the bridge firmware: [the full changelog](https://github.com/linkable-hub/linkable-hub/blob/beta/CHANGELOG.md).
 
+## 0.2.0-beta.11
+
+**Better**
+- **"Set up" finds the bridge's actions by itself,** also if its `friendly_name` and `name` in ESPHome differ. Needs new bridge firmware. With older firmware it asks for the name, right there.
+- **Two bridges with the same name in Home Assistant and older firmware:** choose the ESPHome name of each once, on its page. Until then pairing, shows and checking lamps don't work there. On, off and color do. Updating their firmware does it too.
+- **Two bridges without a key and older firmware:** "Set up" asks you to update the firmware first, so that no key goes to the wrong one.
+- **"Set up" and pairing into a lamp slot were tried for real:** one bridge (ESP32-S3), one RGBW lamp, also through a firmware update. Changing the network afterwards was tested in simulation only.
+
+**Fixed**
+- **A lamp that you just paired** no longer shows up as "New lamp found".
+
 ## 0.2.0-beta.10
 
 **New**
-- **Start with new lamps, without BRMesh:** a bridge without a key shows "Set up". One tap makes a network, and you go on to your first lamp. Wrong network? Until then you can choose another one on the bridge's page. Needs new bridge firmware. Tested with made-up bridges only.
+- **Start with new lamps, without BRMesh:** a bridge without a key shows "Set up". One tap makes a network, and you go on to your first lamp. Wrong network? Until then you can choose another one on the bridge's page. Needs new bridge firmware. Tried on one real bridge; changing the network: simulation only.
 
 **Better**
-- **A new lamp keeps the name you type** when its bridge has a free lamp slot. Tested with made-up bridges only.
+- **A new lamp keeps the name you type** when its bridge has a free lamp slot. Tried with one real lamp.
 
 ## 0.2.0-beta.9
 

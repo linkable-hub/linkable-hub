@@ -1,5 +1,5 @@
 # FastCon / BRMesh: the bridge notices a new lamp that offers itself and asks you before it pairs it.
-# Not yet tried on real lamps. The modes and their limits: docs/protocols/fastcon.md, "Pairing modes".
+# "ask" was tried with one real lamp, "auto" not yet. The modes and their limits: docs/protocols/fastcon.md, "Pairing modes".
 # Put your mesh key in secrets.yaml as fastcon_mesh_key (8 hex digits); never in this file.
 esphome:
   name: ble-bridge-pairing-modes
@@ -35,6 +35,7 @@ button:
   name: "Restart"
 
 packages:
+  free_memory: !include ../packages/free_memory.yaml
   fastcon: !include ../packages/fastcon.yaml
   fastcon_lamp_slots: !include ../packages/fastcon_lamp_slots.yaml
   fastcon_pairing_mode: !include ../packages/fastcon_pairing_mode.yaml

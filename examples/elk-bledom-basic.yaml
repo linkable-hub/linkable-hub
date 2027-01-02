@@ -29,6 +29,7 @@ sensor:   # how well the bridge hears your Wi-Fi
   update_interval: 60s
 
 packages:
+  free_memory: !include ../packages/free_memory.yaml
   elk_bledom: !include ../packages/elk_bledom.yaml
   # Self-test (docs/SELF_TEST.md): uncomment this line and the button below to test a lamp and get a report.
   # self_test: !include ../packages/self_test.yaml

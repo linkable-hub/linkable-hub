@@ -1,0 +1,38 @@
+# What the ready-made firmware and a bridge taken over into ESPHome have in common: docs/INSTALL.md.
+# Nothing in this folder may be secret: no Wi-Fi, no passwords, no keys. Everybody gets the same file.
+substitutions:
+  linkable_source: github://linkable-hub/linkable-hub@beta
+
+esphome:
+  name: linkable-hub
+  friendly_name: LinkaBLE Hub
+
+api:
+  encryption:   # no key here: Home Assistant makes one (ready-made firmware), or it is in your own YAML
+
+ota:
+- platform: esphome
+  id: linkable_ota
+  encryption:   # the key of the API
+
+wifi:
+  power_save_mode: none   # keeps BLE and Wi-Fi coexistence reliable
+
+sensor:
+- platform: wifi_signal
+  name: "WiFi Signal"
+  update_interval: 60s
+
+button:
+- platform: restart
+  name: "Restart"
+
+packages:
+  free_memory: !include ../packages/free_memory.yaml
+  fastcon: !include ../packages/fastcon_without_key.yaml
+  fastcon_lamp_slots: !include ../packages/fastcon_lamp_slots.yaml
+  fastcon_pairing_mode: !include ../packages/fastcon_pairing_mode.yaml
+
+fastcon:
+  pairing_mode:
+    mode: ask

@@ -1,0 +1,35 @@
+# Who may connect to the ready-made firmware, and how long. scripts/check_adoption.sh tries this file on a computer.
+# Without a key for Home Assistant, the bridge waits 30 minutes after its start. Then it takes no connection and ends its own
+# Wi-Fi until it is unplugged and plugged in again.
+substitutions:
+  adoption_window: 30min
+
+provisioning:
+  timeout: ${adoption_window}
+
+api:
+  encryption:
+
+esphome:
+  on_boot:
+    priority: -100   # after the API has read its key
+    then:
+    - lambda: |-
+        // ESPHome also waits for the network here. So a bridge that Home Assistant has added would refuse even Home Assistant
+        // for good, if the Wi-Fi comes more than 30 minutes after the bridge, as after a power cut. With a key, nothing is open.
+        if (api::global_api_server->get_noise_ctx().has_psk())
+          for (uint8_t i = 0; i < provisioning::ProvisioningManager::MAX_SOURCES; i++)
+            provisioning::global_provisioning_manager->set_source_provisioned(i, true);
+
+interval:
+- interval: 1s
+  then:
+  - lambda: |-
+      // Home Assistant takes its key away when somebody removes the bridge there. The 30 minutes count from the start only.
+      static bool had_key = false;
+      const bool has_key = api::global_api_server->get_noise_ctx().has_psk();
+      if (had_key && !has_key) {
+        ESP_LOGW("adoption", "Home Assistant has removed this bridge: restarting, to wait for it again");
+        App.safe_reboot();
+      }
+      had_key = has_key;

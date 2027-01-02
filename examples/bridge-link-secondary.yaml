@@ -36,6 +36,7 @@ button:
   name: "Restart"
 
 packages:
+  free_memory: !include ../packages/free_memory.yaml
   fastcon: !include ../packages/fastcon.yaml
   bridge_link: !include ../packages/bridge_link_secondary.yaml
 

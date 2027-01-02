@@ -167,7 +167,7 @@ ESP BLE Bridge add-on? There is [an importer](docs/protocols/fastcon.md#importin
 
 #### New lamps, no BRMesh
 
-You need no app and no mesh key to start, and you flash once. **Tested in simulation only, not yet on a bridge or with a lamp.**
+You need no app and no mesh key to start, and you flash once. Tried on one real bridge (ESP32-S3) with one RGBW lamp, with the add-on.
 
 1. Do steps 1 and 2 of [First bridge](#first-bridge-step-by-step).
 2. Flash `fastcon-first-bridge.yaml` (`esphome run fastcon-first-bridge.yaml`) and add the bridge to Home Assistant (step 7).

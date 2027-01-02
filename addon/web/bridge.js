@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 // One bridge: its settings, lights and firmware. Name and area are Home Assistant's, and the restart is the bridge's own button there.
-import {askText, choose, confirmFirst, h, icon, iconButton, toast} from "./util.js";
+import {askText, confirmFirst, h, icon, iconButton, toast} from "./util.js";
 import {age, count} from "./text.js";
 import {card, fold, rows, topBar} from "./parts.js";
 import {removeBridge} from "./add.js";
 import {chooseArea} from "./areas.js";
-import {CHOOSE, bridgeHref, summary, todo} from "./bridges.js";
+import {UNNAMED, bridgeHref, summary, todo} from "./bridges.js";
 import {modeRow} from "./offers.js";
-import {networkRow} from "./setup.js";
+import {chooseName, networkRow} from "./setup.js";
 import {updateHref} from "./update.js";
 
 const FEW = 6;               // so many lights are shown at once, more behind the arrow
@@ -30,10 +30,9 @@ function settings(b, ctx) {
     problem && b.online && h("p", {class: "quiet"}, problem)]);
 }
 
-// The bridge's own action names, if its name does not tell them.
-const actions = (b, {act}) => !b.actions && b.freeActions.length > 0 && h("div", {class: "todo"}, icon("warn"), h("span", null, CHOOSE),
-  h("button", {type: "button", class: "plain", k: "actions", onclick: () => choose(`Actions of ${b.name}`, b.freeActions.map(a => [a, `esphome.${a}_…`]), null,
-    chosen => act.bridge({bridge: b.id, actions: chosen}))}, "Choose"));
+// If nothing tells which actions are the bridge's. Without a key, "Set up" asks for it.
+const unnamed = (b, ctx) => !b.actions && b.freeActions.length > 0 && !ctx.view.setups?.[b.id] && h("div", {class: "todo"}, icon("warn"), h("span", null, UNNAMED),
+  h("button", {type: "button", class: "plain", k: "actions", onclick: () => chooseName(b, ctx)}, "Choose"));
 
 function lights(b, {view, render}) {
   const these = view.lamps.filter(l => l.device === b.id || l.ways.some(w => w.device === b.id));
@@ -70,7 +69,7 @@ function details(b, {now, render}) {
 export function bridgePage(ctx, id) {
   const {view, go} = ctx, b = view.bridges.find(x => x.id === id), top = topBar(b ? b.name : "Bridge", {back: "#/bridges", name: true});
   if (!b) return {top, body: h("p", {class: "empty"}, "This bridge is gone")};
-  const now = [...todo(b, ctx, true), actions(b, ctx)].filter(Boolean);
+  const now = [...todo(b, ctx, true), unnamed(b, ctx)].filter(Boolean);
   return {top, body: h("div", {class: "page one-bridge"},
     now.length > 0 && h("div", {class: "todos"}, now), settings(b, ctx), lights(b, ctx), link(b), firmware(b), !b.bluetooth && details(b, ctx),
     h("div", {class: "links"}, removeBridge(b, ctx, () => go("#/bridges"))))};

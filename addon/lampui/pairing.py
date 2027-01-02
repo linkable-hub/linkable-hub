@@ -87,7 +87,7 @@ class Pairing:
         """Why this bridge cannot pair right now, or None."""
         there = self.hub.there()
         if bridge not in there.prefix:
-            return "actions"
+            return "nokey" if there.no_key(bridge) else "actions"       # setting it up comes first, and asks for what is missing
         names = [f"{there.prefix[bridge]}_{a}" for a in (PAIR, "fastcon_stop_pairing", "fastcon_clear_pairing")]
         if not there.has_pairing(bridge) or not all(n in there.services for n in names):
             return "cannot"
@@ -578,6 +578,8 @@ class Pairing:
                 self.hub.forget_number(number, bridge, network, freed=True)
         except NotSaved:
             why = "unsaved"
+        if paired:
+            self.hub.offers.paired(session.lamp.device_id)
         session.state = {True: "done", False: "failed", None: "unknown"}[paired]
         if session.stopping and paired is False:
             session.state = "stopped"

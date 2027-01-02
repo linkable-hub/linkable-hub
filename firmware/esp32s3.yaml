@@ -1,0 +1,13 @@
+# ESP32-S3, USB socket straight to the chip
+# A bridge taken over into ESPHome includes this file. Keep the flash size: the stored settings are at a place that depends on it.
+esp32:
+  variant: ESP32S3
+  flash_size: 4MB   # also right on boards with more
+  framework:
+    type: esp-idf
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+
+packages:
+  bridge: !include bridge.yaml
