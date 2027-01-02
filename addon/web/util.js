@@ -148,6 +148,19 @@ export function askNumber(title, text, current, done) {
     h("button", {type: "button", class: "plain", onclick: save}, "Save")));
 }
 
+// An empty answer means the name in the field's background.
+export function askText(title, current, original, done) {
+  const input = h("input", {type: "text", maxlength: 64, autocomplete: "off", "aria-label": title, autofocus: true, value: current, placeholder: original});
+  const save = () => {
+    node.close();
+    if (input.value.trim() !== current) done(input.value.trim());
+  };
+  input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); save(); } });
+  const node = dialog(title, input, h("div", {class: "dialog-end"},
+    h("button", {type: "button", class: "plain", onclick: () => node.close()}, "Cancel"),
+    h("button", {type: "button", class: "plain", onclick: save}, "Save")));
+}
+
 // One question with its reasons. lines: what to know before saying yes.
 // It takes no answer at first: the second click of a double click, or a held Enter key, must not say yes to something nobody has read.
 // That time begins when the dialog has been drawn. What counts is when the finger or key came, not when a busy page gets to it.

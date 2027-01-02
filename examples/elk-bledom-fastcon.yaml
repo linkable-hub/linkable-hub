@@ -29,6 +29,10 @@ sensor:   # how well the bridge hears your Wi-Fi
   name: "WiFi Signal"
   update_interval: 60s
 
+button:
+- platform: restart
+  name: "Restart"
+
 packages:
   elk_bledom: !include ../packages/elk_bledom.yaml
   fastcon: !include ../packages/fastcon.yaml

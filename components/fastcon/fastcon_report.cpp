@@ -8,6 +8,9 @@
 // Its questions use a target of the queue's retry range, so they go out only when no command waits, and the pause after
 // one ends as soon as a command is queued. Listen priority does not apply to them.
 #include <algorithm>
+#ifdef USE_ESP32
+#include <esp_heap_caps.h>
+#endif
 #include "fastcon_controller.h"
 #include "fastcon_types.h"
 #include "esphome/core/hal.h"
@@ -23,6 +26,7 @@ static const uint32_t STALE_OTHER_MS = 20000;  // the same for one the other bri
 static const int32_t ASK_LISTEN_S = 6;
 static const uint32_t ASK_QUIET_MS = 1000;     // no question this soon after a command for any lamp
 static const uint32_t HOLD_MAX_MS = 3600000;
+static const uint32_t TIGHT_LOG_MS = 60000;
 
 bool FastconController::in_light(uint8_t id) const {
   return this->has_light_entity(id) || this->light_board_.find(id) != nullptr;
@@ -81,6 +85,17 @@ void FastconController::report_setup_() {
   }
   if (left_out > 0)
     ESP_LOGW(TAG, "Lamp reports cover %u lamps: %u are left out", (unsigned) LampReports::LAMPS_MAX, left_out);
+}
+
+// The memory for the link statistics of the lamps known now, if this bridge will ask them by itself. Taken before Wi-Fi and
+// the first connection, which need most of it.
+void FastconController::link_stats_setup_() {
+  if (!this->readback_ && !this->delivery_on_ && (!this->startup_ || this->startup_->size() == 0))
+    return;
+  size_t lamps = 0;
+  for (int id = 1; id <= 255; id++)
+    lamps += this->in_light(id) || this->find_lamp(id) != nullptr;
+  this->link_stats_.reserve(lamps);
 }
 
 // ---- what goes into the table ---------------------------------------------------------------------------------------
@@ -177,7 +192,7 @@ void FastconController::lamp_report(const std::vector<int32_t> &light_ids) {
   if (reports != nullptr)
     reports->request(light_ids, millis());
   if (this->entities_on_)
-    this->entity_turn_ = 0;  // the light entities first
+    this->entity_left_ = this->lights_.size();  // the light entities first
 }
 
 void FastconController::announce() {
@@ -191,6 +206,53 @@ bool FastconController::report_pending_(uint8_t id) const {
   return this->readback_ && this->readback_->due(id);
 }
 
+EventRoom::Memory FastconController::memory_now_() {
+#ifdef USE_ESP32
+  // Not PSRAM: Wi-Fi and Bluetooth can't use it.
+  static constexpr uint32_t CAPS = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  return {static_cast<uint32_t>(heap_caps_get_free_size(CAPS)),
+          static_cast<uint32_t>(heap_caps_get_largest_free_block(CAPS))};
+#else
+  return {UINT32_MAX, UINT32_MAX};
+#endif
+}
+
+bool FastconController::event_room(EventRoom::Kind kind) {
+  const uint32_t now = millis();
+  const bool go = this->event_room_.take(kind, now, this->memory_);
+  if (!go && (!this->tight_told_ || now - this->tight_told_at_ >= TIGHT_LOG_MS)) {
+    this->tight_told_ = true;
+    this->tight_told_at_ = now;
+    [[maybe_unused]] const auto memory = this->memory_();
+    ESP_LOGD(TAG, "Little memory is free (%u bytes, at most %u in one piece): events for Home Assistant wait",
+             (unsigned) memory.free, (unsigned) memory.block);
+  }
+  return go;
+}
+
+// True: the turn was used.
+bool FastconController::light_entity_next_(uint32_t now) {
+  if (now - this->entity_at_ < LampReports::EVENT_GAP_MS)
+    return true;
+  this->entity_turn_ %= this->lights_.size();
+  // Describing a light takes memory: not while there is no room, and not again and again while it waits for its turn.
+  if ((this->entity_waits_ || this->event_room_.closed(now, this->memory_)) && !this->event_room(EventRoom::LIGHT))
+    return false;
+  LightEntityReport r;
+  const bool tell = this->lights_[this->entity_turn_](r);  // false: an internal light, which takes no turn
+  if (tell && !this->entity_waits_ && !this->event_room(EventRoom::LIGHT)) {
+    this->entity_waits_ = true;
+    return false;
+  }
+  this->entity_waits_ = false;
+  this->entity_at_ = now;
+  this->entity_turn_++;
+  this->entity_left_--;
+  if (tell)
+    this->light_entity_callbacks_.call(r);
+  return true;
+}
+
 void FastconController::report_loop_(uint32_t now) {
   if (this->any_command_ && now - this->any_command_at_ >= ASK_QUIET_MS)
     this->any_command_ = false;
@@ -198,19 +260,14 @@ void FastconController::report_loop_(uint32_t now) {
     this->holding_ = false;
   this->startup_loop_(now);
   this->readback_loop_(now);
-  if (this->entity_turn_ < this->lights_.size()) {
-    if (now - this->entity_at_ < LampReports::EVENT_GAP_MS)
-      return;
-    this->entity_at_ = now;
-    LightEntityReport r;
-    if (this->lights_[this->entity_turn_++](r))
-      this->light_entity_callbacks_.call(r);
+  if (this->entity_left_ > 0 && this->light_entity_next_(now))
     return;
-  }
   if (!this->reports_)
     return;
   const uint8_t id = this->reports_->next(now, [this](uint8_t light) { return this->report_pending_(light); });
-  if (id != 0) {
+  if (id != 0 && !this->event_room(EventRoom::LAMP)) {
+    this->reports_->not_now();
+  } else if (id != 0) {
     LampReport r = this->reports_->take(id, this->report_pending_(id), now);
     if (this->startup_ && this->startup_->has(id))
       r.known = this->state_known(id) ? "true" : "false";
@@ -221,7 +278,7 @@ void FastconController::report_loop_(uint32_t now) {
 // ---- asking ---------------------------------------------------------------------------------------------------------
 
 void FastconController::readback_loop_(uint32_t now) {
-  if (!this->readback_ && (!this->startup_ || (this->startup_done_ && !this->ask_listen_)))
+  if (!this->readback_ && (!this->startup_ || (!this->ask_listen_ && this->startup_->idle(now))))
     return;
   if (this->readback_)
     this->readback_->loop(now);
@@ -238,11 +295,17 @@ void FastconController::readback_loop_(uint32_t now) {
            std::any_of(this->deliveries_.begin(), this->deliveries_.end(),
                        [id](const Delivery &d) { return d.light == id; });  // the delivery manager is asking it
   };
-  uint8_t n = this->startup_ && !this->startup_waits_() ? this->startup_->next(now, ids, ASK_MAX, skip) : 0;  // first the lamps nobody heard yet
-  if (n > 0)
-    this->startup_->asked(ids, n, now, ASK_LISTEN_S * 1000 + 500);
-  else if (this->readback_)
+  const bool startup = this->startup_ && !this->startup_waits_();
+  uint8_t n = startup ? this->startup_->next(now, ids, ASK_MAX, skip) : 0;  // first the lamps nobody heard yet
+  bool after_start = n > 0;
+  if (n == 0 && this->readback_)
     n = this->readback_->next(now, ids, ASK_MAX, skip);
+  if (n == 0 && startup && !this->updating_()) {  // last those that were silent all along
+    n = this->startup_->next_late(now, ids, ASK_MAX, skip);
+    after_start = n > 0;
+  }
+  if (after_start)
+    this->startup_->asked(ids, n, now, ASK_LISTEN_S * 1000 + 500);
   if (n == 0)
     return;
   const std::vector<int32_t> ask(ids, ids + n);

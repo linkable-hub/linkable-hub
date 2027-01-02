@@ -58,7 +58,9 @@ light:
   default_transition_length: 0s   # every transition step would be a BLE command
   gamma_correct: 1.0
 
-# button:
+button:
+- platform: restart
+  name: "Restart"
 # - platform: template
 #   name: "Self-test: Garden light"
 #   entity_category: diagnostic

@@ -138,12 +138,13 @@ class StartOver(unittest.TestCase):
         page = self.open("#/bridges")
         first = page.locator(".card.bridge").first
         name = first.get_by_role("heading").inner_text()
-        first.get_by_role("button", name=f"Details of {name}").click()
-        page.get_by_role("button", name="Remove bridge").first.click()
+        first.get_by_role("link", name=name).click()
+        page.get_by_role("button", name="Remove bridge").click()
         expect(page.get_by_role("dialog").get_by_text("You can add it again.")).to_be_visible()
         expect(page.get_by_role("dialog").get_by_text("If you change the network's key, this bridge is left out.")).to_be_visible()
         expect(page.get_by_role("dialog").get_by_role("button", name="Remove")).to_have_class("plain bad")
         self.yes(page, "Remove")
+        expect(page.get_by_role("heading", level=1)).to_have_text("Bridges")
         expect(page.locator(".found").get_by_role("heading", name=name)).to_be_visible()
         expect(page.locator(".card.bridge")).to_have_count(1)
         expect(page.get_by_role("button", name="Add all")).to_have_count(0)
@@ -178,8 +179,7 @@ class StartOver(unittest.TestCase):
             return lambda page: page.route("**/api/state*", answer)
         for sure, some, text in ((True, ["South"], "Linked to South, which is not added here."), (False, ["East", "South"], "Perhaps linked to East or South. Add them before pairing."),
                                  (False, ["South"], "Perhaps linked to South. Add it before pairing.")):
-            page = self.open("#/bridges", prepare=prepare(sure, some))
-            page.get_by_role("button", name="Details of").first.click()
+            page = self.open("#/bridge/dev-north", prepare=prepare(sure, some))
             expect(page.get_by_text(text)).to_be_visible()
 
     def test_a_file_that_is_no_backup(self):

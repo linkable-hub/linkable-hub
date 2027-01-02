@@ -39,7 +39,10 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
   If the script plays on more bridges and only one of them has that firmware, Pause holds only that one. The script has to wait until the
   bridge says that the show is over, or it goes on without it. Without that firmware there is only Stop, and a length only after
   a show has run once: how long it ran the last time. If you ended it in Home Assistant, that is too short. Stop ends every show that runs, on all bridges. If you have scripts for the shows, the add-on uses those.
-- **Bridges:** one compact card each: online or not, lights, the bars for Wi-Fi and for the link, and what needs you. The arrow shows the rest, such as dBm, firmware and board.
+- **Bridges:** one compact card each: online or not, lights, the bars for Wi-Fi and for the link, and what needs you. Tap it for the bridge's page: its
+  name, area, what it does with new lamps, a restart, its lights, its firmware, and under "Details" the numbers, such as dBm. Name and area are those of the device in Home Assistant, and
+  the bridge's actions and entity IDs stay as they are. "Restart" is there if the bridge has [such a button](https://esphome.io/components/button/restart) with its usual icon and a name like "Restart", without words such as "safe", "reset" or "factory". It can't be used while a show,
+  a pairing, a key change or an install runs.
   Wi-Fi is there only if the bridge has the sensor `wifi_signal`, as in [the examples](../examples). Without it, add this to its YAML (under your `sensor:`, if there is one):
 
   ```yaml
@@ -64,7 +67,7 @@ The page shows and commands only the bridges you added, and their lamps.
 
 - **After an update** all your bridges count as added. In a new installation the first bridges are there at once, too.
 - **A bridge that comes later** is under "Bridges found" on the Bridges page, and behind the + there. Press Add, or Add all.
-- **Remove bridge** is in a bridge's details. What you set for its lamps is kept for when you add it again.
+- **Remove bridge** is at the end of a bridge's page. What you set for its lamps is kept for when you add it again.
 - Nothing changes in Home Assistant, on the bridge or on a lamp. A removed bridge keeps working, also in your automations.
 - A bridge that is linked to one that isn't added, or may be, can't pair a lamp: the add-on couldn't tell which numbers are free.
 - Only an added bridge gets a new key. While you [change the key](#change-the-key), the page names the bridges that aren't added, and says so when a lamp
@@ -95,7 +98,8 @@ another lamp. A group can't be removed here.
 
 ## Update a bridge
 
-Tap the hint "Firmware … is available" on the bridge's card, or "Install firmware" in its details. Installing from a file was tried
+Tap the hint "Firmware … is available" on the bridge's card, or "Update" on its page. Both are there only if there is a newer one. "Install from file" on the page of a bridge
+that is up to date installs a file of yours. Installing from a file was tried
 on one bridge so far, with an OTA password. Home Assistant itself doesn't offer these updates: it only looks at the version of ESPHome.
 
 **With ESPHome Device Builder,** if the bridge's configuration is there: the page shows what to change and has a link, if Home Assistant knows that
@@ -309,6 +313,8 @@ written to Home Assistant, and a change made there shows here at once. New areas
 If a lamp is [a device of its own](../docs/protocols/fastcon.md#a-device-for-each-lamp), Home Assistant keeps the area at that device, so the add-on sets it there.
 Other entities on the same device move along. The area of the bridge doesn't count for such a lamp.
 
+A bridge's page sets the area of the bridge. Its lights without an area of their own are then in that area too.
+
 ## Networks
 
 A network is a set of lamps that share one key. The add-on keeps several side by side, and two of them may use the same lamp numbers.
@@ -328,7 +334,7 @@ Only when you [change the key](#change-the-key) does the add-on give a bridge a 
 
 ### Get the key from a bridge
 
-Not tried with a real bridge yet. It needs new firmware on the bridge (see the [changelog](../CHANGELOG.md)).
+Tried on one real bridge so far. It needs new firmware on the bridge (see the [changelog](../CHANGELOG.md)).
 
 If you set up a bridge in ESPHome, its key is in the bridge already. **Get the key from …** on the page Networks reads it and saves it here:
 
@@ -435,8 +441,8 @@ says so and keeps the number for that lamp.
 
 ### When a new lamp offers itself
 
-Not tried with a real lamp yet. If a bridge has the package `fastcon_pairing_mode.yaml`, its card under Bridges shows what it does with new lamps:
-never look for them, ask first, or pair them automatically for a set time. **Change** sets it. Automatic until you change it is experimental: a
+No new lamp was paired this way yet. If a bridge has the package `fastcon_pairing_mode.yaml`, its page under Bridges shows what it does with "New lamps":
+never look for them, ask first, or pair them automatically for a set time. The pencil changes it. Automatic until you change it is experimental: a
 neighbor's new lamp could be paired too. [All modes and limits](../docs/protocols/fastcon.md#pairing-modes).
 
 With "Ask first", a card at the top of Bridges says that a new lamp is offering itself. **Add** asks for a name and a number, then pairs it: switch the
@@ -640,8 +646,9 @@ It switches the bridges' lights, starts and stops the lamps' own effects from a 
 tells a bridge to stop resending older commands and which of two linked bridges sends for a lamp, and plays, pauses or stops shows. It pairs the one lamp you have confirmed, and stops a pairing. By force (although the bridge knows its number with another key) only a
 lamp that you move to another key.
 While you change a key it tells a bridge the new key, which key a lamp has, and which key to forget. Only exactly the call that such a step needs is let through.
-In Home Assistant's registry it changes one thing: the area of a light it shows, to an area that exists. For a lamp that is a device of its own that is the area of
-this device, never that of a bridge.
+In Home Assistant's registry it changes two things. One is the area of a light it shows, to an area that exists. For a lamp that is a device of its own that is the area of
+this device. The other is the name and the area of a bridge that you have added, only from that bridge's page.
+It presses one button: the one that restarts a bridge, when you confirm that. It never presses those for a factory reset or the safe mode.
 Everything else in Home Assistant is refused in [one place](lampui/calls.py): no raw frames through a bridge, no other keys to a bridge, no lamp settings or resets.
 Only administrators see the page, and only through Home Assistant.
 

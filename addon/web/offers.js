@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 // A bridge's pairing mode, and the card for a new lamp that offers itself for pairing.
-import {h, choose, confirmFirst, icon, lampNumber} from "./util.js";
+import {h, choose, confirmFirst, icon, iconButton, lampNumber} from "./util.js";
 import {card} from "./parts.js";
 
 const MODES = [["never", 0, "Never"],
@@ -17,11 +17,10 @@ const WHY = {weak: "Weak signal: maybe a neighbor's.", many: "Many lamps answere
   known: "Paired here before. Probably reset.", refused: "Bridge busy, or number in use."};
 const form = {open: null, name: "", number: "", busy: false};
 
-export const modeLine = (offers, {act}) => h("div", {class: "setting"}, h("span", {class: "quiet"}, "New lamps"),
-  h("span", null, offers.mode ? NOW[offers.mode] : "Not known yet", offers.mode === "timed" && `, then “${NOW[offers.after]}” again`),
-  h("button", {type: "button", class: "plain", k: `mode-${offers.bridge}`, disabled: !offers.able || !offers.mode, onclick: () => choose("Pair new lamps",
-    MODES.map((m, i) => [i, m[2], m[3]]), MODES.findIndex(m => m[0] === offers.mode && !m[1]),
-    i => act.call("offer/mode", {bridge: offers.bridge, mode: MODES[i][0], minutes: MODES[i][1]}))}, "Change"));
+// For the list of the bridge's settings.
+export const modeRow = (offers, act) => ["New lamps", [offers.mode ? NOW[offers.mode] : "Not known yet", offers.mode === "timed" && h("small", null, `then “${NOW[offers.after]}” again`)],
+  iconButton("edit", "Set new lamps", () => choose("Pair new lamps", MODES.map((m, i) => [i, m[2], m[3]]), MODES.findIndex(m => m[0] === offers.mode && !m[1]),
+    i => act.call("offer/mode", {bridge: offers.bridge, mode: MODES[i][0], minutes: MODES[i][1]})), {disabled: !offers.able || !offers.mode})];
 
 export function offerCards(ctx) {
   const {view, act, render} = ctx;

@@ -46,6 +46,8 @@ light_shows:
 
 # Buttons work without Home Assistant's actions; a wall button on a pin can call the same.
 button:
+- platform: restart
+  name: "Restart"
 - platform: template
   name: "Show: Chase"
   on_press:

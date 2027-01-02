@@ -18,12 +18,12 @@ import aiohttp
 
 from . import calls, imagery, netmap, offers, removal, sender, shows, twins, world
 from .bridge_keys import BridgeKeys
-from .calls import GET_KEYS, AreaChange, Call, NotReady, NotTaken, Refused, check, check_area, check_ask
+from .calls import GET_KEYS, AreaChange, BridgeChange, Call, NotReady, NotTaken, Refused, check, check_area, check_ask, check_bridge
 from .history import EVENTS as MORE_EVENTS, History
 from .install import Install, PreviewInstall
 from .networks import Networks
 from .offers import Offers
-from .pairing import Pairing, kind_text
+from .pairing import Pairing, Problem, kind_text
 from .picture import Picture
 from .rekey import Rekey
 from .removal import Removal
@@ -128,6 +128,7 @@ class Hub:
         self.start_over = StartOver(self)
         self.removal = Removal(self)
         self.install = Install(self)
+        self.restarting = None       # the restart button that is being pressed right now
         self.shows = Shows(self)
         self.steps = []              # long steps of requests, for the page: [{"id", "working", and at the end "answer" or "error"}] (network_api.py)
         self.show_prefix = show_prefix
@@ -402,7 +403,7 @@ class Hub:
 
     async def call(self, call):
         """The only way out."""
-        check(call, replace(self.there().allowed(), pair=self.pairing.permit, force=self.pairing.force, offer=self.offers.permit, slot=self.removal.permit, again=self.removal.again, key=self.rekey.permit))
+        check(call, replace(self.there().allowed(), pair=self.pairing.permit, force=self.pairing.force, offer=self.offers.permit, slot=self.removal.permit, again=self.removal.again, key=self.rekey.permit, restart=self.restarting))
         LOG.info("call %s.%s", call.domain, call.service)
         await self.history.sending(self.world, call, self._send(call))
 
@@ -419,7 +420,7 @@ class Hub:
         raise NotImplementedError
 
     async def set_area(self, lamps, area_id):
-        """Home Assistant keeps the areas; nothing is stored here. The only change of its registry, and the only way to it.
+        """Home Assistant keeps the areas; nothing is stored here. Besides set_bridge() the only change of its registry, and the only way to it.
         All lights of a lamp get it: else it would be in two areas."""
         there, done = self.there(), []
         ways = {lamp: there.ways(lamp) for lamp in lamps}
@@ -452,6 +453,38 @@ class Hub:
 
     async def _send_area(self, fields):
         raise NotImplementedError
+
+    async def set_bridge(self, bridge, field, value):
+        """A bridge's name or area. Home Assistant keeps both; the actions and entity IDs of the bridge stay as they are."""
+        there = self.there()
+        if field == "name_by_user" and bridge in there.bridges and value == there.bridges[bridge].get("name"):
+            value = None
+        fields = check_bridge(BridgeChange(bridge, field, value), there.allowed())
+        LOG.info("set the %s of a bridge", "name" if field == "name_by_user" else "area")
+        await self.history.setting_bridge(bridge, field, self._send_bridge(fields))
+        if self.world and bridge in self.world.bridges:
+            self.world.set_bridge(bridge, field, value)
+
+    async def _send_bridge(self, fields):
+        raise NotImplementedError
+
+    async def restart_bridge(self, bridge):
+        """Presses the bridge's own restart button. Not while something runs there that a restart would spoil."""
+        there = self.there()
+        button = there.restart_button(bridge)
+        if button is None:
+            raise Problem("This bridge can't be restarted from here.")
+        if problem := self.install.problem(bridge):
+            raise Problem(problem)
+        if there.online(bridge) is not True or there.states[button]["state"] == "unavailable":      # Home Assistant would take the call and do nothing
+            raise Problem("This bridge is offline.")
+        if self.restarting:
+            raise Problem("A bridge is being restarted. Try again in a moment.")
+        self.restarting = button
+        try:
+            await self.history.setting_bridge(bridge, "restart", self.call(Call("button", "press", {"entity_id": button})))
+        finally:
+            self.restarting = None
 
     async def set_lights(self, lamps, change):
         """change: {"on": bool} with, when on, any of brightness and color. Returns the lamps it was sent for."""
@@ -1406,7 +1439,7 @@ class FixtureHub(Hub):
 
     def __init__(self, store, raw, show_prefix="", networks=None):
         super().__init__(store, show_prefix, networks)
-        self.sent, self.areas_sent = [], []
+        self.sent, self.areas_sent, self.bridges_sent = [], [], []
         self.install = PreviewInstall(self, raw.get("install", {}))
         self.rekey.born = float("-inf")              # nothing was sent before
         self.pause = 0
@@ -1465,6 +1498,8 @@ class FixtureHub(Hub):
         if call.domain == "light":
             for lamp in call.data["entity_id"]:
                 self._set_light(lamp, call)
+        elif call.domain == "button":
+            pass
         elif call.domain == "script" and call.service == "turn_off":
             self._set(call.data["entity_id"], "off")
         elif call.domain == "script":
@@ -1653,6 +1688,10 @@ class FixtureHub(Hub):
     async def _send_area(self, fields):
         LOG.info("preview, nothing is sent: area %s", json.dumps(fields))
         self.areas_sent.append(fields)
+
+    async def _send_bridge(self, fields):
+        LOG.info("preview, nothing is sent: bridge %s", json.dumps(fields))
+        self.bridges_sent.append(fields)
 
     def _set_light(self, lamp, call):
         if lamp not in self.world.states:       # Home Assistant takes such a command too, and nothing happens
@@ -1844,6 +1883,9 @@ class LiveHub(Hub):
                 return
             fields = {"entity_id": lamp, "area_id": None}
         await self._command("config/entity_registry/update", **fields)
+
+    async def _send_bridge(self, fields):
+        await self._command("config/device_registry/update", **fields)
 
     async def _load_loop(self):
         for event in (*self.EVENTS, *MORE_EVENTS):

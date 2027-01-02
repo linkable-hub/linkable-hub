@@ -13,7 +13,7 @@ import re
 import aiohttp
 from aiohttp import web
 
-from . import ROOT, brmesh, exporting, imagery, importers, picture, sender, support, version
+from . import ROOT, brmesh, calls, exporting, imagery, importers, picture, sender, support, version
 from .calls import Refused
 from .effects import PRESETS, SPEED_MAX
 from .hub import AskFirst, Busy, NotReady, PartlyDone, Stopped, where
@@ -165,6 +165,12 @@ def lamp_list(hub, value, most=MAX_LAMPS):
         raise BadRequest("Unknown lamp.")
     hub.there()                          # a lamp that several bridges reach counts once
     return list(dict.fromkeys(map(hub.world.leader, value)))
+
+
+def added_bridge(hub, value):
+    if type(value) is not str or value not in hub.world.bridges:
+        raise BadRequest("This bridge is gone. Look again.")
+    return value
 
 
 def one_light(hub, value):
@@ -542,6 +548,38 @@ async def post_bridge(request):
     return web.json_response({"done": 1})
 
 
+async def post_bridge_name(request):
+    """{"bridge", "name": null or an empty one: the name it came with}"""
+    data = await body(request, "bridge", "name")
+    hub = ready(request)
+    bridge, name = added_bridge(hub, data["bridge"]), data["name"]
+    if name is not None and type(name) is not str:
+        raise BadRequest("Unexpected name.")
+    name = (name or "").strip() or None
+    if name is not None and not calls.bridge_name(name):
+        raise BadRequest(f"A name has at most {calls.BRIDGE_NAME_MAX} letters." if len(name) > calls.BRIDGE_NAME_MAX
+                         else "This name has characters that can't be used.")
+    await hub.set_bridge(bridge, "name_by_user", name)
+    return web.json_response({"done": 1})
+
+
+async def post_bridge_area(request):
+    data = await body(request, "bridge", "area")
+    hub = ready(request)
+    bridge, area = added_bridge(hub, data["bridge"]), data["area"]
+    if area is not None and (type(area) is not str or area not in hub.world.areas):
+        raise BadRequest("Home Assistant does not have this area.")
+    await hub.set_bridge(bridge, "area_id", area)
+    return web.json_response({"done": 1})
+
+
+async def post_bridge_restart(request):
+    data = await body(request, "bridge")
+    hub = ready(request)
+    await hub.restart_bridge(added_bridge(hub, data["bridge"]))
+    return web.json_response({"done": 1})
+
+
 # -- networks: import and pairing ----------------------------------------------------------------------------------------
 
 async def post_import_read(request):
@@ -758,7 +796,7 @@ def make_app(hub, preview_port=None):
     for path, handler in {
         "light": post_light, "ask": lamp_action("ask"), "identify": lamp_action("identify"), "stats": lamp_action("read_stats"),
         "info": lamp_action("read_info"), "shows/play": post_play, "shows/pause": post_pause(True), "shows/resume": post_pause(False), "shows/stop": post_stop, "order": post_order,
-        "lamp": post_lamp, "same": post_same, "way": post_way, "lamp/sender": post_sender, "map/picture": post_picture, "map/place": post_place, "map/source": post_source, "map/spot": post_spot, "bridge": post_bridge, "import/read": post_import_read, "import/save": post_import_save, "networks/block": post_block,
+        "lamp": post_lamp, "same": post_same, "way": post_way, "lamp/sender": post_sender, "map/picture": post_picture, "map/place": post_place, "map/source": post_source, "map/spot": post_spot, "bridge": post_bridge, "bridges/name": post_bridge_name, "bridges/area": post_bridge_area, "bridges/restart": post_bridge_restart, "import/read": post_import_read, "import/save": post_import_save, "networks/block": post_block,
         "networks/start-over": post_start_over, **network_api.ROUTES, **bridge_keys_api.ROUTES, **start_over_api.ROUTES, **install_api.ROUTES,
         "pair/search": post_pair_search, "pair/join": post_pair_join, "pair/stop": post_pair_stop, "pair/end": post_pair_end,
         "offer/mode": post_offer_mode, "offer/accept": post_offer_accept, "offer/ignore": post_offer_ignore,

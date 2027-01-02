@@ -28,9 +28,13 @@ export function addBridgePage(ctx) {
       h("div", {class: "links"}, h("a", {class: "plain", href: SETUP, target: "_blank", rel: "noreferrer", k: "setup"}, "How to set up a bridge"))))};
 }
 
-export const removeBridge = (b, {act}) => h("button", {type: "button", class: "plain bad", k: `remove-${b.id}`, onclick: () => confirmFirst(`Remove ${b.name}?`, [
+export const removeBridge = (b, {act}, after) => h("button", {type: "button", class: "plain bad", k: "remove", onclick: () => confirmFirst(`Remove ${b.name}?`, [
   "Its lights leave this app, too. Home Assistant keeps them.", "If you change the network's key, this bridge is left out. You can add it again."], "Remove",
-() => act.call("bridges/remove", {bridge: b.id}).then(done => done && toast(`${b.name} removed.`))).classList.add("bad")}, "Remove bridge");
+() => act.call("bridges/remove", {bridge: b.id}).then(done => {
+  if (!done) return;
+  toast(`${b.name} removed.`);
+  after();
+})).classList.add("bad")}, "Remove bridge");
 
 // Lights, Groups, Effects and Shows while no bridge is added.
 export const nothingAdded = title => ({top: topBar(title), body: h("div", {class: "page"}, h("p", {class: "empty"}, "No bridges yet"),

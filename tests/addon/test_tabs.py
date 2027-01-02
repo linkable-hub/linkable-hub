@@ -5,13 +5,14 @@ import asyncio
 import copy
 import json
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from newer import NORTH, SOUTH, entity, newer, report
 from test_addon import FIXTURE, FakeHomeAssistant, Live, Web, by_name, hubs, preview, until, world
 
 from lampui import server
-from lampui.calls import AreaChange, Call, Refused, check, check_area
+from lampui.calls import AreaChange, BridgeChange, Call, NotReady, Refused, check, check_area, check_bridge
 from lampui.effects import PRESETS, SPEED_MAX
 from lampui.store import Store
 
@@ -89,6 +90,55 @@ class AllowList(unittest.TestCase):
             with self.assertRaises(Refused, msg=change):
                 check_area(change, self.allowed)
         self.no("config", "entity_registry/update", {"entity_id": "light.oak_1", "area_id": "shed"})
+
+    def test_the_name_and_area_of_a_bridge_and_nothing_else(self):
+        for field, value in (("name_by_user", "Shed"), ("name_by_user", None), ("name_by_user", "x" * 64), ("area_id", "shed"), ("area_id", None)):
+            self.assertEqual(check_bridge(BridgeChange(NORTH, field, value), self.allowed), {"device_id": NORTH, field: value})
+        for change in ((NORTH, "name_by_user", ""), (NORTH, "name_by_user", " x"), (NORTH, "name_by_user", "x" * 65), (NORTH, "name_by_user", "a\nb"), (NORTH, "name_by_user", 5),
+                       (NORTH, "area_id", "attic"), (NORTH, "area_id", ["shed"]), (NORTH, "disabled_by", "user"), (NORTH, "labels", None), (NORTH, ["area_id"], "shed"),
+                       ("dev-kitchen", "name_by_user", "x"), ("dev-kitchen", "area_id", "shed"), (None, "area_id", None), ([NORTH], "area_id", None)):
+            with self.assertRaises(Refused, msg=change):
+                check_bridge(BridgeChange(*change), self.allowed)
+        own = replace(self.allowed, named=self.allowed.named - {NORTH})                          # this computer's Bluetooth: an area, but no name
+        check_bridge(BridgeChange(NORTH, "area_id", "shed"), own)
+        with self.assertRaises(Refused):
+            check_bridge(BridgeChange(NORTH, "name_by_user", "x"), own)
+
+    def test_a_button_only_while_its_bridge_is_being_restarted(self):
+        button = {"entity_id": "button.north_restart"}
+        self.no("button", "press", button)
+        allowed = replace(self.allowed, restart="button.north_restart")
+        check(Call("button", "press", button), allowed)
+        for call in (("button", "turn_on", button), ("button", "press", {"entity_id": "button.north_factory_reset"}), ("button", "press", {"entity_id": ["button.north_restart"]}),
+                     ("button", "press", {**button, "x": 1}), ("button", "press", {}), ("switch", "press", button)):
+            with self.assertRaises(Refused, msg=call):
+                check(Call(*call), allowed)
+
+    def test_which_button_restarts_a_bridge(self):
+        """ESPHome gives the buttons for a factory reset and the safe mode the same device class."""
+        def button(name="Restart", icon="mdi:restart", kind="restart", registered=None, **more):
+            def change(raw):
+                raw["entities"] = [e for e in raw["entities"] if not e["entity_id"].startswith("button.")]
+                for i, n in enumerate([name, *more.get("others", ())]):
+                    raw["entities"].append({"entity_id": f"button.x{i}", "original_name": n, "name": None, "device_id": NORTH, "area_id": None, "platform": "esphome", "disabled_by": more.get("disabled")})
+                    raw["states"].append({**raw["states"][0], "entity_id": f"button.x{i}", "state": "unknown", "attributes": {"device_class": kind, **({"icon": icon} if icon else {})}})
+            return new_home(change).world
+        self.assertEqual(new_home().world.restart_button(NORTH), "button.north_restart")
+        for kind in ({}, {"icon": None}, {"name": "Reboot bridge"}):
+            self.assertEqual(button(**kind).restart_button(NORTH), "button.x0", kind)
+        for kind in ({"icon": "mdi:restart-alert"}, {"kind": "update"}, {"kind": None}, {"name": "Factory reset"}, {"name": "Restart in safe mode"}, {"name": "Restart and erase"}, {"name": "Bridge"},
+                     {"name": None}, {"disabled": "user"}, {"others": ["Reboot"]}):
+            self.assertIsNone(button(**kind).restart_button(NORTH), kind)
+        self.assertEqual([b["restart"] for b in new_home().view()["bridges"]], [True, False])
+        self.assertIsNone(new_home().world.restart_button(SOUTH))
+        self.assertIsNone(new_home().world.restart_button("gone"))
+        there = new_home().world
+        with mock.patch.object(there, "own_radio", lambda b: True):
+            self.assertIsNone(there.restart_button(NORTH))
+
+    def test_a_blank_bridge_has_the_same_fields(self):
+        there = new_home().world
+        self.assertEqual(set(there._blank_bridge(NORTH)), set(there.bridge_view(NORTH)))
 
     def test_the_area_of_a_lamp_with_its_own_device(self):
         """Home Assistant takes none for a light without a name, so the device gets it. Never the bridge, which has other lamps."""
@@ -289,6 +339,72 @@ class Requests(Web):
                      {"lamps": [], "area": "shed"}, {"lamps": ["light.oak_1"]}, {"lamps": ["light.oak_1"], "area": "shed", "name": "x"}):
             await self.send(hub, client, "area", data, 400)
         self.assertEqual((hub.sent, hub.areas_sent), ([], []))
+
+    async def test_name_and_area_of_a_bridge(self):
+        hub = new_home()
+        client = await self.client(hub)
+        now = lambda: next(b for b in hub.view()["bridges"] if b["id"] == NORTH)
+        for typed, kept in ((" Shed bridge ", "Shed bridge"), ("", None), ("BLE Bridge North", None), (None, None)):
+            await self.send(hub, client, "bridges/name", {"bridge": NORTH, "name": typed})
+            self.assertEqual(hub.bridges_sent.pop(), {"device_id": NORTH, "name_by_user": kept})
+            self.assertEqual((now()["name"], now()["named"]), (kept or "BLE Bridge North", kept))
+        self.assertEqual(hub.world.prefix[NORTH], "ble_bridge_north")                        # its actions keep their names
+        lamp = next(i for i in hub.world.lamps if hub.world.lamps[i]["device_id"] == NORTH and not hub.world.lamps[i].get("area_id"))
+        for area, name in (("drive", "Driveway"), (None, None)):
+            await self.send(hub, client, "bridges/area", {"bridge": NORTH, "area": area})
+            self.assertEqual(hub.bridges_sent.pop(), {"device_id": NORTH, "area_id": area})
+            self.assertEqual((now()["areaId"], now()["area"], hub.world.area(lamp)), (area, name, (area, False)))
+        for path, data in (("name", {"bridge": NORTH}), ("name", {"bridge": NORTH, "name": "x" * 65}), ("name", {"bridge": NORTH, "name": "a\nb"}), ("name", {"bridge": NORTH, "name": 5}),
+                           ("name", {"bridge": "dev-kitchen", "name": "x"}), ("name", {"bridge": [NORTH], "name": "x"}), ("area", {"bridge": NORTH, "area": "attic"}),
+                           ("area", {"bridge": NORTH, "area": ["shed"]}), ("area", {"bridge": "gone", "area": None})):
+            await self.send(hub, client, f"bridges/{path}", data, 400)
+        for typed, why in (("x" * 65, "A name has at most 64 letters."), ("Shed\u00a0room", "This name has characters that can't be used."),
+                           ("\U0001f468\u200d\U0001f467 room", "This name has characters that can't be used.")):
+            self.assertEqual((await self.send(hub, client, "bridges/name", {"bridge": NORTH, "name": typed}, 400))[0], {"error": why})
+        self.assertEqual((hub.sent, hub.bridges_sent), ([], []))
+
+    async def test_a_bridge_that_is_not_added_cannot_be_changed(self):
+        hub = new_home()
+        client = await self.client(hub)
+        await self.send(hub, client, "bridges/remove", {"bridge": NORTH})
+        self.assertIn("button.north_restart", hub.world.found[NORTH]["entities"])
+        for path, more in (("name", {"name": "x"}), ("area", {"area": None}), ("restart", {})):
+            await self.send(hub, client, f"bridges/{path}", {"bridge": NORTH, **more}, 400)
+        with self.assertRaises(Refused):
+            await hub.set_bridge(NORTH, "name_by_user", "x")
+        self.assertEqual((hub.sent, hub.bridges_sent), ([], []))
+
+    async def test_restart_of_a_bridge(self):
+        hub = new_home()
+        client = await self.client(hub)
+        _, sent = await self.send(hub, client, "bridges/restart", {"bridge": NORTH})
+        self.assertEqual(sent, [("press", {"entity_id": "button.north_restart"})])
+        self.assertIsNone(hub.restarting)
+        with self.assertRaises(Refused):                                                         # only from there
+            await hub.call(Call("button", "press", {"entity_id": "button.north_restart"}))
+        for bridge in (SOUTH, "gone", None):                                                     # the first one has no such button
+            await self.send(hub, client, "bridges/restart", {"bridge": bridge}, 400)
+        for problem in ("A light show is running. Stop it first.", "A lamp is being searched or paired. Finish that first."):
+            with mock.patch.object(hub.install, "problem", lambda b: problem):
+                self.assertEqual((await self.send(hub, client, "bridges/restart", {"bridge": NORTH}, 400)), ({"error": problem}, []))
+        with mock.patch.object(hub.shows, "plays_at", lambda *_: True):
+            await self.send(hub, client, "bridges/restart", {"bridge": NORTH}, 400)
+        hub.restarting = "button.south_restart"
+        await self.send(hub, client, "bridges/restart", {"bridge": NORTH}, 400)
+        self.assertEqual((hub.restarting, hub.sent), ("button.south_restart", []))
+        hub.restarting = None
+        for online in (False, None):
+            with mock.patch.object(type(hub.world), "online", lambda *_: online):
+                self.assertEqual((await self.send(hub, client, "bridges/restart", {"bridge": NORTH}, 400)), ({"error": "This bridge is offline."}, []))
+        hub.world.states["button.north_restart"]["state"] = "unavailable"
+        self.assertEqual((await self.send(hub, client, "bridges/restart", {"bridge": NORTH}, 400)), ({"error": "This bridge is offline."}, []))
+
+    async def test_the_permit_ends_when_a_restart_fails(self):
+        hub = new_home()
+        with mock.patch.object(hub, "_send", mock.AsyncMock(side_effect=NotReady)):
+            with self.assertRaises(NotReady):
+                await hub.restart_bridge(NORTH)
+        self.assertIsNone(hub.restarting)
 
     async def test_area_of_lamps_with_their_own_device(self):
         hub = hubs.FixtureHub(Store(), own_devices(NEWER), "garden")
@@ -905,6 +1021,20 @@ class LiveTabs(Live):
             {"type": device, "device_id": "dev-gate", "area_id": "shed"}, {"type": entity, "entity_id": "light.gate", "area_id": None},
             {"type": entity, "entity_id": "light.plain", "area_id": "shed"}])
         self.assertEqual({hub.world.area(f"light.{i}") for i in ("mailbox", "gate", "plain")}, {("shed", True)})
+
+    async def test_name_area_and_restart_of_a_bridge_go_to_home_assistant(self):
+        hub = await self.hub()
+        await until(lambda: hub.world)
+        self.fake.commands.clear()
+        await hub.set_bridge(NORTH, "name_by_user", "Shed bridge")
+        await hub.set_bridge(NORTH, "area_id", None)
+        await hub.restart_bridge(NORTH)
+        device = {"type": "config/device_registry/update", "device_id": NORTH}
+        self.assertEqual([{k: v for k, v in c.items() if k != "id"} for c in self.fake.commands if "update" in c["type"] or c.get("domain") == "button"], [
+            {**device, "name_by_user": "Shed bridge"}, {**device, "area_id": None},
+            {"type": "call_service", "domain": "button", "service": "press", "service_data": {"entity_id": "button.north_restart"}}])
+        with self.assertRaises(Refused):
+            await hub._read("config/device_registry/update")
 
     async def test_an_area_set_in_home_assistant_appears(self):
         hub = await self.hub()

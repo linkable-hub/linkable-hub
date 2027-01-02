@@ -3,9 +3,10 @@
 #pragma once
 // The lamps' real state after a restart (ask_after_start). The bridge restarts, the lamps don't: until a lamp answers or
 // gets a command, its light entity only shows what ESPHome restored. This plans the questions of the first minutes: every
-// lamp in the first round, then only those still silent, with growing pauses, and an end. A lamp often misses a question,
-// so a single round is not enough; asking for ever is what readback is for. Which lamps, and when; the asking itself is
-// fastcon_startup.cpp's. Pure C++ with the clock passed in (tests/fastcon/startup_test.cpp).
+// lamp in the first round, then only those still silent, with growing pauses. A lamp often misses a question, so a single
+// round is not enough. One that was silent in every round has no power, or is out of reach: it is asked now and then, as its
+// wall switch may be turned on hours later. Which lamps, and when; the asking itself is fastcon_startup.cpp's. Pure C++ with
+// the clock passed in (tests/fastcon/startup_test.cpp).
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -20,6 +21,9 @@ class StartupAsk {
   static constexpr uint8_t SPAN = 104;  // light IDs one question can hold: the lowest and the 103 above it
   // The pause before a lamp's next question, after its 1st, 2nd... unanswered one. About 19 minutes in all.
   static constexpr uint32_t PAUSE_MS[ROUNDS - 1] = {20000, 60000, 180000, 300000, 600000};
+
+  // After that: the pause before its next question, and between any two such questions, however many lamps are silent.
+  static constexpr uint32_t LATE_MS = 900000, LATE_GAP_MS = 60000;
 
   // What the bridge knows about a lamp since its start.
   enum class Known : uint8_t { NO, COMMANDED, HEARD };
@@ -72,24 +76,14 @@ class StartupAsk {
 
   // The lights to ask about now, at most `max`. asked() must follow when the question went out. `skip(id)`: not now.
   template<typename Skip> uint8_t next(uint32_t now, uint8_t *out, uint8_t max, const Skip &skip) {
-    if (!this->begun_ || (this->asked_ && now - this->asked_at_ < this->wait_ms_))
+    return this->pick_(now, out, max, skip, false);
+  }
+  // The same for lamps that were silent in every round. They can wait for anything else.
+  template<typename Skip> uint8_t next_late(uint32_t now, uint8_t *out, uint8_t max, const Skip &skip) {
+    if (this->late_ && now - this->late_at_ < LATE_GAP_MS)
       return 0;
-    this->asked_ = false;
-    uint8_t n = 0, low = 0, high = 0;
-    for (auto &l : this->lights_) {
-      if (!this->open_(l))
-        continue;
-      if (static_cast<int32_t>(now - l.at) < 0)
-        continue;
-      l.at = now;  // so a long wait never looks like the future again
-      const uint8_t lo = n == 0 ? l.id : std::min(low, l.id), hi = n == 0 ? l.id : std::max(high, l.id);
-      if (n >= max || hi - lo >= SPAN || skip(l.id))
-        continue;
-      low = lo;
-      high = hi;
-      out[n++] = l.id;
-    }
-    return n;
+    this->late_ = false;
+    return this->pick_(now, out, max, skip, true);
   }
   // `wait_ms`: the time for its answers; no other question before that.
   void asked(const uint8_t *ids, uint8_t count, uint32_t now, uint32_t wait_ms) {
@@ -99,14 +93,19 @@ class StartupAsk {
     this->last_.assign(ids, ids + count);
     for (uint8_t i = 0; i < count; i++)
       if (Light *l = this->find_(ids[i])) {
-        l->at = now + wait_ms + (l->tries < ROUNDS - 1 ? PAUSE_MS[l->tries] : 0);
-        if (l->tries < 255)
+        if (l->tries >= ROUNDS) {
+          this->late_ = true;
+          this->late_at_ = now;
+          this->late_turn_ = static_cast<size_t>(l - this->lights_.data()) + 1;
+        }
+        l->at = now + wait_ms + (l->tries < ROUNDS - 1 ? PAUSE_MS[l->tries] : LATE_MS);
+        if (l->tries <= ROUNDS)  // one more than the rounds: not_asked() takes one off, and it still is a late one
           l->tries++;
       }
   }
   // The last question never went out, or nobody listened for its answers: it doesn't count, and is asked again soon.
   void not_asked(uint32_t now) {
-    if (!this->asked_within(this->wait_ms_, now))
+    if (!this->waiting(now))
       return;
     this->asked_ = false;
     for (uint8_t id : this->last_)
@@ -128,9 +127,17 @@ class StartupAsk {
   }
   // The latest question went out less than `ms` ago.
   bool asked_within(uint32_t ms, uint32_t now) const { return this->asked_ && now - this->asked_at_ < ms; }
-  // Nothing left to ask or to wait for: every light shows what is known of its lamp, or the lamp was silent in every round.
+  // The latest question may still be answered.
+  bool waiting(uint32_t now) const { return this->asked_within(this->wait_ms_, now); }
+  // The rounds are over: every light shows what is known of its lamp, or the lamp was silent in all of them.
   bool finished(uint32_t now) const {
-    return !this->asked_within(this->wait_ms_, now) && std::none_of(this->lights_.begin(), this->lights_.end(), [this](const Light &l) { return this->open_(l); });
+    return !this->waiting(now) && std::none_of(this->lights_.begin(), this->lights_.end(),
+                                               [](const Light &l) { return !l.shown && l.tries < ROUNDS; });
+  }
+  // Nothing left to ask at all, or to wait for.
+  bool idle(uint32_t now) const {
+    return !this->waiting(now) &&
+           std::all_of(this->lights_.begin(), this->lights_.end(), [](const Light &l) { return l.shown; });
   }
   // Which lamps are known has changed since the last call.
   bool take_changed() {
@@ -156,7 +163,27 @@ class StartupAsk {
     bool shown{false};  // its light entity shows what is known
     uint32_t at{0};
   };
-  bool open_(const Light &l) const { return !l.shown && l.tries < ROUNDS; }
+  template<typename Skip> uint8_t pick_(uint32_t now, uint8_t *out, uint8_t max, const Skip &skip, bool late) {
+    if (!this->begun_ || this->waiting(now))
+      return 0;
+    this->asked_ = false;
+    uint8_t n = 0, low = 0, high = 0;
+    // Late ones in turn: with very many, the first are due again before the last had theirs.
+    const size_t first = late ? this->late_turn_ : 0, count = this->lights_.size();
+    for (size_t i = 0; i < count; i++) {
+      Light &l = this->lights_[(first + i) % count];
+      if (l.shown || (l.tries >= ROUNDS) != late || static_cast<int32_t>(now - l.at) < 0)
+        continue;
+      l.at = now;  // so a long wait never looks like the future again
+      const uint8_t lo = n == 0 ? l.id : std::min(low, l.id), hi = n == 0 ? l.id : std::max(high, l.id);
+      if (n >= max || hi - lo >= SPAN || skip(l.id))
+        continue;
+      low = lo;
+      high = hi;
+      out[n++] = l.id;
+    }
+    return n;
+  }
   Light *find_(uint8_t id) {
     for (auto &l : this->lights_)
       if (l.id == id)
@@ -166,7 +193,9 @@ class StartupAsk {
   std::vector<Light> lights_;
   std::vector<uint8_t> last_;  // whom the last question asked
   bool begun_{false}, asked_{false}, changed_{true};
-  uint32_t asked_at_{0}, wait_ms_{0};
+  bool late_{false};  // late_at_ is set
+  size_t late_turn_{0};
+  uint32_t asked_at_{0}, wait_ms_{0}, late_at_{0};
 };
 
 }  // namespace fastcon

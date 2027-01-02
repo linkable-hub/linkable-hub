@@ -251,6 +251,33 @@
    "area_id": null,
    "platform": "esphome",
    "disabled_by": null
+  },
+  {
+   "entity_id": "button.north_restart",
+   "original_name": "Restart",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "button.north_safe_mode",
+   "original_name": "Restart in safe mode",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
+  },
+  {
+   "entity_id": "button.north_factory_reset",
+   "original_name": "Factory reset",
+   "name": null,
+   "device_id": "dev-north",
+   "area_id": null,
+   "platform": "esphome",
+   "disabled_by": null
   }
  ],
  "states": [
@@ -549,6 +576,39 @@
    "entity_id": "switch.north_restart",
    "state": "off",
    "attributes": {},
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "button.north_restart",
+   "state": "unknown",
+   "attributes": {
+    "device_class": "restart",
+    "icon": "mdi:restart"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "button.north_safe_mode",
+   "state": "unknown",
+   "attributes": {
+    "device_class": "restart",
+    "icon": "mdi:restart-alert"
+   },
+   "last_changed": "2026-12-01T11:50:00+00:00",
+   "last_updated": "2026-12-01T11:50:00+00:00",
+   "last_reported": "2026-12-01T12:00:00+00:00"
+  },
+  {
+   "entity_id": "button.north_factory_reset",
+   "state": "unknown",
+   "attributes": {
+    "device_class": "restart",
+    "icon": "mdi:restart-alert"
+   },
    "last_changed": "2026-12-01T11:50:00+00:00",
    "last_updated": "2026-12-01T11:50:00+00:00",
    "last_reported": "2026-12-01T12:00:00+00:00"

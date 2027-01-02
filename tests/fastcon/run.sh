@@ -60,7 +60,10 @@ echo "-- light_delivery"
 build_run light_delivery "" "$SRC/fastcon_light.cpp"
 # After a start: the lamps are asked what they show (ask_after_start).
 echo "-- startup"
-build_run startup "" "$SRC/fastcon_light.cpp"
+build_run startup "-DUSE_OTA_STATE_LISTENER" "$SRC/fastcon_light.cpp"
+# Little free memory right after a start: fixed tables, and events that wait for room without getting lost.
+echo "-- memory"
+build_run memory "" "$SRC/fastcon_light.cpp"
 # Confirmed commands, the questions after a start and automatic pairing at the same time.
 echo "-- everything"
 build_run everything "" "$SRC/fastcon_light.cpp"

@@ -12,8 +12,8 @@
 | Group light: one Home Assistant light, one command for several lamps (`light_ids`) | 0.1.0 | 0.1.0 | works; lamps far from the bridge can miss a command | | |
 | Import the key and lamp list from the BRMesh app | 0.1.0 | 0.1.0 | works with one real export | more exports | |
 | Pair a lamp with the bridge, move it to your own key | 0.1.0 | 0.1.0 | works, one lamp at a time | | |
-| Pairing modes: ask about a new lamp, or pair it automatically for a set time (`pairing_mode:`, opt-in) | - | - | built, not tried on lamps yet | try it on lamps | 0.2.0 |
-| New lamps appear in Home Assistant without reflashing the bridge (`lamp_slots:`, opt-in) | - | - | built, not tried on lamps yet | try it on lamps | 0.2.0 |
+| Pairing modes: ask about a new lamp, or pair it automatically for a set time (`pairing_mode:`, opt-in) | - | - | changing the modes works on a real ESP32 | pair a new lamp with it | 0.2.0 |
+| New lamps appear in Home Assistant without reflashing the bridge (`lamp_slots:`, opt-in) | - | - | add, control, rename and remove work with one real lamp | pair a new lamp into a slot, several lamps | 0.2.0 |
 | Read a lamp's state back | 0.1.0 | 0.1.0 | works, but a lamp often misses a question, so the bridge asks again | the lamps' real state after a restart, with one bridge, is built and worked on one lamp; try it on more | 0.2.0 |
 | Confirm a command and resend it (`delivery:`, opt-in) | 0.1.0 | 0.1.0 | works | `confirm: true` for lights with one lamp and settings for more tries are built; `confirm: true` tried on one lamp | 0.2.0 |
 | One command for several lamps (action) | 0.1.0 | 0.1.0 | works, but lamps sometimes miss a command | | |
@@ -24,7 +24,7 @@
 | Timers stored in the lamps (actions) | 0.1.0 | 0.1.0 | works on one RGBCW lamp (3 slots); not for lamps with the older timer list | tries on more lamps | |
 | Home Assistant add-on: lamps, groups, effects, shows and bridges on one page | 0.1.0 | 0.1.0 | experimental ([more](../addon/DOCS.md)) | more people trying it | |
 | Two linked bridges (opt-in) | 0.1.0 | 0.1.0 | works, experimental | more than two bridges | 0.4.0 |
-| A light that sends from the second bridge (`send_from: other`, opt-in) | - | - | built; worked with two bridges and five lamps | try group lights, a dropped link, and choosing the bridge in the add-on | 0.2.0 |
+| A light that sends from the second bridge (`send_from: other`, opt-in) | - | - | works on two pairs of bridges, also with a group light, a dropped link, and chosen in the add-on | more lamps, and `delivery:` together with it | 0.2.0 |
 | Lamps know their power source (such as a smart switch) | - | - | not built yet | build it; then power-cycle a circuit and pair its lamps in one step | 0.3.0 |
 | **ELK-BLEDOM (MELK lamps)** | | | | | |
 | On/off, brightness, RGB color | 0.1.0 | 0.1.0 | works on MELK-OA21 | reports from other models, also `ELK-` ones (same family, not tested) | |

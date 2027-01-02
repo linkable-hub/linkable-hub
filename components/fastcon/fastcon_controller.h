@@ -22,6 +22,7 @@
 #include "fastcon_commands.h"
 #include "fastcon_delivery.h"
 #include "fastcon_echo.h"
+#include "fastcon_event_room.h"
 #include "fastcon_linkstats.h"
 #include "fastcon_queue.h"
 #include "fastcon_heartbeat.h"
@@ -35,6 +36,9 @@
 #include "fastcon_slots.h"
 #include "fastcon_timers.h"
 #include "esphome/core/defines.h"
+#ifdef USE_OTA_STATE_LISTENER
+#include "esphome/components/ota/ota_backend.h"
+#endif
 #ifdef USE_LIGHT_SHOWS
 #include <map>
 #include "fastcon_show.h"
@@ -540,7 +544,7 @@ namespace esphome
             // False: since the start the lamp neither answered nor got a command, so its light shows only what was restored.
             bool state_known(uint8_t id) const { return !startup_ || startup_->known(id) != StartupAsk::Known::NO; }
             // Answers this soon after a command never count while this bridge asks after a start, whatever state_reply_hold.
-            uint32_t startup_hold() const { return startup_ && !startup_done_ ? 3000 : 0; }
+            uint32_t startup_hold() const;
             void set_not_heard_sensor(text_sensor::TextSensor *s) { not_heard_sensor_ = s; }
             bool asks_after_start() const { return startup_ != nullptr; }
             // While any of these returns true, no question after a start begins: an open pairing offer, or a command that
@@ -564,6 +568,9 @@ namespace esphome
             // A state reply can tell white from a color. Not for a lamp known to be of another type than RGBW or RGBCW, whose
             // layout is not known. The type is the lamp list's, else its heartbeat's, else its group light's type_code.
             bool white_readable(uint8_t light) const;
+            // For an event to Home Assistant that can wait: may it go now? False: keep it and ask again in the next loop
+            // pass. Always true while there is enough memory (fastcon_event_room.h).
+            bool event_room(EventRoom::Kind kind);
             // Every light entity registers itself; `describe` fills in its report, false = leave it out.
             void add_light(std::function<bool(LightEntityReport &)> &&describe) { lights_.push_back(std::move(describe)); }
             // The lamp is in a light entity, its own or a group's.
@@ -911,11 +918,31 @@ namespace esphome
             text_sensor::TextSensor *not_heard_sensor_{nullptr};
             void startup_setup_();
             void startup_loop_(uint32_t now);
+            bool updating_() const;
+#ifdef USE_OTA_STATE_LISTENER
+            struct UpdateWatch : public ota::OTAGlobalStateListener
+            {
+                bool busy{false};
+                void on_ota_global_state(ota::OTAState state, float progress, uint8_t error,
+                                         ota::OTAComponent *component) override
+                {
+                    busy = state == ota::OTA_STARTED || state == ota::OTA_IN_PROGRESS || state == ota::OTA_COMPLETED;
+                }
+            };
+            UpdateWatch update_watch_;
+#endif
             CallbackManager<void(const LampReport &)> lamp_report_callbacks_;
             CallbackManager<void(const LightEntityReport &)> light_entity_callbacks_;
             std::vector<std::function<bool(LightEntityReport &)>> lights_;
-            size_t entity_turn_{SIZE_MAX};  // the next light entity to report; none if past the end
+            size_t entity_turn_{0}, entity_left_{0};  // the next light entity to report, and how many are left
+            EventRoom event_room_;
+            static EventRoom::Memory memory_now_();
+            EventRoom::Memory (*memory_)(){&memory_now_};  // what is free now
+            bool tight_told_{false};
+            uint32_t tight_told_at_{0};
+            bool light_entity_next_(uint32_t now);
             uint32_t entity_at_{0};
+            bool entity_waits_{false};  // the next light is to be told and has no room yet
             const std::vector<uint8_t> *queue_expect_{nullptr};  // see expect_next()
             LampRouter *lamp_router_{nullptr};
             struct StoredSendFrom  // in flash; don't change the layout
@@ -1387,6 +1414,7 @@ namespace esphome
             static const size_t LINK_REPORT_QUEUE_MAX = 2 * LinkStatsTable::LIGHTS_MAX;
             std::deque<uint16_t> link_report_queue_;  // lights link_stats() asked for, reported one per loop pass
             void link_report_loop_();
+            void link_stats_setup_();
             uint8_t link_attempt_{1};  // set while a retry is rebuilt (fastcon_retry.cpp): which send of its query it is
 
             // Delivery manager (fastcon_delivery.cpp). Main loop only.

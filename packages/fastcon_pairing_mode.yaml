@@ -1,5 +1,5 @@
 # What the bridge does with a FastCon / BRMesh lamp that offers itself for pairing: never pair it (the default), ask you
-# first, or pair it automatically. Use it together with packages/fastcon.yaml. New, not tried on a real lamp yet.
+# first, or pair it automatically. Use it together with packages/fastcon.yaml. New: no lamp was paired this way yet.
 # What each mode does and its limits: docs/protocols/fastcon.md, "Pairing modes".
 # To start with another mode or other limits, set them in your own YAML:
 #   fastcon:

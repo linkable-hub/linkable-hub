@@ -69,7 +69,12 @@ class LightShows : public Component, public fastcon::ShowSource {
   bool running() const { return this->player_.running(); }
   bool paused() const { return this->player_.paused(); }
   // Tells every show this bridge has ("listed"), one at a time, then what runs now.
-  void announce() { this->announce_ = 0; }
+  // Asked again before the list is complete: it goes on and makes one more round, or the last ones would never be told.
+  void announce() {
+    if (this->announce_left_ == 0)
+      this->announce_ = 0;
+    this->announce_left_ = this->shows_.size() + 1;
+  }
 
   // fastcon::ShowSource
   bool next_frame(uint32_t now, std::vector<uint8_t> &frame) override;
@@ -117,7 +122,7 @@ class LightShows : public Component, public fastcon::ShowSource {
   CallbackManager<void(const ShowReport &)> callbacks_;
   ShowReport playing_;           // the show that runs or ran last
   uint32_t pause_at_{0};
-  int announce_{-1};             // the next show to tell, -1 = none
+  size_t announce_{0}, announce_left_{0};  // the next show to tell, after the last one what runs now; how many are left
   uint32_t announced_at_{0};
   static constexpr uint32_t ANNOUNCE_GAP_MS = 50;
   bool dropped_{false};          // over at once by a scene: the lamps got nothing back

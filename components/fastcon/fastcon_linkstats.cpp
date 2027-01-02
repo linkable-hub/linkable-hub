@@ -233,7 +233,7 @@ void FastconController::link_stats(const std::vector<int32_t> &light_ids) {
 }
 
 void FastconController::link_report_loop_() {
-  if (this->link_report_queue_.empty())
+  if (this->link_report_queue_.empty() || !this->event_room(EventRoom::LINK))
     return;
   const uint16_t light = this->link_report_queue_.front();
   this->link_report_queue_.pop_front();

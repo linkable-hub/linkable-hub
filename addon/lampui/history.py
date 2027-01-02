@@ -121,6 +121,7 @@ GOOD = {
     "way": (_id, _maybe(_id), _id, _one_of(WHY)),                                 # a lamp at several bridges: light, light used before, light used now, why
     "same": (_id, _id, _maybe(lambda v: type(v) is bool)),                        # the user said about two lights: one lamp, not, or took it back
     "area": (_id, _id, _result, _ms),                                             # bridge, light. Not which area
+    "setting": (_id, _one_of(("name_by_user", "area_id", "restart")), _result, _ms),      # of a bridge, in Home Assistant. Not which name or area
     "script": (_one_of(SHOW_KEYS), lambda v: type(v) is bool, _result, _ms),
     "state": (_id, _ids, _one_of(STATES), _maybe(_whole(1, 255)), _maybe(_one_of(COLORS))),
     "heard": (_id, _whole(0, SLOT_S * 2), _list(lambda v: type(v) is list and len(v) == 5 and _lamp(v[0]) and _maybe(_count)(v[1]) and _maybe(_count)(v[2])
@@ -341,6 +342,10 @@ class History:
         """The same for a light's area."""
         return await self._timed(job, lambda *how: self.area_set(world, lamp, *how))
 
+    async def setting_bridge(self, bridge, what, job):
+        """The same for a bridge's name or area, and for its restart."""
+        return await self._timed(job, lambda *how: self.bridge_set(bridge, what, *how))
+
     async def _timed(self, job, keep):
         begun, result = self.steady(), "ok"
         try:
@@ -373,6 +378,10 @@ class History:
     @quietly
     def area_set(self, world, lamp, result, ms):
         self.add("area", self.number(world.lamps[lamp]["device_id"]), self.number(lamp), result, ms)
+
+    @quietly
+    def bridge_set(self, bridge, what, result, ms):
+        self.add("setting", self.number(bridge), what, result, ms)
 
     @quietly
     def way(self, lamp, old, new, why):

@@ -24,7 +24,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ADDON = HERE.parent.parent / "addon"
 PREFIX = "/api/hassio_ingress/made-up"
 PAGES = {"lights": "#/lights", "groups": "#/groups", "effects": "#/effects", "lamp": "#/lamp/light.oak_1", "unknown lamp": "#/lamp/light.switch_lamp", "group": "#/lamp/light.all_oaks",
-         "warm": "#/lamp/light.porch", "html": "#/lamp/light.evil", "shows": "#/shows", "order": "#/order", "bridges": "#/bridges",
+         "warm": "#/lamp/light.porch", "html": "#/lamp/light.evil", "shows": "#/shows", "order": "#/order", "bridges": "#/bridges", "bridge": "#/bridge/dev-north",
          "networks": "#/networks", "import": "#/import", "pair": "#/pair"}
 EXPORT = json.dumps({"Ctrlkey": "1234abcd", "Group": [{"groupId": 0, "groupName": "All"}, {"groupId": 2, "groupName": "Path"}], "BleDv": [
     {"addr": 1, "name": "Oak 1", "type": 43169, "did": "2aad00000009", "groupId": 2}, {"addr": 3, "name": "Porch", "type": 43050, "did": "2aad00000002"},
@@ -780,12 +780,134 @@ class Browser(unittest.TestCase):
         expect(north.locator(".line")).to_have_text(re.compile(r"^Online\d+ lightsWi-Fi StrongLink Medium$"))
         expect(north.get_by_text("Online", exact=True)).to_have_count(1)                   # for screen readers; the green dot says it to the others
         expect(north.get_by_text("2026.12.2")).to_have_count(0)
-        more = north.get_by_role("button", name="Details of North bridge")
+        expect(north.get_by_role("button")).to_have_count(0)                               # nothing unfolds: the whole card is the link
+        box = box_of(north)
+        page.mouse.click(box["x"] + box["width"] - 20, box["y"] + box["height"] - 6)
+        expect(page.get_by_role("heading", level=1)).to_have_text("North bridge")
+        expect(page.get_by_role("heading", level=1)).to_be_focused()
+        more = page.get_by_role("button", name="Show the details")
         for shown in (1, 0):
             more.click()
             expect(more).to_have_attribute("aria-expanded", "true" if shown else "false")
-            for text in ("-58 dBm", "-71 dBm", "2026.12.2", "Firmware built on", "1,200 sent, 1,188 received"):
-                expect(north.get_by_text(text)).to_have_count(shown)
+            for text in ("-58 dBm", "-71 dBm", "2026.12.2", "Built on", "1,200 sent, 1,188 received"):
+                expect(page.get_by_text(text)).to_have_count(shown)
+        page.get_by_role("link", name="Back").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Bridges")
+
+    def test_the_settings_of_a_bridge(self):
+        page = self.open("#/bridge/dev-north")
+        row = lambda name: page.locator(".settings .rows > div", has=page.locator("dt", has_text=re.compile(f"^{name}$")))
+        name, title = page.get_by_role("dialog").get_by_role("textbox", name="Name"), page.get_by_role("heading", level=1)
+        for typed, shown in (("  Shed bridge ", "Shed bridge"), ("", "BLE Bridge North")):      # an empty one: the name it came with
+            page.get_by_role("button", name="Set name").click()
+            expect(name).to_have_attribute("placeholder", "BLE Bridge North")
+            name.fill(typed)
+            name.press("Enter")
+            expect(title).to_have_text(shown)
+            expect(row("Name")).to_contain_text(shown)
+        self.assertEqual(self.sent("bridges/name"), [{"bridge": "dev-north", "name": "Shed bridge"}, {"bridge": "dev-north", "name": None}])
+        page.get_by_role("button", name="Set name").click()
+        page.get_by_role("dialog").get_by_role("button", name="Save").click()                   # nothing was changed
+        self.assertEqual(len(self.sent("bridges/name")), 2)
+        expect(row("Area")).to_contain_text("Shed")
+        page.get_by_role("button", name="Set area").click()
+        page.get_by_role("dialog").get_by_role("button", name="No area").click()
+        expect(row("Area")).to_contain_text("No area")
+        self.assertEqual(self.sent("bridges/area"), [{"bridge": "dev-north", "area": None}])
+        expect(row("New lamps")).to_have_count(0)                                               # this firmware has no such setting
+
+    def test_the_restart_of_a_bridge(self):
+        page = self.open("#/bridge/dev-north")
+        restart = page.locator("main").get_by_role("button", name="Restart")
+        restart.click()
+        dialog = page.get_by_role("dialog", name="Restart North bridge?")
+        dialog.locator("[aria-disabled]").wait_for(state="detached")
+        dialog.get_by_role("button", name="Cancel").click()
+        self.assertEqual(self.sent("bridges/restart"), [])
+        restart.click()
+        dialog.locator("[aria-disabled]").wait_for(state="detached")
+        dialog.get_by_role("button", name="Restart").click()
+        expect(page.locator("#toast")).to_have_text("North bridge restarts.")
+        self.assertEqual(self.sent("bridges/restart"), [{"bridge": "dev-north"}])
+        self.altered(page, lambda view: view["installs"]["dev-north"].update(problem="A light show is running. Stop it first."))
+        expect(restart).to_be_disabled()
+        expect(page.get_by_text("A light show is running. Stop it first.")).to_be_visible()
+        self.altered(page, lambda view: [b.update(online=False) for b in view["bridges"]])
+        expect(page.locator(".settings").get_by_text("Offline")).to_be_visible()
+        expect(restart).to_be_disabled()
+        page.goto(self.url + "#/bridge/dev-south")                                              # it has no such button
+        expect(page.get_by_role("heading", level=1)).to_have_text("BLE Bridge South")
+        expect(restart).to_have_count(0)
+
+    def test_from_a_bridge_to_its_lights_and_back(self):
+        self.serve(self.newer)
+        page = self.open("#/bridge/dev-north")
+        page.get_by_role("link", name="BLE Bridge South").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("BLE Bridge South")
+        page.get_by_role("link", name="Hedge").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Hedge")
+        page.get_by_role("link", name="Back").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("BLE Bridge South")
+        page.goto(self.url + "#/bridge/dev-north")
+        expect(page.get_by_role("link", name="All oaks")).to_have_count(0)                      # many: behind the arrow
+        page.get_by_role("button", name="Show the lights").click()
+        page.get_by_role("link", name="All oaks").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("All oaks")
+        page.get_by_role("link", name="Back").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("North bridge")
+        page.goto(self.url + "#/bridge/gone")
+        expect(page.get_by_text("This bridge is gone")).to_be_visible()
+
+    def test_the_firmware_of_a_bridge(self):
+        self.serve(self.newer)
+        page = self.open("#/bridge/dev-north")
+        card = page.locator(".firmware")
+        expect(card.get_by_text("Up to date")).to_be_visible()
+        expect(page.get_by_text(re.compile("Update|Install firmware|available"))).to_have_count(0)
+        card.get_by_role("link", name="Install from file").click()
+        expect(page.get_by_role("heading", name="From a file")).to_be_visible()
+        expect(page.get_by_text("Newest")).to_have_count(0)
+        expect(page.get_by_role("heading", name="With ESPHome Device Builder")).to_have_count(0)
+        page.get_by_role("link", name="Back").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("North bridge")
+        page.goto(self.url + "#/bridge/dev-south")
+        expect(card.get_by_text("Up to date")).to_have_count(0)
+        expect(card.get_by_role("link", name="Install from file")).to_have_count(0)
+        card.get_by_role("link", name="Update").click()
+        expect(page.get_by_role("heading", name="With ESPHome Device Builder")).to_be_visible()
+
+    def test_a_bridge_with_an_unknown_firmware_version(self):
+        raw = json.loads(self.newer.read_text(encoding="utf-8"))
+        told = [s for s in raw["states"] if s["attributes"].get("friendly_name", "").endswith("LinkaBLE firmware")]
+        self.assertTrue(told)
+        for state in told:
+            state["state"] = "unknown"
+        path = self.newer.parent / "unknown.json"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        self.serve(path)
+        page = self.open("#/bridge/dev-north")
+        card = page.locator(".firmware")
+        expect(card).to_contain_text("Not known yet")
+        expect(card.get_by_text("Up to date")).to_have_count(0)
+        expect(card.get_by_role("link", name="Update")).to_have_count(0)
+        expect(card.get_by_role("link", name="Install from file")).to_be_visible()
+
+    def test_new_lamps_in_the_settings_of_a_bridge(self):
+        self.offers("ask|")
+        page = self.open("#/bridge/dev-north")
+        expect(page.locator(".settings .rows > div", has_text="New lamps")).to_contain_text("Ask first")
+        page.get_by_role("button", name="Set new lamps").click()
+        page.get_by_role("dialog", name="Pair new lamps").get_by_role("button", name="Never").click()
+        expect(page.locator(".settings")).to_contain_text("Never")
+        self.assertEqual(self.sent("offer/mode"), [{"bridge": "dev-north", "mode": "never", "minutes": 0}])
+
+    def test_the_bluetooth_of_the_computer(self):
+        page = self.open("#/bridge/dev-north")
+        self.altered(page, lambda view: [(b.update(bluetooth=True, firmware=None, restart=False, link=None), view["installs"].pop(b["id"], None)) for b in view["bridges"]])
+        expect(page.get_by_text("Bluetooth of the Home Assistant computer")).to_be_visible()
+        expect(page.get_by_role("button", name="Set area")).to_be_visible()
+        for role, name in (("button", "Set name"), ("button", "Restart"), ("heading", "Firmware"), ("link", "Install from file")):
+            expect(page.get_by_role(role, name=name)).to_have_count(0)
 
     def test_what_a_bridge_needs(self):
         says = {"dev-north": {"version": "0.2.0-beta.1", "newest": "0.2.0", "state": "update", "waiting": [{"kind": "key", "text": "New key: flash this bridge", "href": "#/networks"},
@@ -802,9 +924,10 @@ class Browser(unittest.TestCase):
         marks = north.locator(".todo").evaluate_all("all => all.map(e => e.dataset.k)")
         self.assertEqual(len(set(marks)), 4, marks)
         expect(others.locator(".line", has_text="Wi-Fi")).to_have_count(0)                  # what nobody knows is no news
-        north.get_by_role("button", name="Details of North bridge").click()
-        expect(north.locator(".rows > div", has_text=re.compile("^Firmware0"))).to_have_text("Firmware0.2.0-beta.1")
-        north.get_by_role("link", name="New key: flash this bridge").click()
+        north.get_by_role("link", name="North bridge").click()
+        expect(page.locator(".todo")).to_have_text(["New key: flash this bridge", "Gate has no light", "Shed has no light"])       # the update is further below
+        expect(page.locator(".firmware .rows > div")).to_have_text(["Version0.2.0-beta.1", "Available0.2.0"])
+        page.get_by_role("link", name="New key: flash this bridge").click()
         expect(page.get_by_role("heading", name="Networks")).to_be_visible()
 
     def test_a_bridge_in_trouble(self):
@@ -820,9 +943,10 @@ class Browser(unittest.TestCase):
         expect(north.locator(".line")).to_have_text(re.compile(r"^Offline\d+ lights$"))           # offline says it all
         self.altered(page, lambda view: (trouble(view), [b.update(online=True) for b in view["bridges"]]))
         expect(north.locator(".line .status.bad")).to_have_text("Link down")
-        expect(north.locator("a.todo")).to_have_text(["Newer firmware is availableUpdate"])
+        expect(north.locator("a.todo")).to_have_text(["Newer firmware is availableUpdate", "Choose which actions are this bridge's."])
         self.assertEqual(page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
-        north.get_by_role("button", name="Choose").click()
+        north.get_by_role("link", name="Choose which actions").click()
+        page.get_by_role("button", name="Choose").click()
         expect(page.get_by_text("Actions of North bridge")).to_be_visible()
 
     def test_keyboard_only(self):
@@ -1217,6 +1341,12 @@ class Browser(unittest.TestCase):
                         lines = page.evaluate("""() => { const h = document.querySelector("h1"), r = document.createRange(); r.selectNodeContents(h);
                           return [new Set([...r.getClientRects()].map(b => Math.round(b.top))).size, h.scrollWidth - h.clientWidth, document.documentElement.scrollWidth - innerWidth]; }""")
                         self.assertEqual(lines, [1, 0, 0])
+                for name in ("dev-north", "dev-south"):                                     # usual names of bridges
+                    with self.subTest(width=width, zoom=zoom, page=name):
+                        page.goto(f"{self.url}#/bridge/{name}")
+                        expect(page.get_by_role("heading", level=1)).to_have_text(re.compile("ridge"))
+                        self.assertEqual(page.evaluate("""() => { const h = document.querySelector("h1"), r = document.createRange(); r.selectNodeContents(h);
+                          return [new Set([...r.getClientRects()].map(b => Math.round(b.top))).size, document.documentElement.scrollWidth - innerWidth]; }"""), [1, 0])
 
     def test_filters_are_inline_where_there_is_room(self):
         page = self.open(width=1400, view="normal")
@@ -1691,7 +1821,7 @@ class Browser(unittest.TestCase):
         self.serve(self.newer)
         for width in (320, 360, 412):
             page = self.open(width=width)
-            for name in ("lights", "groups", "effects", "shows", "bridges", "lamp", "group"):
+            for name in ("lights", "groups", "effects", "shows", "bridges", "bridge", "lamp", "group"):
                 page.goto(self.url + PAGES[name])
                 self.assertTrue(page.evaluate("(() => { const n = document.querySelector('h1'), r = document.createRange(); r.selectNodeContents(n); "
                                               "return n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight + 2 && r.getClientRects().length === 1; })()"), (width, name))

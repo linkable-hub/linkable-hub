@@ -39,7 +39,9 @@ light:
   mac_address: BE:28:4A:00:00:00   # your lamp's Bluetooth address
   name: "Floor lamp"
 
-# button:
+button:
+- platform: restart
+  name: "Restart"
 # - platform: template
 #   name: "Self-test: Floor lamp"
 #   entity_category: diagnostic

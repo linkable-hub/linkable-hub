@@ -242,6 +242,6 @@ The package sends the event `esphome.light_show` when a show starts, pauses, goe
 | `until_stopped` | `true` for a show with `repeat: 0`; `length_s` is then when it ends at the latest |
 
 The action `light_show_list` sends one event with `listed` for each show on the bridge, with its length on all your lamps, and then
-what runs now. The bridge does the same a few seconds after Home Assistant connects.
+what runs now; asked again in between, it goes on and starts over once. The bridge does the same a few seconds after Home Assistant connects.
 
 Not built: assigning lamps. Order, `a`, `b` and `accent` are in the YAML; to change them in the add-on, the bridge would have to store them.

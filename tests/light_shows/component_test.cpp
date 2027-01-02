@@ -712,6 +712,48 @@ static void test_list() {
   CHECK(b.told.size() == 4 && b.told[3].state == "paused" && b.told[3].elapsed_s == 3 && b.told[3].length_s == 10, "what runs, `seconds` counts");
 }
 
+// Little free memory, as right after a start: the list waits and comes slowly, and nothing of it is lost.
+static fastcon::EventRoom::Memory g_memory{100000, 50000};
+static void test_list_with_little_memory() {
+  auto lamps = new_lamps();
+  Bridge b(lamps, false, 60000);
+  b.boot();
+  b.c.memory_ = [] { return g_memory; };
+  b.told.clear();
+  g_memory = {5000, 3000};
+  b.shows.announce();
+  b.run(20000);
+  CHECK(b.told.empty(), "no room, nothing is built (%zu)", b.told.size());
+  g_memory = {12000, 6000};
+  b.run(4000);
+  CHECK(b.told.size() == 1, "one at a time (%zu)", b.told.size());
+  b.run(20000);
+  CHECK(b.told.size() == 4 && b.told[0].show == "calm" && b.told[1].show == "fast" && b.told[2].show == "long" && b.told[3].state == "off",
+        "the whole list, in order (%zu)", b.told.size());
+  b.run(20000);
+  CHECK(b.told.size() == 4, "once");
+  g_memory = {100000, 50000};
+  b.shows.announce();
+  b.run(500);
+  CHECK(b.told.size() == 8, "fast again with enough memory (%zu)", b.told.size());
+  // Asked again and again before the list is complete: all of it still comes.
+  b.told.clear();
+  g_memory = {12000, 6000};
+  for (int i = 0; i < 10; i++) {
+    b.shows.announce();
+    b.run(9000);
+  }
+  for (const char *show : {"calm", "fast", "long"})
+    CHECK(std::any_of(b.told.begin(), b.told.end(), [&](const auto &r) { return r.show == show; }), "%s is told", show);
+  CHECK(std::any_of(b.told.begin(), b.told.end(), [](const auto &r) { return r.state == "off"; }), "what runs now is told");
+  b.run(60000);
+  g_memory = {100000, 50000};
+  b.told.clear();
+  b.shows.announce();
+  b.run(1000);
+  CHECK(b.told.size() == 4 && b.told[0].show == "calm" && b.told[3].state == "off", "in order again the next time");
+}
+
 static void test_refused() {
   auto lamps = new_lamps();
   Bridge b(lamps);
@@ -1231,6 +1273,7 @@ int main() {
   test_stop_and_limits();
   test_pause();
   test_list();
+  test_list_with_little_memory();
   test_refused();
   test_restart();
   test_unknown_state();
