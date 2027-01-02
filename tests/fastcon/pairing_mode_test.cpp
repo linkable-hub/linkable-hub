@@ -479,6 +479,33 @@ static void others_come_first() {
   CHECK(u.requests > before, "and again after it");
 }
 
+// Paired with fastcon_pair_device or fastcon_slot_pair while the lamp is listed as an offer.
+static void by_hand_ends_the_offer(bool with_slots) {
+  fresh();
+  Slots slots;
+  Bench b(1);
+  if (with_slots) b.c.set_slots(&slots, &slots);
+  b.lamps = {{A}, {B, -60, 43051}};
+  b.c.setup();
+  b.run(20000);
+  CHECK(b.count("offered") == 2, "by hand: both lamps are offered");
+  b.c.pair_device(7, 60, A_ID, false);
+  for (int i = 0; i < 1000 && b.lamps[0].offering; i++) b.run(5);
+  CHECK(b.lamps[0].number == 7, "by hand: paired");
+  b.run(20);
+  CHECK(b.c.is_pairing() && b.sensor.state == "ask|1,bb0000000002,43051,-60,ask,;", b.sensor.state.c_str());
+  b.run(70000);
+  CHECK(!b.c.is_pairing() && b.count("offered") == 2 && b.sensor.state == "ask|1,bb0000000002,43051,-60,ask,;", b.sensor.state.c_str());
+  b.lamps[0].offering = true;  // reset, minutes later
+  b.run(20000);
+  CHECK(b.count("offered") == 3 && b.last("offered")->lamp == A_ID && b.last("offered")->reason == "known" &&
+            b.last("offered")->light_id == 7, "by hand: a lamp that was reset is offered again, with its number");
+  CHECK(b.sensor.state.find("7,aa0000000001,43050,-50,ask,known;") != std::string::npos, b.sensor.state.c_str());
+  CHECK(b.m.accept(A_ID, 0, ""), "by hand: and can be accepted");
+  b.run(6000);
+  CHECK(b.count("paired") == 1 && b.lamps[0].number == 7, "by hand: paired again");
+}
+
 static void with_watch() {
   fresh();
   Bench b(1);
@@ -505,6 +532,8 @@ int main() {
   slots_and_restart();
   not_starved();
   others_come_first();
+  by_hand_ends_the_offer(false);
+  by_hand_ends_the_offer(true);
   with_watch();
   if (failures) { printf("%d FAILED\n", failures); return 1; }
   printf("ALL OK\n");

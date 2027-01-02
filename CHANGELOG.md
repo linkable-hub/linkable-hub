@@ -146,6 +146,8 @@ Experimental features that live on unreleased branches are listed once they reac
   has already keeps its number. Also, a lamp slot that had not moved yet was sent commands under the new key; now it sends nothing, and neither
   does one whose bridge was never told that the lamp moved, until its key is assigned. Tested with host tests
   only. A bridge that already has this needs `fastcon_set_light_kvno` once, see [Where the keys are](addon/DOCS.md#change-the-key).
+- **FastCon pairing modes: a lamp paired by hand stayed in the list of new lamps** for up to 30 minutes ("FastCon pairing offers", seen on a real bridge). Now
+  `fastcon_slot_pair` and `fastcon_pair_device` take it off at once. If you reset it later, it is offered again. Tested with host tests only.
 - **Add-on: a wrongly typed key went unnoticed.** "Get the key from …" stays on the Networks page until a bridge has told the same key. If the bridge has
   another one, the page names the network and replaces its key only if you choose that. Keys typed before this version don't count as typed.
 - **Listening is no longer shown as pairing.** With linked bridges, "FastCon pairing" went `on` every minute, and the add-on said that the
