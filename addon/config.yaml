@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Chris Valentino
 name: LinkaBLE Hub (beta)
 # The only place with the add-on's version. The add-on reads it from this file.
-version: "0.2.0-beta.8"
+version: "0.2.0-beta.9"
 slug: linkable_hub
 description: Lamps, shows and bridges of LinkaBLE Hub on one page
 arch:

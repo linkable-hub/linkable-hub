@@ -2,7 +2,7 @@
 
 The short version, for the app. Everything, with the bridge firmware: [the full changelog](https://github.com/linkable-hub/linkable-hub/blob/beta/CHANGELOG.md).
 
-## Next version
+## 0.2.0-beta.9
 
 **New**
 - **A page for each bridge:** tap it under Bridges. Name, area, what it does with new lamps and a restart are at the top, then its lights, firmware and details.
