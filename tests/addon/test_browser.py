@@ -276,7 +276,6 @@ class Browser(unittest.TestCase):
         row = page.locator(".lamp", has=page.get_by_role("link", name="Oak 10", exact=True))
         row.get_by_role("button", name="Oak 10: On").click()
         expect(row).to_contain_text("On, 100%")
-        expect(row).to_contain_text("Sent")
         row.get_by_role("button", name="Oak 10: Off").click()
         expect(row.locator(".line b").first).to_have_text("Off")
         self.assertEqual(self.sent("light"), [{"lamps": ["light.oak_10"], "change": {"on": v}} for v in (True, False)])
@@ -295,16 +294,13 @@ class Browser(unittest.TestCase):
         page.get_by_role("button", name="Off", exact=True).click()
         self.assertEqual(sorted(names.all_inner_texts()), ["Oak 10", "Porch"])
         page.get_by_role("button", name="Off", exact=True).click()
-        page.get_by_role("button", name="State not known").click()
-        self.assertEqual(sorted(names.all_inner_texts()), ["Hedge", "Relay lamp"])
-        page.get_by_role("button", name="State not known").click()
         page.get_by_role("button", name="Area", exact=True).click()
         page.get_by_role("dialog").get_by_role("button", name="Driveway").click()
         expect(names).to_have_count(2)
         page.get_by_role("button", name="Driveway").click()
         page.get_by_role("dialog").get_by_role("button", name="All areas").click()
         page.get_by_role("button", name="Sort: Name").click()
-        page.get_by_role("dialog").get_by_role("button", name="Signal").click()
+        page.get_by_role("dialog").get_by_role("button", name="State").click()
         self.assertEqual(names.first.inner_text(), "Oak 1")
 
     def test_select_several(self):
@@ -338,7 +334,8 @@ class Browser(unittest.TestCase):
         for width, there in ((412, False), (699, False), (701, True)):
             page = self.open(view="table", width=width)                                 # chosen earlier, in a wider window
             expect(page.get_by_role("table")).to_have_count(int(there))
-            view = page.get_by_role("group", name="View")
+            page.get_by_role("button", name="View: ").click()
+            view = page.get_by_role("dialog", name="View")
             expect(view.get_by_role("button", name="Compact")).to_be_visible()
             expect(view.get_by_role("button", name="Table")).to_have_count(int(there))
             page.context.close()
@@ -458,7 +455,7 @@ class Browser(unittest.TestCase):
     def test_stop_says_at_once_that_it_heard(self):
         page = self.open("#/shows")
         go = self.held(page, "shows/stop")
-        page.get_by_role("button", name="Stop", exact=True).click()
+        page.get_by_role("button", name="Stop all", exact=True).click()
         expect(page.get_by_role("status")).to_have_text("Stopping…")
         go()
         expect(page.get_by_role("status")).to_have_text("Stopped.")
@@ -563,7 +560,7 @@ class Browser(unittest.TestCase):
     def test_a_button_stays_while_it_is_pressed(self):
         for how in ("mouse", "key"):
             page = self.open("#/shows")
-            stop = page.get_by_role("button", name="Stop", exact=True)
+            stop = page.get_by_role("button", name="Stop all", exact=True)
             node = stop.element_handle()
             if how == "mouse":
                 stop.hover()
@@ -626,18 +623,37 @@ class Browser(unittest.TestCase):
         expect(page.get_by_role("status")).to_have_text("Another lamp has this number.")
         self.problems = [p for p in self.problems if "400" not in p]                    # the browser notes the refused request
 
+    @staticmethod
+    def signs(show):
+        """What its buttons do. They have no words of their own."""
+        return [b.get_attribute("title") for b in show.get_by_role("button").all()]
+
+    def test_a_strip_shows_what_a_show_looks_like(self):
+        self.serve(self.newer, "")
+        page = self.open("#/shows", width=320)
+        for name in ("Main show", "Rainbows", "Roll the Dice"):
+            show = page.locator(".show", has=page.get_by_role("heading", name=name))
+            expect(show.locator(".film > span")).to_have_count(8)
+            play, film = box_of(show.get_by_role("button")), box_of(show.locator(".film"))
+            self.assertGreaterEqual(film["y"], play["y"] + play["height"])                 # a row of its own
+            self.assertGreater(film["width"], 250)
+            self.assertTrue(all("gradient" in v for v in show.locator(".film > span").evaluate_all("all => all.map(n => getComputedStyle(n).backgroundImage)")))
+        expect(page.locator(".show p").filter(has_text=re.compile(r"(\S+\s+){3}"))).to_have_count(0)     # no sentences
+        self.altered(page, lambda view: view["shows"].append({**view["shows"][0], "id": "light_show:x:mine", "key": "constructor", "kind": "light_show", "name": "Mine"}))
+        expect(page.locator(".show", has_text="Mine").locator(".film")).to_have_count(0)      # one that the app does not know
+
     def test_shows(self):
         page = self.open("#/shows")
         page.get_by_role("button", name="Play Garden show: Breathing").click()
         show = page.locator(".show", has_text="Breathing")
-        expect(show).to_contain_text("Playing, 0:02 of about 0:30")                     # it counts
+        expect(show).to_contain_text("0:02 / 0:30")                     # it counts
         expect(show.get_by_role("progressbar")).to_have_count(1)
-        self.assertEqual(show.get_by_role("button").all_inner_texts(), ["Stop"])        # a script cannot be paused
-        expect(page.get_by_role("button", name="Stop", exact=True)).to_have_count(0)    # the one for shows that nobody sees
+        self.assertEqual(self.signs(show), ["Stop"])        # a script cannot be paused
+        expect(page.get_by_role("button", name="Stop all", exact=True)).to_have_count(0)    # the one for shows that nobody sees
         show.get_by_role("button").click()
         expect(page.locator(".playing")).to_have_count(0)
-        self.assertEqual(show.get_by_role("button").all_inner_texts(), ["Play"])
-        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
+        self.assertEqual(self.signs(show), ["Play"])
+        expect(page.get_by_role("button", name="Stop all", exact=True)).to_be_visible()
         expect(page.locator(".show", has_text="Sparkle")).not_to_contain_text("not known")
 
     def test_pause_and_resume(self):
@@ -645,18 +661,18 @@ class Browser(unittest.TestCase):
         for width in (320, 412, 1280):
             page = self.open("#/shows", width=width)
             show = page.locator(".show", has_text="Roll the Dice")
-            expect(show).to_contain_text("About 64 s")
-            expect(page.locator(".show", has_text="Chase").last).to_contain_text("Until you stop it, 10 min at most")
-            expect(page.locator(".show", has_text="Rainbows")).to_contain_text("Play")
+            expect(show).to_contain_text("1:04")
+            expect(page.locator(".show", has_text="Chase").last).to_contain_text("Until stopped")
+            expect(page.get_by_role("button", name="Play Rainbows")).to_be_visible()
             self.assertNotIn("ength", page.locator("main").inner_text())
             page.get_by_role("button", name="Play Roll the Dice").click()
-            expect(show).to_contain_text(re.compile("Playing, 0:0[1-4] of about 1:04"))
-            self.assertEqual(show.get_by_role("button").all_inner_texts(), ["Pause", "Stop"])
+            expect(show).to_contain_text(re.compile("0:0[1-4] / 1:04"))
+            self.assertEqual(self.signs(show), ["Pause", "Stop"])
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
             page.wait_for_timeout(1000)
             page.get_by_role("button", name="Pause Roll the Dice").click()
-            expect(show).to_contain_text("Paused at 0:0")
-            self.assertEqual(show.get_by_role("button").all_inner_texts(), ["Resume", "Stop"])
+            expect(show).to_contain_text("Paused 0:0")
+            self.assertEqual(self.signs(show), ["Resume", "Stop"])
             held = show.inner_text()
             page.wait_for_timeout(2500)
             self.assertEqual(show.inner_text(), held)
@@ -726,7 +742,7 @@ class Browser(unittest.TestCase):
         self.serve(self.newer, "")
         page = self.open("#/shows")
         page.get_by_role("button", name="Play Roll the Dice").click()
-        expect(page.locator(".playing").get_by_role("button", name="Stop")).to_have_text("Stop")
+        expect(page.locator(".playing").get_by_role("button", name="Stop")).to_have_attribute("title", "Stop")
         page.get_by_role("button", name="Play Breathing").click()
         expect(page.locator(".playing")).to_have_count(2)
         expect(page.locator(".playing .end")).to_have_text(["Stop all", "Stop all"])
@@ -760,15 +776,14 @@ class Browser(unittest.TestCase):
     def test_bridges(self):
         page = self.open("#/bridges")
         north = page.locator(".bridge", has_text="North bridge").first
-        for text in ("-58 dBm", "-71 dBm"):
-            expect(north.get_by_text(text).first).to_be_visible()
+        expect(north.locator(".line")).to_have_text(re.compile(r"^\d+ lightsWi-Fi StrongLink Medium$"))
         expect(north.get_by_text("Online", exact=True)).to_have_count(1)                   # for screen readers; the green dot says it to the others
         expect(north.get_by_text("2026.12.2")).to_have_count(0)
         more = north.get_by_role("button", name="Details of North bridge")
         for shown in (1, 0):
             more.click()
             expect(more).to_have_attribute("aria-expanded", "true" if shown else "false")
-            for text in ("2026.12.2", "Firmware built on", "1,200 sent, 1,188 received"):
+            for text in ("-58 dBm", "-71 dBm", "2026.12.2", "Firmware built on", "1,200 sent, 1,188 received"):
                 expect(north.get_by_text(text)).to_have_count(shown)
 
     def test_what_a_bridge_needs(self):
@@ -782,11 +797,12 @@ class Browser(unittest.TestCase):
         page = self.open("#/bridges")
         self.altered(page, firmware)
         north, others = page.locator(".bridge", has_text="North bridge").first, page.locator(".bridge").filter(has_not_text="North bridge")
-        expect(north.locator(".fact", has_text="Firmware")).to_have_text("Firmware0.2.0-beta.1")
         expect(north.locator(".todo")).to_have_text(["New key: flash this bridge", "Gate has no light", "Shed has no light", "Firmware 0.2.0 is availableUpdate"])
         marks = north.locator(".todo").evaluate_all("all => all.map(e => e.dataset.k)")
         self.assertEqual(len(set(marks)), 4, marks)
-        expect(others.locator(".fact", has_text="Firmware")).to_have_count(0)               # what nobody knows is no news
+        expect(others.locator(".line", has_text="Wi-Fi")).to_have_count(0)                  # what nobody knows is no news
+        north.get_by_role("button", name="Details of North bridge").click()
+        expect(north.locator(".rows > div", has_text=re.compile("^Firmware0"))).to_have_text("Firmware0.2.0-beta.1")
         north.get_by_role("link", name="New key: flash this bridge").click()
         expect(page.get_by_role("heading", name="Networks")).to_be_visible()
 
@@ -800,9 +816,9 @@ class Browser(unittest.TestCase):
         north = page.locator(".bridge", has_text="North bridge").first
         expect(north.get_by_text("Offline", exact=True)).to_have_class("pill bad")      # a clipped ".hidden" one would count as visible
         expect(north.locator(".dot")).to_have_class("dot bad")
-        expect(north.locator(".fact", has_text="Last report")).to_contain_text("just now")
-        expect(north.locator(".fact", has_text="Wi-Fi")).to_have_text("Wi-FiNot known yet")
-        expect(north.locator(".fact", has_text="Link")).to_have_text("LinkNot connected")
+        expect(north.locator(".line")).to_have_text(re.compile(r"^\d+ lights$"))           # offline says it all
+        self.altered(page, lambda view: (trouble(view), [b.update(online=True) for b in view["bridges"]]))
+        expect(north.locator(".line .status.bad")).to_have_text("Link down")
         expect(north.locator("a.todo")).to_have_text(["Newer firmware is availableUpdate"])
         self.assertEqual(page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
         north.get_by_role("button", name="Choose").click()
@@ -1166,27 +1182,47 @@ class Browser(unittest.TestCase):
         self.assertTrue(self.problems)
         self.problems.clear()
 
-    def test_view_is_one_tap(self):
-        for width in (360, 1400):
-            page = self.open(width=width)
-            view = page.get_by_role("group", name="View")
-            for name in ("Compact", "Roomy"):
-                button = view.get_by_role("button", name=name)
-                button.focus()
-                page.keyboard.press("Enter")
-                expect(page.locator(f".cards.{name.lower()}")).to_be_visible()
-                expect(button).to_have_attribute("aria-pressed", "true")
-                expect(button).to_be_focused()
-                expect(view.locator("[aria-pressed=true]")).to_have_count(1)
-                expect(page.get_by_role("dialog")).to_have_count(0)
-            page.context.close()
+    def test_view(self):
+        page = self.open(width=1400)
+        view = page.get_by_role("group", name="View")
+        for name in ("Compact", "Roomy"):
+            button = view.get_by_role("button", name=name)
+            button.focus()
+            page.keyboard.press("Enter")
+            expect(page.locator(f".cards.{name.lower()}")).to_be_visible()
+            expect(button).to_have_attribute("aria-pressed", "true")
+            expect(button).to_be_focused()
+            expect(view.locator("[aria-pressed=true]")).to_have_count(1)
+            expect(page.get_by_role("dialog")).to_have_count(0)
+        page = self.open(width=360)                                                     # one button, so that the title has room
+        for name in ("Compact", "Roomy"):
+            page.get_by_role("button", name="View: ").click()
+            page.get_by_role("dialog", name="View").get_by_role("button", name=name).click()
+            expect(page.locator(f".cards.{name.lower()}")).to_be_visible()
+            expect(page.get_by_role("button", name=f"View: {name}")).to_be_visible()
+
+    def test_titles_stay_on_one_line(self):
+        """Also with the larger text that many phones are set to."""
+        for width in (320, 360, 412):
+            for zoom in (100, 130):
+                context = self.browser.new_context(viewport={"width": width, "height": 800}, is_mobile=True, has_touch=True)
+                self.addCleanup(context.close)
+                page = context.new_page()
+                page.add_init_script(f"addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('-webkit-text-size-adjust', '{zoom}%'))")
+                for where in ("lights", "groups", "effects", "shows", "bridges"):
+                    with self.subTest(width=width, zoom=zoom, page=where):
+                        page.goto(f"{self.url}#/{where}")
+                        expect(page.get_by_role("heading", level=1)).to_have_text(where.capitalize())
+                        lines = page.evaluate("""() => { const h = document.querySelector("h1"), r = document.createRange(); r.selectNodeContents(h);
+                          return [new Set([...r.getClientRects()].map(b => Math.round(b.top))).size, h.scrollWidth - h.clientWidth, document.documentElement.scrollWidth - innerWidth]; }""")
+                        self.assertEqual(lines, [1, 0, 0])
 
     def test_filters_are_inline_where_there_is_room(self):
         page = self.open(width=1400, view="normal")
         page.get_by_role("group", name="Area").get_by_role("button", name="Driveway").click()
         expect(page.locator(".lamp .name")).to_have_count(2)
         page.get_by_role("group", name="Area").get_by_role("button", name="All").click()
-        page.get_by_role("group", name="Sort").get_by_role("button", name="Signal").click()
+        page.get_by_role("group", name="Sort").get_by_role("button", name="State").click()
         expect(page.locator(".lamp .name").first).to_have_text("Oak 1")
         page.get_by_role("group", name="State").get_by_role("button", name="Off", exact=True).click()
         self.assertEqual(sorted(page.locator(".lamp .name").all_inner_texts()), ["Oak 10", "Porch"])
@@ -1217,10 +1253,10 @@ class Browser(unittest.TestCase):
         expect(page.locator(".lamp .name", has_text="All oaks")).to_have_count(0)
         page.get_by_role("link", name="Groups").click()
         oaks, drive = page.locator(".group", has_text="All oaks"), page.locator(".group", has_text="Drive lights")
-        expect(oaks).to_contain_text("1 of 3 confirmed")
+        expect(oaks).not_to_contain_text("confirmed")
         expect(oaks.get_by_role("listitem")).to_have_count(0)                           # its lamps are behind the arrow
         oaks.get_by_role("button", name="Lamps of All oaks").click()
-        expect(oaks.get_by_role("listitem")).to_have_text(["1Oak 1On, 100%Confirmed", "2Oak 2On, 75%Lamp differs", "10Oak 10OffNo answer"])
+        expect(oaks.get_by_role("listitem")).to_have_text(["1Oak 1On, 100%", "2Oak 2On, 75%Lamp differs", "10Oak 10Off"])
         expect(oaks.get_by_role("button", name="Lamps of All oaks")).to_be_focused()
         drive.get_by_role("button", name="Lamps of Drive lights").click()
         expect(drive).to_contain_text("Lamps not known yet")
@@ -1245,33 +1281,28 @@ class Browser(unittest.TestCase):
         page.get_by_role("link", name="Oak 2").click()
         expect(page.get_by_role("heading", level=1)).to_have_text("Oak 2")
 
-    def test_names_in_the_list_of_groups_are_whole_or_left_out(self):
+    def test_the_lamps_of_a_group_stay_on_one_line(self):
         self.serve(self.newer)
-        found = {}
         for width in (320, 360, 412, 1400):
             page = self.open("#/groups", width=width)
             line = page.locator(".group", has_text="All oaks").locator(".who")
-            expect(line).to_be_visible()
-            top, bottom, names, room, needs = line.evaluate("""n => { const b = n.getBoundingClientRect(), k = n.lastChild.getBoundingClientRect();
-                return [b.top, b.bottom, k.top, b.width, n.firstChild.getBoundingClientRect().width + k.width]; }""")
-            self.assertLess(bottom - top, 24)
-            found[width] = names < bottom - 1
-            self.assertEqual(found[width], needs <= room, width)                        # which it is depends on the font as well
+            expect(line).to_have_text("3 lamps: Oak 1, Oak 2, Oak 10")
+            self.assertLess(box_of(line)["height"], 24)
+            self.assertEqual(line.evaluate("n => getComputedStyle(n).textOverflow"), "ellipsis")
             page.context.close()
-        self.assertEqual((found[320], found[1400]), (False, True))
 
     def test_a_group_and_what_its_lamps_do(self):
         self.serve(self.newer)
         page = self.open("#/lamp/light.all_oaks")
         lamps = page.locator(".card", has=page.get_by_role("heading", name="Its lamps")).get_by_role("listitem")
-        expect(lamps).to_have_text(["1Oak 1On, 100%Confirmed", "2Oak 2On, 75%Lamp differs", "10Oak 10OffNo answer"])
+        expect(lamps).to_have_text(["1Oak 1On, 100%", "2Oak 2On, 75%Lamp differs", "10Oak 10Off"])
 
         def away(view):
             self.lamp(view, "All oaks").update(reach="unavailable", shown=None)
             self.lamp(view, "Oak 1").update(status="no_answer")
             self.lamp(view, "Oak 2").update(reach="offline")
         self.altered(page, away)
-        expect(lamps).to_have_text(["1Oak 1On, 100%No answer", "2Oak 2Bridge offline", "10Oak 10OffNo answer"])
+        expect(lamps).to_have_text(["1Oak 1On, 100%", "2Oak 2Bridge offline", "10Oak 10Off"])
         expect(page.locator(".now")).to_contain_text("Unavailable, but its bridge is online.")
         level = page.get_by_role("slider", name="Brightness")
         expect(page.locator(".level")).to_have_text("Not known yet")
@@ -1299,13 +1330,13 @@ class Browser(unittest.TestCase):
         expect(page.locator(".now").get_by_role("button", name="Off", exact=True)).to_have_attribute("aria-pressed", "false")
 
     def test_signal_for_a_screen_reader(self):
-        page = self.open("#/lights", view="normal")
+        page = self.open("#/lamp/light.oak_1")
 
         def told(signal):
             self.altered(page, lambda view: self.lamp(view, "Oak 1").update(rssi=signal))
         for signal, text in ((-52, "Strong"), (-70, "Medium"), (-90, "Weak")):
             told(signal)
-            expect(page.locator(".lamp", has=page.get_by_role("link", name="Oak 1", exact=True)).locator(".signal")).to_have_text(text)
+            expect(page.locator(".now .signal")).to_have_text(text)
         page.goto(self.url + "#/lamp/light.porch")
         self.altered(page, lambda view: self.lamp(view, "Porch").update(signals=[]))
         expect(page.locator(".hears .signal")).to_have_text("Signal not known")
@@ -1313,7 +1344,7 @@ class Browser(unittest.TestCase):
     def test_the_view_buttons_are_big_enough(self):
         for width in (320, 360, 412, 1400):
             page = self.open(width=width)
-            for button in page.get_by_role("group", name="View").get_by_role("button").all():
+            for button in page.get_by_role("group", name="View").get_by_role("button").all() if width == 1400 else page.locator(".top .icon-button").all():
                 box = box_of(button)
                 self.assertGreaterEqual(min(box["width"], box["height"]), 44 if width < 840 else 40, width)
             page.context.close()
@@ -1672,45 +1703,22 @@ class Browser(unittest.TestCase):
         path.write_text(json.dumps(raw), encoding="utf-8")
         return path
 
-    def test_no_signal_is_said_once(self):
-        self.serve(self.without_signals())
-        for width, view in ((1400, "table"), (412, "normal")):
-            page = self.open(width=width, view=view)
-            expect(page.get_by_text("No signal known. Update your bridges.")).to_have_count(1)
-            for text in ("Signal not known", "Not heard yet", "Not confirmed"):
-                expect(page.get_by_text(text)).to_have_count(0)
-            expect(page.locator("th", has_text="Signal")).to_have_count(0)
-            expect(page.locator("th", has_text="Last heard")).to_have_count(0)
-            page.context.close()
-        self.serve(self.newer)
-        page = self.open(width=1400)
-        expect(page.get_by_text("No signal known. Update your bridges.")).to_have_count(0)
-        expect(page.locator("th", has_text="Signal")).to_be_visible()
-
-    def test_no_signal_but_a_lamp_was_heard(self):
-        """Hours ago, and the bridge has started again since. Nobody may say then that no lamp was ever heard."""
-        raw = json.loads(self.newer.read_text(encoding="utf-8"))
-        for event in raw["events"]:
-            if event["type"] == "esphome.fastcon_lamp_report":
-                event["data"].update(signal="", signal_best="")
-                if event["data"]["verdict"] == "confirmed":
-                    event["data"]["age_s"] = "18000"
-        path = self.newer.with_name("heard.json")
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        self.serve(path)
-        page = self.open(view="normal")
-        expect(page.get_by_text("Heard 5 h ago").first).to_be_visible()
-        expect(page.get_by_text("No signal known right now")).to_have_count(1)
-        expect(page.get_by_text("No bridge has heard")).to_have_count(0)
-
-    def test_no_answer_is_said_once(self):
-        self.serve(self.newer)
-        page = self.open(width=1400)
-        expect(page.get_by_text("2 of 5 lamps didn't answer the last question.")).to_have_count(1)
-        expect(page.locator("td .status", has_text="No answer").locator(".hidden")).to_have_count(2)     # an icon only, its name for screen readers
-        page.get_by_role("button", name="Ask again").click()
-        expect(page.get_by_role("status")).to_be_visible()
-        self.assertEqual(self.sent("ask"), [{"lamps": ["light.oak_10", "light.porch"]}])
+    def test_the_list_says_only_what_matters(self):
+        """Name, state and area. A warning only if something is wrong: how sure a state is, signals and when a lamp was heard are on its own page."""
+        for fixture in (self.newer, self.without_signals()):
+            self.serve(fixture)
+            for width, view in ((1400, "table"), (412, "normal"), (412, "roomy"), (412, "compact")):
+                page = self.open(width=width, view=view)
+                expect(page.locator("main .signal")).to_have_count(0)
+                said = page.locator("main").inner_text()
+                for text in ("Confirmed", "Reported", "Sent", "No answer", "Not heard", "Heard", "ignal", "didn't answer", "query_listen", *(() if view == "table" else ("No area",))):      # a table says it to screen readers
+                    self.assertNotIn(text, said, view)
+                row = page.locator("tr, .lamp", has=page.get_by_role("link", name="Oak 2", exact=True))
+                self.altered(page, lambda view: self.lamp(view, "Oak 2").update(status="different"))
+                expect(row.locator(".status.bad")).to_have_text("Lamp differs")
+                self.altered(page, lambda view: self.lamp(view, "Oak 2").update(reach="offline"))
+                expect(row.locator(".status.bad")).to_have_text("Bridge offline")
+                page.context.close()
 
     def test_area_goes_to_home_assistant(self):
         self.serve(self.newer)

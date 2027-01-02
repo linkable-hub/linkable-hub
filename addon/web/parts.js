@@ -4,7 +4,8 @@
 import {dialog, h, icon, iconButton} from "./util.js";
 import {REACH, STATUS, age, colorName, look, signal} from "./text.js";
 
-export function badge(lamp, size) {
+// plain: a bulb in place of the lamp's number.
+export function badge(lamp, size, plain) {
   const on = lamp.shown?.on;
   const rgb = !on ? null : lamp.shown.color?.rgb || [235, 220, 197];
   const bright = rgb && [0.2126, 0.7152, 0.0722].reduce((s, w, i) => {
@@ -14,30 +15,33 @@ export function badge(lamp, size) {
   const label = lamp.number ? `Lamp number ${lamp.number}` : lamp.kind === "group" ? "Several lamps" : "Number not known yet";
   return h("span", {class: `badge ${size || ""} ${on ? "" : "dark"}`, role: "img", "aria-label": label, title: label,
     style: rgb && {background: `rgb(${rgb})`, color: bright > 0.18 ? "#000" : "#FFF"}},
-  lamp.number ? String(lamp.number) : icon(lamp.kind === "group" ? "group" : "bulb"));
+  lamp.number && !plain ? String(lamp.number) : icon(lamp.kind === "group" ? "group" : "bulb"));
 }
 
-// calm: the marks that many lamps have. A line above them says so.
-export function statusMark(lamp, calm) {
-  const [text, sign, kind] = STATUS[lamp.status];
-  if (lamp.effect) return null;
-  const quiet = calm?.includes(lamp.status);
-  return lamp.reach === "ok" && text && h("span", {class: `status ${kind}`, title: quiet ? text : null}, sign && icon(sign),
-    quiet ? h("span", {class: "hidden"}, text) : text);
+// The one status that a list shows: the lamp itself says that it shows something else.
+export function differs(lamp) {
+  const [text, sign, kind] = STATUS.different;
+  return lamp.status === "different" && lamp.reach === "ok" && !lamp.effect && h("span", {class: `status ${kind}`}, icon(sign), text);
 }
 
 export const stateText = lamp => lamp.reach !== "ok" ? REACH[lamp.reach][0] : lamp.effect ? `Effect: ${lamp.effect.name}` : look(lamp.shown) || "State not known";
 
 const bars = lit => h("span", {class: "bars", "aria-hidden": "true"}, [1, 2, 3].map(i => h("i", {class: i <= lit ? "lit" : ""})));
 
-export function signalChip(rssi, {short} = {}) {
+// Only the bars, for a line of its own.
+export function signalBars(rssi) {
+  const [text, lit, kind] = signal(rssi);
+  return h("span", {class: `signal ${kind}`, title: `${Math.round(rssi)} dBm`}, bars(lit), h("span", {class: "hidden"}, text));
+}
+
+export function signalChip(rssi) {
   const [text, lit, kind] = signal(rssi);
   return h("span", {class: `signal ${kind}`, title: rssi === null || rssi === undefined ? "Signal not known yet" : `${rssi} dBm`},
     bars(lit),
-    h("span", {class: short ? "hidden" : ""}, text === "Not known" ? "Signal not known" : text));
+    h("span", null, text === "Not known" ? "Signal not known" : text));
 }
 
-// Signal and last heard on one line, as far as they are known. The list says once why nothing is.
+// Signal and last heard on one line, as far as they are known.
 export const reach = (lamp, now) => [lamp.rssi !== null && signalChip(lamp.rssi), lamp.heardAt && heard(lamp, now)].filter(Boolean);
 
 export const heard = (lamp, now) => lamp.heardAt ? `Heard ${age(lamp.heardAt, now)}` : "Not heard yet";

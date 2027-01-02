@@ -2,6 +2,14 @@
 
 The short version, for the app. Everything, with the bridge firmware: [the full changelog](https://github.com/linkable-hub/linkable-hub/blob/beta/CHANGELOG.md).
 
+## 0.2.0-beta.8
+
+**Better**
+- **Lights and Groups are plain lists:** name, state and area, and a warning only if something is wrong. How sure a state is, signals and when a lamp was heard are on the light's page.
+- **Shows have pictures instead of sentences:** a film strip of what each one looks like.
+- **Bridges take less room:** one line each, with bars for Wi-Fi and the link. The numbers are behind the arrow. Wi-Fi said "Not known yet" on bridges without that sensor: now it is left out, and the documentation says how to add it.
+- Titles stay on one line, also with large text on a phone.
+
 ## 0.2.0-beta.7
 
 **Better**

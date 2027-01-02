@@ -203,13 +203,13 @@ class Shows:
                 for key in [*startable, *([run["show"]] if run and run["show"] not in startable else [])]:
                     mine, known = run if run and run["show"] == key else None, listed.get(key, {})
                     if kind == OWN:
-                        _, name, text = world.SHOWS[key]
+                        _, name = world.SHOWS[key]
                     else:
                         name = known.get("name") or mine and mine["name"] or key
-                        name, text = f"{name}, {there.bridge_name(bridge)}" if several else name, "Afterwards the lamps go back to how they were."
+                        name = f"{name}, {there.bridge_name(bridge)}" if several else name
                     rows.append({
                         "id": f"pick:{key}" if kind == OWN and prefix == there.show_bridge() else f"{kind}:{bridge}:{key}", "key": key,
-                        "script": None, "kind": kind, "bridge": bridge, "name": name, "text": text, "usable": key in startable,
+                        "script": None, "kind": kind, "bridge": bridge, "name": name, "text": None, "usable": key in startable,
                         "playing": bool(mine), "startedAt": mine and mine["startedAt"], "pausedAt": mine and mine["pausedAt"],
                         "length": mine and mine["length"] or known.get("length") or self._last(f"{bridge}/{key}"),
                         "canPause": bool(mine) and self._can_pause(bridge, kind)})

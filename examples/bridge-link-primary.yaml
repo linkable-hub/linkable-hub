@@ -30,6 +30,11 @@ wifi:
   power_save_mode: none
   reboot_timeout: 1h   # not 0s: a restart is the only cure for stuck Wi-Fi (docs/BRIDGE_LINK.md)
 
+sensor:   # how well the bridge hears your Wi-Fi
+- platform: wifi_signal
+  name: "WiFi Signal"
+  update_interval: 60s
+
 packages:
   elk_bledom: !include ../packages/elk_bledom.yaml
   fastcon: !include ../packages/fastcon.yaml
