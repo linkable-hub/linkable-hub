@@ -358,12 +358,16 @@ class Requests(Web):
                            ("name", {"bridge": "dev-kitchen", "name": "x"}), ("name", {"bridge": [NORTH], "name": "x"}), ("area", {"bridge": NORTH, "area": "attic"}),
                            ("area", {"bridge": NORTH, "area": ["shed"]}), ("area", {"bridge": "gone", "area": None})):
             await self.send(hub, client, f"bridges/{path}", data, 400)
+        for typed, why in (("x" * 65, "A name has at most 64 letters."), ("Shed\u00a0room", "This name has characters that can't be used."),
+                           ("\U0001f468\u200d\U0001f467 room", "This name has characters that can't be used.")):
+            self.assertEqual((await self.send(hub, client, "bridges/name", {"bridge": NORTH, "name": typed}, 400))[0], {"error": why})
         self.assertEqual((hub.sent, hub.bridges_sent), ([], []))
 
     async def test_a_bridge_that_is_not_added_cannot_be_changed(self):
         hub = new_home()
         client = await self.client(hub)
         await self.send(hub, client, "bridges/remove", {"bridge": NORTH})
+        self.assertIn("button.north_restart", hub.world.found[NORTH]["entities"])
         for path, more in (("name", {"name": "x"}), ("area", {"area": None}), ("restart", {})):
             await self.send(hub, client, f"bridges/{path}", {"bridge": NORTH, **more}, 400)
         with self.assertRaises(Refused):
@@ -385,6 +389,13 @@ class Requests(Web):
                 self.assertEqual((await self.send(hub, client, "bridges/restart", {"bridge": NORTH}, 400)), ({"error": problem}, []))
         with mock.patch.object(hub.shows, "plays_at", lambda *_: True):
             await self.send(hub, client, "bridges/restart", {"bridge": NORTH}, 400)
+        hub.restarting = "button.south_restart"
+        await self.send(hub, client, "bridges/restart", {"bridge": NORTH}, 400)
+        self.assertEqual((hub.restarting, hub.sent), ("button.south_restart", []))
+        hub.restarting = None
+        for online in (False, None):
+            with mock.patch.object(type(hub.world), "online", lambda *_: online):
+                self.assertEqual((await self.send(hub, client, "bridges/restart", {"bridge": NORTH}, 400)), ({"error": "This bridge is offline."}, []))
         hub.world.states["button.north_restart"]["state"] = "unavailable"
         self.assertEqual((await self.send(hub, client, "bridges/restart", {"bridge": NORTH}, 400)), ({"error": "This bridge is offline."}, []))
 

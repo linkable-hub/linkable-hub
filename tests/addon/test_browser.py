@@ -876,6 +876,22 @@ class Browser(unittest.TestCase):
         card.get_by_role("link", name="Update").click()
         expect(page.get_by_role("heading", name="With ESPHome Device Builder")).to_be_visible()
 
+    def test_a_bridge_with_an_unknown_firmware_version(self):
+        raw = json.loads(self.newer.read_text(encoding="utf-8"))
+        told = [s for s in raw["states"] if s["attributes"].get("friendly_name", "").endswith("LinkaBLE firmware")]
+        self.assertTrue(told)
+        for state in told:
+            state["state"] = "unknown"
+        path = self.newer.parent / "unknown.json"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        self.serve(path)
+        page = self.open("#/bridge/dev-north")
+        card = page.locator(".firmware")
+        expect(card).to_contain_text("Not known yet")
+        expect(card.get_by_text("Up to date")).to_have_count(0)
+        expect(card.get_by_role("link", name="Update")).to_have_count(0)
+        expect(card.get_by_role("link", name="Install from file")).to_be_visible()
+
     def test_new_lamps_in_the_settings_of_a_bridge(self):
         self.offers("ask|")
         page = self.open("#/bridge/dev-north")
