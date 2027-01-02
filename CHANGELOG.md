@@ -16,13 +16,15 @@ Experimental features that live on unreleased branches are listed once they reac
   `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
 
 ### Added
+- **Ready-made firmware and an install page** for ESP32, ESP32-S3 and ESP32-C3. **Not published yet, and not tried on a board.** Plug the board in, install from Chrome or Edge,
+  choose the Wi-Fi: no ESPHome, no YAML. Updates show up in Home Assistant. See [Install from a web page](docs/INSTALL.md).
 - **Add-on: a lamp that was just paired is no longer shown as "New lamp found".** The bridge lists its old offer until it restarts, up to 30 minutes. One that is reset later is offered again.
 - **A bridge tells its name in ESPHome,** in a second diagnostic sensor, "LinkaBLE node name" (`linkable_firmware:`, in all packages). Home Assistant shows the `friendly_name`, but the
   bridge's actions begin with the `name:`. So the add-on now finds them by itself when the two differ, and another bridge never gets them. With older firmware it goes by the name as before,
   or "Set up" asks for it. If two such bridges have the same name, it asks for both. A first key goes
   out only if no bridge with a key answers there; and with older firmware only if no other such bridge can be without a key. Otherwise update the bridge first.
 - **Sensors "Free memory" and "Free memory, lowest"** (`packages/free_memory.yaml`), in the examples for a plain ESP32. They count only memory that can hold data;
-  ESPHome's `debug:` shows about 23 KB more there.
+  ESPHome's `debug:` shows more there, about 23 KB in our builds.
 - **Add-on: set up a bridge that has no mesh key.** Tried on one real bridge (ESP32-S3) with one RGBW lamp, 2027-01-02, also through a firmware update.
   Changing the network afterwards: simulation only. For new lamps that were never in BRMesh: "Set up" makes a network, "Home", with a random
   key, or takes a saved one, and gives it to the bridge as its first key (`fastcon_set_key`, number 1). The bridge keeps it itself. A retry sends the same key, and a
@@ -52,7 +54,8 @@ Experimental features that live on unreleased branches are listed once they reac
 - **Get the key from a bridge. Tried on one real bridge so far.** The new action `fastcon_get_keys` answers with the mesh keys in the bridge and the lamps on
   each. The add-on's page Networks uses it: "Get the key from …" saves the key and the lamps it knows as a network, so nobody has to type or
   import what is in the firmware already. It asks only when you tap. The bridge needs new firmware; your YAML stays as it is. Whoever can call ESPHome actions in
-  Home Assistant can read the key with it: see [Mesh key and key ring](docs/protocols/fastcon.md#mesh-key-and-key-ring), and use API encryption.
+  Home Assistant can read the key with it: see [Mesh key and key ring](docs/protocols/fastcon.md#mesh-key-and-key-ring), and use API encryption. A bridge with `encryption:` that has no key for Home Assistant yet refuses
+  this, and every action that changes keys, lamp slots or pairing.
 - **Pause a light show. Tried with one lamp and one show so far.** The new actions `light_show_pause` and `light_show_resume` hold a show and let it go on.
   The bridge tells Home Assistant what plays and how long it takes, with the event `esphome.light_show`. See
   [Light shows](docs/SHOWS.md#for-apps-and-automations).

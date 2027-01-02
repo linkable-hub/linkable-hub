@@ -48,6 +48,7 @@ def marks(version):
         "addon/DOCS.md": [button, (r"(Add `https://github\.com/linkable-hub/linkable-hub)(?P<is>[^`]*)(`)", "#beta" if is_beta(version) else ""),
                           (r"(Pick \*\*)(?P<is>[^*]*)(\*\*, install it)", name)],
         "scripts/addon_import.py": [pin],
+        "firmware/bridge.yaml": [pin],
     }
 
 

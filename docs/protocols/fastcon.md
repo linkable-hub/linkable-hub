@@ -624,7 +624,8 @@ two RGBW models tried, and the old color stayed.
     Home Assistant's history. Two exceptions: debug logs (ESPHome's `VERY_VERBOSE`, which shows the other key actions too, or Home Assistant's own), and
     the traces of a script that asks for it.
     **Whoever can call ESPHome actions in Home Assistant can read the mesh key with it.** Without API encryption, so can anyone who listens on your network
-    at that moment.
+    at that moment. With `encryption:` but no key yet, as in the [ready-made firmware](../INSTALL.md), the bridge refuses this, and everything that changes keys,
+    lamp slots or pairing.
 - The ring and each lamp's key number survive reboots (stored in flash). Older builds also stored the key
   active before the latest switch (byte 0 of the light table); it is ignored and written as 0 now. Older builds
   also gave listed lamps a key number at each switch; those numbers are kept and still apply.
@@ -1604,7 +1605,8 @@ then has the newest state. The log says so at debug level: "Little memory is fre
 
 These numbers are smaller than what ESPHome's `debug:` shows. On a plain ESP32 its "free" also counts instruction memory that nothing here can use, about
 23 KB in our builds: 28 KB here is about 51 KB there, and "23 KB free" there can mean that nothing is left.
-`packages/free_memory.yaml` adds two sensors with the numbers that count: free now, and the lowest since the start.
+`packages/free_memory.yaml` adds two sensors with the numbers that count: free now, and the lowest since the start
+(worst case: it can be a little lower than it ever really was).
 
 | Field | Meaning |
 |---|---|
