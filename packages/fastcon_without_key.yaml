@@ -5,10 +5,10 @@
 # If you have a key already, use packages/fastcon.yaml: this file plus the key from your secrets.yaml.
 # Lights themselves are declared in your own YAML (see examples/fastcon-basic.yaml, and fastcon-group.yaml for several lamps in one light).
 # Protocol notes, key ring and pairing: docs/protocols/fastcon.md.
+substitutions:
+  linkable_source: ../components   # where the components are; firmware/bridge.yaml takes them from GitHub
 external_components:
-- source:
-    type: local
-    path: ../components
+- source: ${linkable_source}
   components: [fastcon, linkable_firmware]
 
 esp32_ble:

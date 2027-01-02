@@ -1,0 +1,43 @@
+# The ready-made firmware. Built by scripts/build_firmware.sh, which gives image, version, ref and channel.
+# Why it is like this, and what is open until Home Assistant has added the bridge: docs/INSTALL.md.
+substitutions:
+  linkable_source: ../components
+  site: https://linkable-hub.github.io/linkable-hub
+
+esphome:
+  build_path: build/${image}
+  name_add_mac_suffix: true   # the same end in both names, so two bridges don't clash and the app finds each one's actions
+  project:
+    name: linkable-hub.bridge
+    version: ${version}
+
+# Wi-Fi comes over the USB cable (Improv), or on the bridge's own network.
+improv_serial:
+wifi:
+  # Open, and it takes firmware too. So it exists only as long as the bridge knows no Wi-Fi (0s), not each time the Wi-Fi is away.
+  ap:
+    ssid: LinkaBLE Hub Setup
+    ap_timeout: 0s
+captive_portal:
+
+# Without a key for Home Assistant 30 minutes after the start, the bridge takes no connection and ends its own network, until
+# it is unplugged and plugged in again.
+provisioning:
+  timeout: 30min
+
+# Nothing listens for firmware: the bridge fetches its updates itself.
+ota:
+- id: !remove linkable_ota
+- platform: http_request
+http_request:
+  timeout: 10s
+update:
+- platform: http_request
+  name: "Firmware"
+  source: ${site}/firmware/${channel}/${image}.json
+
+dashboard_import:
+  package_import_url: github://linkable-hub/linkable-hub/firmware/${image}.yaml@${ref}
+
+packages:
+  board: !include ${image}.yaml

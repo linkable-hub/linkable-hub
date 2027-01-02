@@ -139,6 +139,8 @@ jobs:
     - run: pip install "esphome==${{ matrix.esphome }}"
     - run: scripts/check_configs.sh   # every example, plus one config with both protocols, the self-test, the lamp clocks and light shows
     - run: scripts/check_template.sh
+    - run: scripts/check_firmware.sh   # the ready-made firmware (docs/INSTALL.md), and a bridge taken over into ESPHome
+      if: matrix.esphome != '2026.10.1'   # it is built with the newest version only
   # Pull requests: two firmwares that together have every component in them, except the bridge link's secondary side, on
   # the newest version. That side, the Bluetooth proxy, the template and the older version are compiled after the merge.
   compile-pr:

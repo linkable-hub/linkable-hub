@@ -14,3 +14,4 @@ BRMESH_BACKUP*
 
 # Maintainer-only list of private names for scripts/check_secrets.py
 .check_secrets_private
+/build/
