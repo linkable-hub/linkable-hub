@@ -19,7 +19,8 @@ Experimental features that live on unreleased branches are listed once they reac
 - **Add-on: a lamp that was just paired is no longer shown as "New lamp found".** The bridge lists its old offer until it restarts, up to 30 minutes. One that is reset later is offered again.
 - **A bridge tells its name in ESPHome,** in a second diagnostic sensor, "LinkaBLE node name" (`linkable_firmware:`, in all packages). Home Assistant shows the `friendly_name`, but the
   bridge's actions begin with the `name:`. So the add-on now finds them by itself when the two differ, and another bridge never gets them. With older firmware it goes by the name as before,
-  or "Set up" asks for it. If two such bridges have the same name, it asks for both. A first key goes to a name chosen by hand only if no bridge with a key answers there.
+  or "Set up" asks for it. If two such bridges have the same name, it asks for both. A first key goes
+  out only if no bridge with a key answers there; and with older firmware only if no other such bridge can be without a key. Otherwise update the bridge first.
 - **Sensors "Free memory" and "Free memory, lowest"** (`packages/free_memory.yaml`), in the examples for a plain ESP32. They count only memory that can hold data;
   ESPHome's `debug:` shows about 23 KB more there.
 - **Add-on: set up a bridge that has no mesh key.** Tried on one real bridge (ESP32-S3) with one RGBW lamp, 2027-01-02, also through a firmware update.

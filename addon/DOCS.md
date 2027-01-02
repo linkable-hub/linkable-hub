@@ -359,6 +359,11 @@ and the page says so. Until a bridge has a key, its lights, groups and shows can
 sensor "LinkaBLE node name", and the page asks nothing. With older firmware, and another name in Home Assistant, "Set up" asks for it once: pick what the configuration says after `name:`.
 Before the key is sent, the add-on checks that no bridge with a key of its own answers under that name. After an update, what the bridge says counts.
 
+If Home Assistant has another bridge with older firmware that has no key either, or that is offline, the add-on can't tell the two apart. It sends no key and asks you to update the
+firmware of this bridge first. That also goes for a bridge that you have not added here. If no answer comes after you picked a name, the page asks for the name again.
+If you disable the sensor "LinkaBLE node name" in Home Assistant, the add-on treats the bridge like one with older firmware. "Two bridges have this name in ESPHome": give one of them
+another `name:` and flash it.
+
 After "Remove bridge" the page no longer knows that the bridge was set up here.
 
 [Export](#config) the network: the key is only here and in the bridge. "Reset app" and "Remove bridge" leave it in the bridge, and

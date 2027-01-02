@@ -30,7 +30,7 @@ export function todo(b, ctx, own) {
     ...(f?.waiting || []).filter(w => w.text).map((w, i) => line(`${w.kind}-${i}`, w.text, w.href)),
     job?.bridge === b.id ? line("install", job.active ? progressText(job) : "See how the install ended", updateHref(b), icon("right"), "refresh")
       : f?.state === "update" && !own && line("update", f.newest ? `Firmware ${f.newest} is available` : "Newer firmware is available", updateHref(b), h("b", null, "Update")),
-    !b.actions && !(b.freeActions.length && (own || ctx.view.setups?.[b.id])) && line("actions", b.freeActions.length ? UNNAMED : "Its actions are not known yet.", b.freeActions.length ? bridgeHref(b) : null)].filter(Boolean);
+    !b.actions && !(b.freeActions.length && (own || ctx.view.setups?.[b.id])) && line("actions", b.sameName ? "Two bridges have this name in ESPHome." : b.freeActions.length ? UNNAMED : "Its actions are not known yet.", b.freeActions.length ? bridgeHref(b) : null)].filter(Boolean);
 }
 
 export function bridgesPage(ctx) {

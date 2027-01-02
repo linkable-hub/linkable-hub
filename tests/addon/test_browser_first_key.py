@@ -123,7 +123,7 @@ class FirstKey(unittest.TestCase):
     def test_another_name_in_esphome(self):
         for width, scheme in LOOKS:
             with self.subTest(width=width, scheme=scheme):
-                page, look = self.begin(change=self.other_name, width=width, scheme=scheme), f"{width}-{scheme}"
+                page, look = self.begin(change=self.other_name, says=False, width=width, scheme=scheme), f"{width}-{scheme}"
                 expect(page.locator(".bridge .todo")).to_have_text(["No networkSet up"])                     # one thing to do, not two
                 page.evaluate("location.hash = '#/add-light'")
                 expect(page.get_by_text("First key test: no network")).to_be_visible()
@@ -143,11 +143,18 @@ class FirstKey(unittest.TestCase):
         def change(raw):
             self.other_name(raw)
             says_name(raw, NORTH, "ble-bridge-north")
-        page = self.begin(change=change)
+        page = self.begin(change=change, says=False)
         page.get_by_role("button", name="Set up First key test").click()
         page.get_by_role("dialog").get_by_role("button", name="New network").click()
         expect(page.get_by_text("First key test is ready.")).to_be_visible()
         self.assertEqual(self.sent("bridge"), [])
+
+    def test_two_with_one_name(self):
+        def change(raw):
+            for device in (NORTH, SOUTH):
+                says_name(raw, device, "ble-bridge-north")
+        page = self.begin(change=change, bridges=(NORTH, SOUTH), says=False)
+        expect(page.locator(".bridge").get_by_text("Two bridges have this name in ESPHome.")).to_have_count(2)
 
     def test_the_second_bridge_gets_the_same_network(self):
         for width, scheme in LOOKS:
