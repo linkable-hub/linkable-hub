@@ -517,8 +517,18 @@ bool FastconController::keys_save_() {
   return this->keys_pref_.save(&st);
 }
 
+void FastconController::hold_key_ring() {
+  this->keys_held_ = true;
+  this->keys_held_at_ = millis();
+  this->keys_held_ring_ = this->key_ring_signature();
+}
+
+bool FastconController::keys_wait_(uint32_t now) const {
+  return this->keys_held_ && (now - this->keys_held_at_ < KEYS_HOLD_MAX_MS || this->key_ring_signature() == this->keys_held_ring_);
+}
+
 void FastconController::keys_loop_(uint32_t now) {
-  if ((!this->keys_dirty_ && !this->known_dirty_) || !this->keys_ready_)
+  if (!this->keys_ready_ || (!this->known_dirty_ && (!this->keys_dirty_ || this->keys_wait_(now))))
     return;
   // Flash wear: at most one write per KEYS_SAVE_MIN_MS (ring and known IDs together); later changes are folded
   // into the next write. Only the record that changed is written. A few ring changes in a row are written at once.
@@ -543,7 +553,8 @@ void FastconController::on_shutdown() {
 }
 
 void FastconController::keys_write_(uint32_t now) {
-  const bool ring = this->keys_dirty_, known = this->known_dirty_;
+  const bool waits = this->keys_dirty_ && this->keys_wait_(now);
+  const bool ring = this->keys_dirty_ && !waits, known = this->known_dirty_;
   this->keys_dirty_ = this->known_dirty_ = false;
   this->keys_ever_saved_ = true;
   this->keys_saved_at_ = now;
@@ -560,6 +571,7 @@ void FastconController::keys_write_(uint32_t now) {
                                                                 : "the known light IDs";
     ESP_LOGW(TAG, "Could not store %s in flash; retrying in %u s", what, (unsigned) (KEYS_SAVE_MIN_MS / 1000));
   }
+  this->keys_dirty_ = this->keys_dirty_ || waits;
 }
 
 void FastconController::publish_key_ring_() {

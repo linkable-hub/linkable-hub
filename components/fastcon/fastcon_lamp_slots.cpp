@@ -334,6 +334,8 @@ bool FastconLampSlots::save_() {
     return false;
   this->seq_ = st->seq;
   this->next_copy_ = 1 - this->next_copy_;
+  if (this->controller_ != nullptr)
+    this->controller_->release_key_ring();
   return true;
 }
 
@@ -508,8 +510,8 @@ void FastconLampSlots::check_registered_() {
 }
 
 // The YAML has another key now, and the ring dropped the keys these lamps are on. Without a note of that here, a lamp on the
-// base key would follow the new one. It is saved at once: the controller writes its ring in its first loop.
-void FastconLampSlots::keys_dropped_() {
+// base key would follow the new one. It is saved at once: the controller writes its ring in its first loop. False: not saved.
+bool FastconLampSlots::keys_dropped_() {
   bool changed = false;
   for (auto &lamp : this->lamps_) {
     // The ring's number can belong to the lamp of a light in the YAML, see keys_loop_().
@@ -521,13 +523,17 @@ void FastconLampSlots::keys_dropped_() {
     lamp.kvno = kvno;
     changed = true;
   }
-  if (changed && !this->save_())
-    this->changed_(false);
+  if (!changed || this->save_())
+    return true;
+  this->changed_(false);
+  return false;
 }
 
 void FastconLampSlots::setup() {
-  this->keys_dropped_();
+  const bool saved = this->keys_dropped_();
   this->keys_loop_();
+  if (!saved)
+    this->controller_->hold_key_ring();
   this->keys_checked_at_ = millis();
   for (const auto &lamp : this->lamps_) {
     if (lamp.kvno == 0 || this->controller_->has_key(lamp.kvno))

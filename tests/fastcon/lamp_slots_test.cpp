@@ -1025,6 +1025,53 @@ static void test_flashed_with_lamps_on_other_keys() {
   }
 }
 
+// The list can't be saved in the start that drops the key, and the power fails later: the old ring is still there, so the next
+// start finds out the same. Writing works again at some time, or never.
+static void test_flashed_and_not_saved() {
+  const auto works_right = [](Bridge &b) { return works(b, "Five") && !works(b, "Base"); };
+  for (bool changed : {false, true}) {
+    key_change(false);
+    {
+      Bridge b;
+      b.slots.add_lamp(6, "Base", "rgbw", 0);
+      b.run(20000);
+    }
+    const auto before = g_flash();
+    for (int start = 0; start < 2; start++) {
+      g_flash_fail() = true;
+      Bridge b(new_key());
+      g_flash_fail() = false;
+      for (int i = 0; i < 1000; i++) { g_now += 10; b.c.loop(); }  // the slots get no turn: the ring could be written, and is not
+      b.c.lamp_set({9}, true, 50, 0, 0, 0, 0, 0);                  // what is saved besides the ring doesn't wait
+      b.c.loop();
+      g_now += 6000;
+      b.c.loop();
+      b.c.on_shutdown();
+      CHECK(g_flash()[RING] == before.at(RING) && g_flash() != before);
+      CHECK(slot_key(b, 6) == 1);
+    }
+    {
+      g_flash_fail() = true;
+      Bridge b(new_key());
+      CHECK(works_right(b));
+      g_flash_fail() = false;
+      if (changed) b.c.set_key(3, "99aabbcc", false);
+      b.c.lamp_set({10}, true, 50, 0, 0, 0, 0, 0);                 // that is saved, and the ring still has to be
+      const uint32_t start = g_now;
+      while (g_now - start < 590000) { g_now += 1000; b.c.loop(); }
+      CHECK(g_flash()[RING] == before.at(RING));
+      while (g_now - start < 620000) { g_now += 1000; b.c.loop(); }
+      CHECK((g_flash()[RING] != before.at(RING)) == changed);      // a new key is not lost for ever
+      if (!changed) {
+        b.run(20000);                                              // the list is saved, and then the ring
+        CHECK(g_flash()[RING] != before.at(RING));
+      }
+    }
+    Bridge b(new_key());
+    if (changed) CHECK(b.c.has_key(3)); else CHECK(works_right(b));
+  }
+}
+
 // `mesh_key_kvno` changed by hand in the same flash. A free number is taken and the lamps follow; one of another key is not.
 static void test_flashed_with_another_number() {
   for (uint8_t kvno : {2, 5}) {
@@ -1552,6 +1599,7 @@ int main() {
   test_missing_key_sends_nothing();
   test_flashed_with_the_new_key();
   test_flashed_with_lamps_on_other_keys();
+  test_flashed_and_not_saved();
   test_flashed_with_another_number();
   test_only_the_number_changes();
   test_flashed_with_older_firmware();

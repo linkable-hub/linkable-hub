@@ -408,6 +408,10 @@ namespace esphome
             // Only in the start that replaced the ring for a new YAML key, where that key was in the ring already: the number
             // this light ID had, if its key is gone now, else 0. ID 0: the same for lamps without a number of their own.
             uint8_t dropped_kvno(uint8_t id) const { return dropped_kvno_.empty() ? 0 : dropped_kvno_[id]; }
+            // The lamp slots could not save which lamps were on a dropped key. Until they have, the stored ring stays as it is: with
+            // it, the next start finds out the same again. Without it, a lamp on the old base key would follow the new key.
+            void hold_key_ring();
+            void release_key_ring() { keys_held_ = false; }
             bool is_pairing_lamps() const { return pairing_ && !listen_only_; }  // not a listen
             // Scan sharing with another component (elk_bledom's MELK scan; wired by components/elk_bledom/__init__.py). Both use the
             // one Bluedroid scanner, with their own parameters, so only one scans at a time:
@@ -1256,6 +1260,12 @@ namespace esphome
             static const uint8_t KEYS_BURST_MAX = 4;
             uint8_t keys_burst_{KEYS_BURST_MAX};
             bool keys_save_failed_{false};
+            // See hold_key_ring(). Nothing is lost by waiting, unless the ring changes: that is saved in the end all the same.
+            static const uint32_t KEYS_HOLD_MAX_MS = 600000;
+            bool keys_held_{false};
+            uint32_t keys_held_at_{0};
+            std::string keys_held_ring_;  // its signature then
+            bool keys_wait_(uint32_t now) const;
             void keys_setup_();
             void keys_loop_(uint32_t now);
             void keys_write_(uint32_t now);
