@@ -557,7 +557,8 @@ async def post_bridge_name(request):
         raise BadRequest("Unexpected name.")
     name = (name or "").strip() or None
     if name is not None and not calls.bridge_name(name):
-        raise BadRequest(f"A name has at most {calls.BRIDGE_NAME_MAX} letters.")
+        raise BadRequest(f"A name has at most {calls.BRIDGE_NAME_MAX} letters." if len(name) > calls.BRIDGE_NAME_MAX
+                         else "This name has characters that can't be used.")
     await hub.set_bridge(bridge, "name_by_user", name)
     return web.json_response({"done": 1})
 

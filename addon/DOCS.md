@@ -41,7 +41,7 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
   a show has run once: how long it ran the last time. If you ended it in Home Assistant, that is too short. Stop ends every show that runs, on all bridges. If you have scripts for the shows, the add-on uses those.
 - **Bridges:** one compact card each: online or not, lights, the bars for Wi-Fi and for the link, and what needs you. Tap it for the bridge's page: its
   name, area, what it does with new lamps, a restart, its lights, its firmware, and under "Details" the numbers, such as dBm. Name and area are those of the device in Home Assistant, and
-  the bridge's actions and entity IDs stay as they are. "Restart" is there if the bridge has [such a button](https://esphome.io/components/button/restart) with its usual icon and a name like "Restart". It can't be used while a show,
+  the bridge's actions and entity IDs stay as they are. "Restart" is there if the bridge has [such a button](https://esphome.io/components/button/restart) with its usual icon and a name like "Restart", without words such as "safe", "reset" or "factory". It can't be used while a show,
   a pairing, a key change or an install runs.
   Wi-Fi is there only if the bridge has the sensor `wifi_signal`, as in [the examples](../examples). Without it, add this to its YAML (under your `sensor:`, if there is one):
 
