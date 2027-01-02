@@ -2,11 +2,12 @@
 
 The short version, for the app. Everything, with the bridge firmware: [the full changelog](https://github.com/linkable-hub/linkable-hub/blob/beta/CHANGELOG.md).
 
-## Next version
+## 0.2.0-beta.7
 
 **Better**
 - **Lights of lamp slots keep working when you flash a bridge with its new key.** They stopped after that flash. A lamp whose bridge was never told that it moved stays off until you assign its key. Needs new bridge firmware. Tested in simulation only. Did it happen to you? See "Where the keys are" in the documentation.
 - **A wrongly typed key is noticed:** "Get the key from …" stays until a bridge has told the same key. If it has another one, the page says so and lets you choose.
+- "Get the key" has now been tried on a real bridge: it told the right key and all 14 lamps.
 
 ## 0.2.0-beta.6
 
