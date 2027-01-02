@@ -67,6 +67,9 @@ class FastconPairingMode : public PairingModeHooks {
   static constexpr uint32_t AUTO_MS = 300000;
   // What a restart takes from the time that is left. It can't be measured, so more than it should need.
   static constexpr uint32_t RESTART_MS = 5000;
+  // A used rest that could not be taken out of the flash: tried again after this long, then twice as long each time.
+  static constexpr uint32_t CLEAR_AGAIN_MS = 60000;
+  static constexpr uint32_t CLEAR_AGAIN_MAX_MS = 3600000;
   // How often it asks while nothing answers. A lamp answers for 20 to 30 s after it was switched on. In automatic mode
   // somebody is adding lamps right now, so more often then.
   static constexpr uint32_t PROBE_EVERY_MS = 15000;
@@ -197,6 +200,8 @@ class FastconPairingMode : public PairingModeHooks {
   bool auto_{false};
   uint32_t auto_until_{0};
   uint8_t paired_in_run_{0};
+  bool old_rest_{false};       // the flash may still hold the rest of an earlier run
+  uint32_t clear_at_{0}, clear_wait_{CLEAR_AGAIN_MS};
   std::vector<Offer> offers_;
   std::vector<PairingOfferReport> reports_;
   std::vector<Remembered> memory_list_;

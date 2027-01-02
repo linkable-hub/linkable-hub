@@ -76,7 +76,9 @@ void FastconPairingMode::begin() {
     this->mode_ = PairingModeKind::ASK;
   // The rest of a run counts once: it goes on only if it is out of the flash, so that no other restart can use it again. And
   // not after a power cut in just that moment: nobody knows how long that was.
-  if (stored.resume_seconds > 0 && this->save_() && stored.resume_seconds <= AUTO_MS / 1000 && esp_reset_reason() == ESP_RST_SW) {
+  this->old_rest_ = stored.resume_seconds > 0;
+  this->clear_at_ = now + this->clear_wait_;
+  if (this->old_rest_ && this->save_() && stored.resume_seconds <= AUTO_MS / 1000 && esp_reset_reason() == ESP_RST_SW) {
     this->auto_ = true;
     this->auto_until_ = now + stored.resume_seconds * 1000u;
     this->paired_in_run_ = stored.resume_paired;
@@ -96,19 +98,22 @@ bool FastconPairingMode::save_(uint16_t resume_seconds) {
   stored.resume_seconds = resume_seconds;
   stored.resume_paired = resume_seconds != 0 ? std::min<uint8_t>(this->paired_in_run_, 127) : 0;
   std::copy(this->memory_list_.begin(), this->memory_list_.end(), stored.lamps);
-  if (this->pref_.save(&stored) && global_preferences->sync())
+  if (this->pref_.save(&stored) && global_preferences->sync()) {
+    this->old_rest_ = false;  // overwritten
     return true;
+  }
   ESP_LOGW(TAG, "Saving the pairing mode failed: after a restart the bridge has the last saved one");
   return false;
 }
 
 void FastconPairingMode::restarting() {
-  if (!this->auto_)
-    return;
   // Only now, so that what is stored is never more than what is left. A power cut ends the run.
-  const int32_t left = static_cast<int32_t>(this->auto_until_ - millis()) - static_cast<int32_t>(RESTART_MS);
+  const int32_t left = this->auto_ ? static_cast<int32_t>(this->auto_until_ - millis()) - static_cast<int32_t>(RESTART_MS) : 0;
   if (left >= 1000)
     this->save_(static_cast<uint16_t>(left / 1000));
+  else if (this->old_rest_)
+    this->save_();
+  this->old_rest_ = false;  // what is in the flash now is for the next start: tick() must not clear it
 }
 
 FastconPairingMode::Remembered *FastconPairingMode::memory_(const Did &did) {
@@ -720,6 +725,10 @@ void FastconPairingMode::tick(uint32_t now) {
   if (this->auto_ && past(now, this->auto_until_)) {
     this->auto_ = false;
     this->mode_changed_();
+  }
+  if (this->old_rest_ && past(now, this->clear_at_) && !this->save_()) {
+    this->clear_wait_ = std::min(this->clear_wait_ * 2, CLEAR_AGAIN_MAX_MS);
+    this->clear_at_ = now + this->clear_wait_;
   }
   this->session_(now);
   this->slot_(now);

@@ -541,6 +541,86 @@ static void rest_after_a_restart() {
   CHECK(after_restart() == "ask", "over before the restart");
 }
 
+static int mode_saves() { return g_flash_saves_of()[0x504d4f44]; }
+static int stored_rest() {
+  FastconPairingMode::Stored s{};
+  return global_preferences->make_preference<FastconPairingMode::Stored>(0x504d4f44).load(&s) ? s.resume_seconds : -1;
+}
+static void store_rest(uint16_t seconds) {
+  fresh();
+  FastconPairingMode::Stored s{};
+  s.version = 1;
+  s.mode = s.yaml_mode = 1;
+  s.resume_seconds = seconds;
+  global_preferences->make_preference<FastconPairingMode::Stored>(0x504d4f44).save(&s);
+  global_preferences->sync();
+}
+
+static void rest_out_of_range() {
+  store_rest(300);
+  int32_t left;
+  CHECK(after_restart(&left) == "timed:ask" && left == 300, "5 minutes are the most");
+  for (const int seconds : {301, 511}) {
+    store_rest(seconds);
+    CHECK(after_restart() == "ask" && stored_rest() == 0, "more than that was never stored: not used, and cleared");
+  }
+}
+
+// The flash refuses to forget the rest at the start: a later restart must not use it.
+static void old_rest_is_cleared_later() {
+  for (const bool sync : {false, true}) {
+    bool &fail = sync ? g_sync_fail() : g_flash_fail();
+    store_rest(195);
+    fail = true;
+    Bench b(1);
+    b.c.setup();
+    int before = mode_saves();
+    b.run(59000);
+    CHECK(mode_saves() == before, "not at once again");
+    b.run(4 * 3600000 - 59000);
+    const int tries = mode_saves() - before;
+    CHECK(tries >= 6 && tries <= 10 && stored_rest() == 195, "some tries in 4 hours, fewer and fewer");
+    fail = false;
+    b.run(3600000);
+    CHECK(stored_rest() == 0, "gone within an hour once the flash works");
+    before = mode_saves();
+    b.run(2 * 3600000);
+    CHECK(mode_saves() == before, "then nothing more is written");
+    CHECK(after_restart() == "ask", "a later restart has nothing to go on with");
+  }
+  // Another write took it out already: no extra one. And the bridge's own restart takes it out too, with no run going on.
+  for (const bool restart : {false, true}) {
+    store_rest(195);
+    g_sync_fail() = true;
+    Bench b(1);
+    b.c.setup();
+    g_sync_fail() = false;
+    if (restart) b.c.restarting(); else b.m.set_mode("ask");
+    CHECK(stored_rest() == 0, "cleared on the way");
+    const int before = mode_saves();
+    b.run(3700000);
+    CHECK(mode_saves() == before, "once is enough");
+  }
+  // A new run and its own rest: the late try must not clear that one, also if the flash only says that it failed.
+  for (const bool says_failed : {false, true}) {
+    store_rest(195);
+    g_sync_fail() = true;
+    Bench b(1);
+    b.c.setup();
+    g_sync_fail() = false;
+    b.m.set_mode("auto");
+    b.run(50000);
+    g_sync_other_fails() = says_failed;
+    b.c.restarting();
+    g_sync_other_fails() = false;
+    CHECK(stored_rest() == 245, "the new rest");
+    b.run(20000);
+    CHECK(stored_rest() == 245, "stays");
+    int32_t left;
+    CHECK(after_restart(&left) == "timed:ask" && left == 245, "and is used");
+  }
+}
+
 // Lamps are switched on one after the other, each a while after the last one has joined, or several at once. Each new light costs a
 // restart as in fastcon_lamp_slots.cpp: 5 s after the last change, not while a lamp waits for its turn, and 5 s until the bridge runs again.
 struct RoomySlots : Slots {
@@ -756,6 +836,8 @@ int main() {
   end_of_the_window();
   slots_and_restart();
   rest_after_a_restart();
+  rest_out_of_range();
+  old_rest_is_cleared_later();
   many_lamps();
   not_starved();
   others_come_first();
