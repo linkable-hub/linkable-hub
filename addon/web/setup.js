@@ -8,12 +8,14 @@ import {startWith} from "./pair.js";
 const NEW = "new", IMPORT = "import";
 let busy = false;        // one tap is enough
 
-async function give(b, {view, act, render}, network) {
+async function give(b, ctx, network, lost = []) {
+  const {view, act, render} = ctx;
   if (busy) return;
   busy = true;
   toast("Setting up…");
-  const answer = await act.step("bridges/setup", {bridge: b.id, network}).finally(() => { busy = false; });
+  const answer = await act.step("bridges/setup", {bridge: b.id, network, lost}).finally(() => { busy = false; });
   if (!answer) return;
+  if (answer.lost) { leave(b, answer.from, answer.lost, () => give(b, ctx, network, answer.lost)); return; }
   const s = view.pair?.session;          // an old result would be in the way
   if (s && !["searching", "found", "joining"].includes(s.state)) await act.call("pair/stop", {session: s.id, state: s.state});
   startWith(b.id, answer.network);
@@ -33,13 +35,15 @@ function setUp(b, ctx) {
   return pick("Set up", view, null, network => give(b, ctx, network));
 }
 
+const leave = (b, from, lost, go) => confirmFirst(`Leave ${from}?`, [`${b.name} loses ${lost.length === 1 ? "lamp" : "lamps"} ${lost.join(", ")}.`], "Leave", go);
+
 // lost: lamp numbers that the bridge still has the old key for, and that the user gives up.
 async function change(b, {act}, from, network, lost = []) {
   if (busy) return;
   busy = true;
   toast("Changing…");
   const answer = await act.step("bridges/network", {bridge: b.id, from: from.id, network, lost}).finally(() => { busy = false; });
-  if (answer?.lost) confirmFirst(`Leave ${from.name}?`, [`${b.name} loses ${answer.lost.length === 1 ? "lamp" : "lamps"} ${answer.lost.join(", ")}.`], "Leave", () => change(b, {act}, from, network, answer.lost));
+  if (answer?.lost) leave(b, from.name, answer.lost, () => change(b, {act}, from, network, answer.lost));
   else if (answer) toast("Saved.");
 }
 

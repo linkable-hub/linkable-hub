@@ -652,12 +652,12 @@ class Pairing:
         self.check_name(bridge, device_id, name)
         return True
 
-    def check_name(self, bridge, device_id, name):
-        """Raises why this lamp can't have this name in a lamp slot of the bridge."""
+    def check_name(self, bridge, device_id, name, mine=()):
+        """Raises why this lamp can't have this name in a lamp slot of the bridge. mine: numbers that are its own, other than those in the networks."""
         hub, there = self.hub, self.hub.there()
         if not slot_name(name):
             raise Problem("This name is too long. Use a shorter one." if len(name.encode()) > SLOT_NAME_MAX else "The bridge can't take this name. Try plain letters.")
-        own = {n for x in hub.networks.all() for n, lamp in self.entries(x) if lamp.device_id == device_id}
+        own = {n for x in hub.networks.all() for n, lamp in self.entries(x) if lamp.device_id == device_id} | {*mine}
         for light, lamp in there.lamps.items():
             if lamp["device_id"] == bridge and (lamp.get("sub_device") or {}).get("name") and bare(lamp["sub_device"]["name"]).lower() == bare(name).lower() \
                     and there.number(light, hub.store) not in own and not hub.removal.leaves(light):

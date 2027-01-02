@@ -17,6 +17,7 @@ from new_home import NORTH, new_home
 ROOT = base.HERE.parent.parent
 CPP = (ROOT / "components/fastcon/fastcon_lamp_slots.cpp").read_text(encoding="utf-8")
 SENSOR = "sensor.north_slots"
+LIGHT_S = pairing.LIGHT_S          # the real one: the tests below use a shorter one
 until = base.test_addon.until
 
 
@@ -208,6 +209,11 @@ class Refusals(Case):
         hub, home = await self.ready("0/20; A slot light for the paired lamp refused: light 11: all 20 lamp slots are in use")
         self.assertEqual((await self.pair(hub, home))[0].light, "Oak")   # that was another lamp
 
+    async def test_the_time_for_that(self):
+        """The bridge needs a moment, and it restarts some seconds after the pairing, if it made a light."""
+        self.assertEqual(LIGHT_S, 3)
+        self.assertLess(LIGHT_S * 1000, int(re.search(r"RESTART_DELAY_MS = (\d+);", CPP)[1]))
+
     async def test_the_words_of_the_firmware(self):
         for text in ('*const WHAT = "A slot light for the paired lamp"', 'this->refuse_(WHAT, light + ": " + why)', '" has no slot light: "', '"\\" is now " + light + ", a light in the YAML; remove light "',
                      "it is in a group light with another light_type", "a light in the bridge's YAML has this light ID"):
@@ -260,6 +266,37 @@ class Offer(Case):
         self.assertEqual(hub.seen, [])
         await hub.offers.accept(NORTH, lamp, 7, " Elm ")
         self.assertEqual(self.told(hub, "fastcon_offer_accept"), [{"lamp": "2aad00000001", "light_id": 7, "name": "Elm"}])
+
+    async def test_a_reset_lamp_keeps_its_own_name(self):
+        """It was paired through an offer, so no network here has it. The bridge offers it with its number, and its slot has the name."""
+        for said, name in (("1/20", "Porch"), ("20/20", "Porch"), ("20/20", "Lamp 7")):
+            hub, seen = await self.offer(said)
+            await hub._new_slot(NORTH, 7, "2aad00000001", name, None)
+            await hub._new_slot(NORTH, 5, "2aad00000002", "Oak", None)
+            hub._set("sensor.north_slots", said)
+            lamp = hub.offers.view()[0]["lamps"][0]
+            self.assertIs(lamp["slot"], True)
+            for other in ("Oak", "\u00fc" * 21):                                     # it gets this name, so it has to be a good one also when all slots are in use
+                with self.assertRaises(Problem):
+                    await hub.offers.accept(NORTH, lamp["handle"], 7, other)
+            if said == "1/20":
+                with self.assertRaisesRegex(Problem, "has this name"):                  # a second slot, and the first one has the name still
+                    await hub.offers.accept(NORTH, lamp["handle"], 8, name)
+            await hub.offers.accept(NORTH, lamp["handle"], 7, name)
+            self.assertEqual(self.told(hub, "fastcon_offer_accept"), [{"lamp": "2aad00000001", "light_id": 7, "name": name}])
+            self.assertEqual([(l["state"], l["reason"]) for l in hub.offers.view()[0]["lamps"]], [("paired", "")])
+        hub, seen = await self.offer("20/20")                                        # with another number it gets no light, so the name does not matter
+        await hub._new_slot(NORTH, 7, "2aad00000001", "Porch", None)
+        hub._set("sensor.north_slots", "20/20")
+        await hub.offers.accept(NORTH, seen["lamps"][0]["handle"], 8, "\u00fc" * 21)
+        self.assertEqual([l["reason"] for l in hub.offers.view()[0]["lamps"]], ["no_slot"])
+        hub, seen = await self.offer()
+        self.assertIs(seen["lamps"][0]["slot"], False)
+
+    async def test_the_number_that_was_typed(self):
+        hub, seen = await self.offer()
+        await hub.offers.accept(NORTH, seen["lamps"][0]["handle"], 8, "Elm")
+        self.assertEqual(self.told(hub, "fastcon_offer_accept"), [{"lamp": "2aad00000001", "light_id": 8, "name": "Elm"}])
 
     async def test_no_free_slot(self):
         """The page says so before, and the name does not matter."""
