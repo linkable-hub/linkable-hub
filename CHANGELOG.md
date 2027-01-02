@@ -16,6 +16,8 @@ Experimental features that live on unreleased branches are listed once they reac
   `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
 
 ### Added
+- **Ready-made firmware and an install page** for ESP32, ESP32-S3 and ESP32-C3. **Not published yet, and not tried on a board.** Plug the board in, install from Chrome or Edge,
+  choose the Wi-Fi: no ESPHome, no YAML. Updates show up in Home Assistant. See [Install from a web page](docs/INSTALL.md).
 - **Sensors "Free memory" and "Free memory, lowest"** (`packages/free_memory.yaml`), in the examples for a plain ESP32. They count only memory that can hold data;
   ESPHome's `debug:` shows more there, about 23 KB in our builds.
 - **Add-on: set up a bridge that has no mesh key. Tested with made-up bridges only.** For new lamps that were never in BRMesh: "Set up" makes a network, "Home", with a random

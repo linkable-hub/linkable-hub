@@ -19,7 +19,8 @@ Unless it says otherwise, none of this is in the firmware yet, and there are no 
 
 **0.3.0: easier to install, plus power, effects and timers**
 - **Install from a web page.** Plug the ESP32 into a computer, open a page in the browser and flash ready-made firmware, the way
-  WLED does it. No ESPHome setup and no YAML needed. It builds on the lamps without reflashing from 0.2.0.
+  WLED does it. No ESPHome setup and no YAML needed. It builds on the lamps without reflashing from 0.2.0. Built, not published and not
+  tried on a board ([details](INSTALL.md)).
 - **A settings page on the bridge itself.** Open the bridge's address in a browser to set up Wi-Fi, add and name lamps and change
   settings. YAML stays for those who prefer it.
 - **Lamps know what powers them.** Home Assistant can say "power is off" instead of showing a lamp that doesn't answer.

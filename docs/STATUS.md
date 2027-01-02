@@ -14,6 +14,7 @@
 | Pair a lamp with the bridge, move it to your own key | 0.1.0 | 0.1.0 | works, one lamp at a time | | |
 | Pairing modes: ask about a new lamp, or pair it automatically for a set time (`pairing_mode:`, opt-in) | - | - | changing the modes works on a real ESP32 | pair a new lamp with it | 0.2.0 |
 | New lamps appear in Home Assistant without reflashing the bridge (`lamp_slots:`, opt-in) | - | - | add, control, rename and remove work with one real lamp | pair a new lamp into a slot, several lamps | 0.2.0 |
+| Ready-made firmware: install from a web page, updates in Home Assistant ([details](INSTALL.md)) | - | - | built, not published | try it on a real ESP32, S3 and C3 | 0.3.0 |
 | Read a lamp's state back | 0.1.0 | 0.1.0 | works, but a lamp often misses a question, so the bridge asks again | the lamps' real state after a restart, with one bridge, is built and worked on one lamp; try it on more | 0.2.0 |
 | Confirm a command and resend it (`delivery:`, opt-in) | 0.1.0 | 0.1.0 | works | `confirm: true` for lights with one lamp and settings for more tries are built; `confirm: true` tried on one lamp | 0.2.0 |
 | One command for several lamps (action) | 0.1.0 | 0.1.0 | works, but lamps sometimes miss a command | | |
