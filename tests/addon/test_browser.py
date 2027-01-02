@@ -153,6 +153,14 @@ class Browser(unittest.TestCase):
 
     def open(self, where="#/lights", width=412, height=915, scheme="dark", view=None, touch=False, prepare=None, timeout=8000):
         context = self.browser.new_context(viewport={"width": width, "height": height}, color_scheme=scheme, has_touch=touch)
+        close = context.close
+
+        def leave():
+            """A test that answers the page's requests itself may be in the middle of one. Its error would end in the next test."""
+            for page in context.pages:
+                page.unroute_all(behavior="ignoreErrors")
+            close()
+        context.close = leave
         self.addCleanup(context.close)
         page = context.new_page()
         page.set_default_timeout(8000)
