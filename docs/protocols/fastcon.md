@@ -369,7 +369,9 @@ says so when `fastcon_slot_add` with `key_number` 0 uses another key than the ba
 
 **A lamp whose key is missing** (you forgot the key, or the saved keys were lost): its light sends nothing, because under the base key
 the command could reach another lamp. The status sensor says which key is missing, and the light works again a few seconds after the
-key is stored. This guards the lamp's own light only: group lights and actions such as `fastcon_lamp_set` still go by light ID.
+key is stored. If the lamp is on a key that the bridge has under another number, say so with `fastcon_set_light_kvno`: firmware up to
+0.2.0-beta.6 gave a key another number when it was put into the YAML after a key change, and these lights then stopped. A bridge can't
+repair that by itself, because nothing in it says which key the old number was. This guards the lamp's own light only: group lights and actions such as `fastcon_lamp_set` still go by light ID.
 
 **What is refused:** light IDs outside 1 to 255, a light ID that a light in the YAML or another slot has, a full list, an
 empty name, a name longer than 40 bytes, one with characters that can't be seen or that change the text direction (that includes some emoji made of several
@@ -580,6 +582,11 @@ two RGBW models tried, and the old color stayed.
 - Number new keys above the base key (a lower number is refused: it would move every unnumbered lamp).
   A key ring stored by an older build may hold a key below `mesh_key_kvno`; it still loads, with a warning,
   and that lower key is then the base key.
+- **Another `mesh_key` in the YAML** replaces the key ring: only that key stays. If the ring had it already (the end of a key
+  change), it keeps the number it had there, also when `mesh_key_kvno` says another, and the lamps on it stay on it. It gets a
+  `mesh_key_kvno` that you changed in the same flash, and its lamps with it, unless another key had that number. If the ring did not
+  have the key, or the flash was erased, it has the number of the YAML. Lamps in a lamp slot that were on any other key send nothing
+  then, until their number is stored again: don't give that number to a different key. Lights in the YAML follow the YAML's key. Tested on a computer only, not on a bridge yet.
 - A light ID is **known** to the bridge when it is in the lamp list, is a YAML `light:` entity's `light_id`
   (from setup), or was ever commanded with `fastcon_lamp_set` (controller `lamp_set`). Commanded IDs are kept
   in flash next to the key ring, so they stay known after a reboot even without Home Assistant; they are never removed

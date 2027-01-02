@@ -405,6 +405,9 @@ namespace esphome
             bool has_key(uint8_t kvno) const { return key_slot_(kvno) != nullptr; }
             // The key number that lamps without a number of their own are on.
             uint8_t base_kvno() const { return base_kvno_(); }
+            // Only in the start that replaced the ring for a new YAML key, where that key was in the ring already: the number
+            // this light ID had, if its key is gone now, else 0. ID 0: the same for lamps without a number of their own.
+            uint8_t dropped_kvno(uint8_t id) const { return dropped_kvno_.empty() ? 0 : dropped_kvno_[id]; }
             bool is_pairing_lamps() const { return pairing_ && !listen_only_; }  // not a listen
             // Scan sharing with another component (elk_bledom's MELK scan; wired by components/elk_bledom/__init__.py). Both use the
             // one Bluedroid scanner, with their own parameters, so only one scans at a time:
@@ -1242,7 +1245,9 @@ namespace esphome
             bool keys_dirty_{false};
             uint32_t keys_saved_at_{0};
             bool keys_ever_saved_{false};
-            // What YAML configured (mesh_key + mesh_key_kvno): a stored ring is dropped if the YAML key changed.
+            std::vector<uint8_t> dropped_kvno_;  // see dropped_kvno(); empty in every other start
+            void keep_yaml_key_(const std::vector<KeySlot> &ring, const uint8_t *light_kvno, uint8_t was, bool renumbered);
+            // What YAML configured (mesh_key + mesh_key_kvno): if the YAML key changed, a stored ring keeps only that key.
             std::array<uint8_t, 4> yaml_key_{};
             uint8_t yaml_kvno_{1};
             static const uint32_t KEYS_SAVE_MIN_MS = 5000;

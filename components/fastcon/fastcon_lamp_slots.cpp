@@ -507,7 +507,26 @@ void FastconLampSlots::check_registered_() {
   this->message_ = "error: " + std::to_string(missing) + " lamp slots are not set up in ESPHome, see the bridge's log";
 }
 
+// The YAML has another key now, and the ring dropped the keys these lamps are on. Without a note of that here, a lamp on the
+// base key would follow the new one. It is saved at once: the controller writes its ring in its first loop.
+void FastconLampSlots::keys_dropped_() {
+  bool changed = false;
+  for (auto &lamp : this->lamps_) {
+    // The ring's number can belong to the lamp of a light in the YAML, see keys_loop_().
+    uint8_t kvno = this->conflict_(lamp.light_id, lamp.kind) != nullptr ? 0 : this->controller_->dropped_kvno(lamp.light_id);
+    if (kvno == 0 && lamp.kvno == 0)  // if the ring has a number for it that stays, keys_loop_() sets that
+      kvno = this->controller_->dropped_kvno(0);
+    if (kvno == 0 || kvno == lamp.kvno)
+      continue;
+    lamp.kvno = kvno;
+    changed = true;
+  }
+  if (changed && !this->save_())
+    this->changed_(false);
+}
+
 void FastconLampSlots::setup() {
+  this->keys_dropped_();
   this->keys_loop_();
   this->keys_checked_at_ = millis();
   for (const auto &lamp : this->lamps_) {
