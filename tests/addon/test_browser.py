@@ -157,9 +157,11 @@ class Browser(unittest.TestCase):
 
         def leave():
             """A test that answers the page's requests itself may be in the middle of one. Its error would end in the next test."""
-            for page in context.pages:
-                page.unroute_all(behavior="ignoreErrors")
-            close()
+            try:
+                for some in (*context.pages, *(context,) * bool(context.pages)):          # without pages it is closed already
+                    some.unroute_all(behavior="ignoreErrors")
+            finally:
+                close()
         context.close = leave
         self.addCleanup(context.close)
         page = context.new_page()
