@@ -73,6 +73,9 @@ build_run effect "" "$SRC/fastcon_light.cpp"
 # Lamp slots: lamps added while the bridge runs (list in flash, identity in Home Assistant, actions, pairing).
 echo "-- lamp_slots"
 build_run lamp_slots "-DUSE_FASTCON_LAMP_SLOTS -DUSE_DEVICES -DUSE_OTA_STATE_LISTENER -DUSE_LIGHT_SHOWS" "$SRC/fastcon_light.cpp" "$SRC/fastcon_lamp_slots.cpp" "$SRC/fastcon_show.cpp"
+# No mesh key yet: nothing is sent, and the first key makes it a normal bridge.
+echo "-- no_key"
+build_run no_key "-DUSE_FASTCON_LAMP_SLOTS -DUSE_DEVICES -DUSE_OTA_STATE_LISTENER -DUSE_LIGHT_SHOWS" "$SRC/fastcon_light.cpp" "$SRC/fastcon_group_light.cpp" "$SRC/fastcon_lamp_slots.cpp" "$SRC/fastcon_show.cpp"
 # The command queue alone (no controller).
 echo "-- queue"
 (ulimit -v 16000000; g++ $FLAGS "$here/queue_test.cpp" "$SRC/fastcon_queue.cpp" -o "$OUT/queue" && timeout -k 5 60 "$OUT/queue")

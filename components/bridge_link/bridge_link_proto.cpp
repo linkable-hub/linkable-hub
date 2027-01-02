@@ -77,7 +77,7 @@ bool query_ok(const Query &q) {
       return false;  // 0 would address every lamp
   return true;
 }
-bool ack_ok(const Ack &a) { return a.code >= ACK_ACCEPTED && a.code <= ACK_SENT && a.reason <= REASON_ID_REUSED; }
+bool ack_ok(const Ack &a) { return a.code >= ACK_ACCEPTED && a.code <= ACK_SENT && a.reason <= REASON_NO_KEY; }
 const size_t LAMP_LEN = 4 + 1 + 1 + 6 * 2;
 }  // namespace
 
@@ -265,6 +265,7 @@ const char *ack_reason_str(uint8_t reason) {
     case REASON_BUSY: return "secondary busy";
     case REASON_NO_FASTCON: return "secondary has no fastcon";
     case REASON_ID_REUSED: return "message ID reused";
+    case REASON_NO_KEY: return "no_key: the secondary has no mesh key yet";
     default: return "unknown";
   }
 }

@@ -426,6 +426,8 @@ void FastconController::echo_loop_(uint32_t now) {
 
 void FastconController::echo_probe(const std::vector<int32_t> &light_ids, int32_t kvno, bool forward,
                                    int32_t listen_seconds) {
+  if (this->no_key_("echo_probe"))
+    return;
   if (!this->echo_watch_) {
     ESP_LOGW(TAG, "echo_probe refused: echo_watch is off");
     return;

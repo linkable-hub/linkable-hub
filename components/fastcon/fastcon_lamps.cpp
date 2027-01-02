@@ -390,6 +390,8 @@ void FastconController::lamp_set_(const std::vector<int32_t> &light_ids, bool on
     ESP_LOGW(TAG, "lamp_set: no valid light IDs (1..255)");
     return;
   }
+  if (this->no_key_(hint != nullptr ? "Group light command" : "lamp_set"))
+    return;
 
   // New state per lamp, and whether it needs the power command first.
   struct Change {
@@ -515,6 +517,8 @@ void FastconController::lamp_raw(const std::vector<int32_t> &light_ids, const st
     ESP_LOGW(TAG, "lamp_raw needs light IDs (1..255) and 1..8 whole bytes of hex");
     return;
   }
+  if (this->no_key_("lamp_raw"))
+    return;
   // One byte 01..7f sets the brightness only: the lamp keeps its color, and one that is on stays on (read back from one
   // RGBCW lamp). Anything else without the top bit switches it off.
   const bool level_only = data.size() == 1 && data[0] > 0 && data[0] < 0x80;
@@ -536,7 +540,7 @@ void FastconController::lamp_raw(const std::vector<int32_t> &light_ids, const st
 
 void FastconController::lamp_identify(const std::vector<int32_t> &light_ids, int32_t times) {
   auto ids = valid_ids(light_ids);
-  if (ids.empty())
+  if (ids.empty() || this->no_key_("lamp_identify"))
     return;
   if (this->identify_jobs_.size() >= IDENTIFY_JOBS_MAX) {
     ESP_LOGW(TAG, "lamp_identify refused: %u blink jobs already waiting", (unsigned) IDENTIFY_JOBS_MAX);

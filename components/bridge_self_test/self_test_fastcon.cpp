@@ -41,6 +41,8 @@ bool FastconSelfTest::configure(int32_t light_id) {
 const char *FastconSelfTest::refuse_reason() const {
   if (this->id_ == 0)
     return "light ID must be 1..255";
+  if (!this->c_->has_key())
+    return fastcon::FastconController::NO_KEY;
   if (this->c_->is_pairing() && !this->c_->listen_only_)
     return "FastCon pairing is running";
   if (this->c_->external_scan_busy_now_())

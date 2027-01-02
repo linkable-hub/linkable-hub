@@ -1,6 +1,6 @@
 # Lamp slots (docs/protocols/fastcon.md, "Lamp slots"): add FastCon lamps while the bridge runs, and each appears in
 # Home Assistant as a light with its own name. No change to this config and no new firmware. Not yet tried on real lamps.
-# Include it after the fastcon package:
+# Include it after the fastcon package (fastcon.yaml or fastcon_without_key.yaml):
 #   packages:
 #     fastcon: !include packages/fastcon.yaml
 #     fastcon_lamp_slots: !include packages/fastcon_lamp_slots.yaml

@@ -14,6 +14,10 @@ static const char *const TAG = "fastcon.show";
 static const uint8_t TEMP_GROUP_ID = 0xFD;
 
 bool FastconController::show_begin(const std::vector<uint8_t> &ids, const char **why) {
+  if (!this->has_key()) {
+    *why = NO_KEY;
+    return false;
+  }
   if (this->pairing_ && !this->listen_only_) {
     *why = "pairing is running";
     return false;

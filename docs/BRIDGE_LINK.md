@@ -255,7 +255,7 @@ Events of the primary:
   |---|---|
   | `accepted` | the secondary has the command |
   | `sent` | after accepting it, the secondary put a command for this light on air. Not a proof that the lamp heard it |
-  | `refused` | by either side; `reason` says why |
+  | `refused` | by either side; `reason` says why. `no_key: …`: the secondary has no mesh key yet. A primary with firmware from before that reason says `no_answer` instead |
   | `no_answer` | the secondary did not answer within 10 seconds. The lamp may still get the command a little later |
   | `replaced` | a newer command for the same light took its place |
   | `not_confirmed` | accepted, but nothing went on air within 15 seconds |

@@ -292,7 +292,7 @@ substitutions:
   fastcon_lamp_slots: "20"      # 1 to 32 lamps
 ```
 
-`lamp_slots: 0` or no `lamp_slots:` at all builds nothing of it. A full example is `examples/fastcon-lamp-slots.yaml`. Lights in the YAML keep working next to it, unchanged.
+`lamp_slots: 0` or no `lamp_slots:` at all builds nothing of it. A full example is `examples/fastcon-lamp-slots.yaml`, one for a first bridge without a mesh key `examples/fastcon-first-bridge.yaml`. Lights in the YAML keep working next to it, unchanged.
 
 **The actions** (in Home Assistant under `esphome.<bridge>_...`):
 
@@ -570,6 +570,8 @@ two RGBW models tried, and the old color stayed.
   not as anything security depends on.
 - Your network's mesh key is 8 hex digits. Put it in `secrets.yaml` as `fastcon_mesh_key`; never in a YAML
   file you share, an issue or a log. The component never logs key material.
+- **No key yet:** leave `mesh_key` out, or include `packages/fastcon_without_key.yaml` instead of `packages/fastcon.yaml` (the same
+  without that line). See [A bridge without a key](#a-bridge-without-a-key).
 - The **key ring** holds up to 4 keys, each with a version number (`kvno`, like Kerberos). The YAML key is
   `mesh_key_kvno` (default 1). Lamps can be moved to a new key one at a time; a lamp that has not moved yet
   stays reachable on its old key, which is used automatically for that lamp.
@@ -629,6 +631,35 @@ two RGBW models tried, and the old color stayed.
 - Rotation, step by step: `fastcon_set_key(2, <new key>, true)`, pair or re-pair one lamp with
   `fastcon_pair_device`, repeat for each lamp (switching with `fastcon_use_key` in between is fine), then
   `fastcon_forget_key(1)` once every listed lamp has moved.
+
+### A bridge without a key
+
+For new lamps that never were in the BRMesh app. **Tested in simulation only, not yet on a bridge or with a lamp.**
+Example: `examples/fastcon-first-bridge.yaml`; steps: [README](../../README.md#new-lamps-no-brmesh).
+
+- `mesh_key` is left out (and `mesh_key_kvno` with it). The placeholder `00000000` is still refused.
+- The sensor "FastCon key ring" says `active=0 keys=0 lights=…`, and `fastcon_get_keys` answers with an empty list.
+- Nothing is sent: no command, question, pairing, show or clock, and the bridge does not look for new lamps. Whatever needs the key is
+  refused with `no_key: this bridge has no mesh key yet, give it one with fastcon_set_key`:
+
+  | Asked with | Where the reason is |
+  |---|---|
+  | an action `fastcon_…` | the log: `<command> refused: no_key: …` |
+  | a light or group light | the log: `Light command refused: no_key: …`. The light goes back to what it showed |
+  | `fastcon_slot_pair` | the log and the sensor "FastCon lamp slots": `Pairing refused: no_key: …` |
+  | `fastcon_timer_…` | the log, and the event with `result: refused` |
+  | `light_show_start` | the sensor of the shows: `refused: no_key: …` |
+  | the self-test | its summary: `refused: no_key: …` |
+  | the other bridge ([bridge link](../BRIDGE_LINK.md)) | `result: refused`, `reason: no_key: the secondary has no mesh key yet` |
+
+  What sends nothing still works: listening, the pairing mode setting, and `fastcon_slot_add` for a lamp on a key you will store.
+- The first `fastcon_set_key` stores the key under its number and makes it the active one, also with `make_active: false`. `00000000` is
+  refused. The sensor and `fastcon_get_keys` show this first key only once it is in flash, usually at once. It stays through a
+  restart and through an update with the same YAML. The same key again changes nothing; another key under the same number is refused.
+- **If you add `mesh_key` to the YAML later:** the key that is in the ring, with its number (or without `mesh_key_kvno`), keeps
+  everything: all keys, the active one and the lamps. Any other key replaces the ring, as below "Another `mesh_key` in the YAML".
+  The line taken out again keeps the ring too. A key that was only ever in the YAML is not in flash unless the ring changed: without the line it is gone.
+- A damaged ring can't fall back to a key in the YAML here. The bridge then has no key again and says so in the log: give it the same one.
 
 ### Importing from the BRMesh app
 

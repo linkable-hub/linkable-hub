@@ -417,6 +417,14 @@ void FastconLight::queued_(const std::vector<uint8_t> &light_bytes, bool with_po
                                   this->state_ != nullptr && this->state_->get_current_effect_index() != 0);
 }
 
+void FastconLight::back_without_key_(light::LightState *state, const light::LightColorValues &to) {
+  if (this->blocked_logged_at_ == 0 || millis() - this->blocked_logged_at_ >= BLOCKED_LOG_INTERVAL_MS) {
+    this->blocked_logged_at_ = std::max<uint32_t>(millis(), 1);
+    ESP_LOGW(TAG, "Light command refused: %s", FastconController::NO_KEY);
+  }
+  publish_light(state, to);
+}
+
 void FastconLight::write_state(light::LightState *state) {
   this->write_pending_ = false;
   if (this->light_id_ == 0)
@@ -424,6 +432,23 @@ void FastconLight::write_state(light::LightState *state) {
   if (this->controller_ == nullptr) {
     ESP_LOGW(TAG, "No controller bound; dropping command");
     return;
+  }
+  if (!this->controller_->has_key()) {
+    if (this->first_write_) {
+      this->keyless_values_ = state->remote_values;
+    } else if (this->reply_echo_pending_ && state->current_values == this->reply_echo_) {
+      this->reply_echo_pending_ = false;
+      this->keyless_values_ = state->remote_values;  // put back below, or heard through the other bridge
+      return;
+    } else {
+      this->applying_reply_ = true;
+      this->back_without_key_(state, this->keyless_values_);
+      this->applying_reply_ = false;
+      this->reply_echo_ = state->current_values;
+      this->reply_echo_pending_ = true;
+      this->reply_echo_at_ = millis();
+      return;
+    }
   }
   // Before anything that sends, on any way. Only the first write goes on: it sends nothing.
   if (this->blocked_ != nullptr && !this->first_write_) {
