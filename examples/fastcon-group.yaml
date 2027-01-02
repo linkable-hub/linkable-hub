@@ -32,6 +32,10 @@ sensor:   # how well the bridge hears your Wi-Fi
   name: "WiFi Signal"
   update_interval: 60s
 
+button:
+- platform: restart
+  name: "Restart"
+
 packages:
   fastcon: !include ../packages/fastcon.yaml
 
