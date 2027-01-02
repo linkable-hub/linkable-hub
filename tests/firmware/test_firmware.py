@@ -93,7 +93,7 @@ class Site(Case):
         for channel, version in (("release", "1.2.3"), ("beta", "1.3.0-beta.1")):
             self.assertEqual(json.loads((site / f"firmware/{channel}/manifest.json").read_text())["version"], version)
             subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=site / "firmware" / channel, check=True)
-        for f in ("index.html", "page.js", "style.css", "icon.svg", "LICENSE", "esp-web-tools/install-button.js", "esp-web-tools/LICENSE"):
+        for f in ("index.html", "page.js", "style.css", "icon.svg", "LICENSE", "esp-web-tools/install-button.js", "esp-web-tools/LICENSE", "esp-web-tools/THIRD_PARTY_NOTICES.txt"):
             self.assertTrue((site / f).is_file(), f)
 
     def test_a_changed_image_is_refused(self):
@@ -129,9 +129,12 @@ class Source(unittest.TestCase):
 
     def test_esp_web_tools_is_unchanged(self):   # check_secrets.py doesn't look into it
         folder = PAGE / "esp-web-tools"
+        # Changes only with a new version of ESP Web Tools: README.md there says where the files come from.
+        self.assertEqual(hashlib.sha256((folder / "SHA256SUMS").read_bytes()).hexdigest(),
+                         "46d91e4186cd690fab640a1c9e9bba6dc22b356ccadf6c2b3b8f65884c3fab7c")
         subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=folder, check=True)
         listed = {line.split()[1] for line in (folder / "SHA256SUMS").read_text().splitlines()}
-        self.assertEqual({p.name for p in folder.iterdir()} - {"README.md", "SHA256SUMS"}, listed)
+        self.assertEqual({p.name for p in folder.iterdir()} - {"README.md", "SHA256SUMS", "THIRD_PARTY_NOTICES.txt"}, listed)
 
     def test_the_page_loads_nothing_from_other_servers(self):
         for name in ("index.html", "page.js", "style.css"):

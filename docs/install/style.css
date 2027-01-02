@@ -21,5 +21,5 @@ h1 { font-size: 28px; font-weight: 500; line-height: 1.2; }
 .main { margin-top: 12px; font: inherit; font-weight: 600; min-height: 52px; padding: 0 40px; border: 0; border-radius: 14px; cursor: pointer;
   background: var(--main); color: var(--on-main); }
 :focus-visible { outline: 3px solid var(--second); outline-offset: 2px; }
-footer { display: flex; gap: 20px; padding: 16px; }
+footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 20px; padding: 16px; }
 footer a { color: inherit; display: inline-block; padding: 10px 0; }

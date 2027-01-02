@@ -105,7 +105,8 @@ these files.
 ## Software from others that comes with it
 
 - [ESP Web Tools](https://github.com/esphome/esp-web-tools) 10.5.2 by ESPHome, unchanged, for the install page (`docs/install/esp-web-tools/`): Apache-2.0, the text is in
-  [docs/install/esp-web-tools/LICENSE](docs/install/esp-web-tools/LICENSE).
+  [docs/install/esp-web-tools/LICENSE](docs/install/esp-web-tools/LICENSE). What it contains from others, with the licenses:
+  [THIRD_PARTY_NOTICES.txt](docs/install/esp-web-tools/THIRD_PARTY_NOTICES.txt).
 - [Leaflet](https://leafletjs.com) 1.9.4 by Volodymyr Agafonkin and CloudMade, unchanged, for the satellite map (`addon/web/leaflet.js`, `leaflet.css`): BSD-2-Clause,
   the notice is in [addon/web/leaflet.LICENSE](addon/web/leaflet.LICENSE). A satellite map with pins to drag was first in Zoft123's add-on; none of its code is used here.
 

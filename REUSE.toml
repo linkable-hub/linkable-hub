@@ -65,5 +65,5 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 # ESP Web Tools 10.5.2, unchanged.
 [[annotations]]
 path = ["docs/install/esp-web-tools/**"]
-SPDX-FileCopyrightText = "ESPHome and the authors of ESP Web Tools"
-SPDX-License-Identifier = "Apache-2.0"
+SPDX-FileCopyrightText = ["ESPHome and the authors of ESP Web Tools", "and others: docs/install/esp-web-tools/THIRD_PARTY_NOTICES.txt"]
+SPDX-License-Identifier = "Apache-2.0 AND BSD-3-Clause AND MIT AND Zlib AND 0BSD"
