@@ -2,7 +2,7 @@
 
 The short version, for the app. Everything, with the bridge firmware: [the full changelog](https://github.com/linkable-hub/linkable-hub/blob/beta/CHANGELOG.md).
 
-## Next version
+## 0.2.0-beta.11
 
 **Better**
 - **"Set up" finds the bridge's actions by itself,** also if its `friendly_name` and `name` in ESPHome differ. Needs new bridge firmware. With older firmware it asks for the name, right there.
