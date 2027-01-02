@@ -47,7 +47,7 @@ Experimental features that live on unreleased branches are listed once they reac
 - **Add-on: import and export the config,** instead of "Backup and start over" and the import and export on the Networks page. One file, one import page for
   every kind of file, and an import adds its bridges, also those that appear later and those that have new IDs because
   Home Assistant was installed again. The file has a new list of bridges, with their hardware addresses; the format version stays 1, and older files
-  still work. A network that is saved here stays as it is, and the page names those that are different in the file. "Reset app" empties the add-on. See [Config](addon/DOCS.md#config).
+  still work. A network that is saved here stays as it is, and the page names those that are different in the file. The file name has the version, and the import page shows it. "Reset app" empties the add-on. See [Config](addon/DOCS.md#config).
 - **Add-on: the mesh key is no longer hidden from you.** A network's page shows and copies it on request, and takes a typed one if none is saved. "Lines for
   ESPHome" has the line for `secrets.yaml`, and Export no longer asks twice because of the key. Logs and support bundles still never have it.
 - **A bridge without a mesh key. Tried on one real bridge (ESP32-S3) so far.** For new lamps that never were in the BRMesh app: `mesh_key` can be left out. Until the

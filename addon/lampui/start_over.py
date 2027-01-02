@@ -227,7 +227,7 @@ class StartOver:
         missing = [n for n in missing if n] + some(missing.count(None), "bridge") + some(sum(
             new.startswith(identity.PARKED) and i in found.lights and found.lights[i]["bridge"] in known for i, new in lights.items()), "light")
         return {
-            "created": found.created, "bad": found.bad, "order": len(tables["order"]), "numbers": len(tables["numbers"]), "kinds": len(tables["kinds"]),
+            "created": found.created, "app": found.app, "bad": found.bad, "order": len(tables["order"]), "numbers": len(tables["numbers"]), "kinds": len(tables["kinds"]),
             "same": len(tables["same"]), "pins": len(tables["pins"]), "places": len(tables["places"]), "ground": len(tables["ground"]),
             "removed": len({e["of"] for e in tables["removed"].values()}),
             "picture": found.picture is not None, "source": imagery.hosts(tables["imagery"].get("source")), 

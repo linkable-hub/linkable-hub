@@ -53,11 +53,12 @@ Run only one of the two at a time. Your lights in Home Assistant come from the b
 
 **When 0.2.0 is released,** the normal add-on gets it as an update, but it doesn't know what you did in the beta. To take it along:
 
-1. In the beta: **Bridges**, **Export**. Keep the file private: it has your mesh keys. Then stop the beta.
+1. In the beta: **Bridges**, **Export**. Keep the file private: it has your mesh keys. Then stop the beta, and turn off "Start on boot" on its Info tab.
 2. Update the normal add-on to 0.2.0 and start it.
 3. Does it still have networks from before the beta? It would keep them as they are, also an old key. So export its config too, then press **Reset app**
-   and take away the tick at "Keep networks and keys". With the option `bluetooth` that isn't possible: uninstall the normal add-on and install it again instead.
-4. **Bridges**, **Import**: the file from step 1. Look at your networks and lamps.
+   and take away the tick at "Keep networks and keys". If Reset app is refused, for example with the option `bluetooth`, uninstall the normal add-on and install it again.
+4. **Bridges**, **Import**: the file from step 1, with the beta's version in its name (`linkable-hub-config-0.2.0-beta.…`). The other one has the old key. The page shows
+   the version before you import. Look at your networks and lamps.
 5. Uninstall the beta and remove the address with `#beta`. In your bridges' YAML, change `@beta` to `@v0.2.0` and remove `refresh: 0s`.
 
 The file doesn't have the add-on's options (on its Configuration tab), the events for the support bundle and the length of your shows. A bridge that you removed can be back.

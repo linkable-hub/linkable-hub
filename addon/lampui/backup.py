@@ -8,6 +8,7 @@ Reading takes nothing on trust: the file may be damaged, changed or somebody els
 import base64
 import binascii
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -34,6 +35,7 @@ class Backup:
     networks: list = field(repr=False)
     picture: tuple | None = field(repr=False)    # (JPEG, width, height)
     created: str | None = None
+    app: str | None = None                       # the version of the app that made it
     bridges: dict = field(default_factory=dict)  # those the page had: ID -> name, None where the file has no name, "" for this computer's Bluetooth
     marks: dict = field(default_factory=dict, repr=False)        # what they are recognized by: ID -> {"mac", "node"} (identity.py). Files from before have none
     lights: dict = field(default_factory=dict, repr=False)       # the same for the lights of the tables: ID -> {"bridge", "ref"}
@@ -74,6 +76,11 @@ def _created(value):
         return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%d")
     except (TypeError, ValueError):
         return None
+
+
+def _app(value):
+    found = re.fullmatch(r"LinkaBLE Hub add-on ([0-9][0-9A-Za-z.-]{0,29})", value) if type(value) is str else None
+    return found and found[1]
 
 
 def _bridges(data, saved):
@@ -137,4 +144,4 @@ def read(text, password=None):
         found = picture.clean(base64.b64decode(jpeg, validate=True)) if jpeg is not None else None
     except (binascii.Error, ValueError, RecursionError):         # also picture.BadPicture. The error itself may quote the file
         raise _damaged() from None
-    return Backup(tables, bad, networks, found, _created(data.get("created")), bridges, marks, lights)
+    return Backup(tables, bad, networks, found, _created(data.get("created")), _app(data.get("created_by")), bridges, marks, lights)

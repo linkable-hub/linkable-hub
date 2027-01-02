@@ -5,12 +5,17 @@
 import json
 import os
 import pathlib
+import re
+import sys
 import tempfile
 import unittest
 
 import test_browser as base
 from playwright.sync_api import expect
 from twin_home import NORTH, slot
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "addon"))
+from lampui import version  # noqa: E402
 
 
 class StartOver(unittest.TestCase):
@@ -69,7 +74,7 @@ class StartOver(unittest.TestCase):
                 expect(page.get_by_text("Contains your lamp keys.")).to_be_visible()
                 with page.expect_download() as download:
                     page.get_by_role("button", name="Export", exact=True).click()                  # no question: the line says it
-                self.assertRegex(download.value.suggested_filename, r"^linkable-hub-config-\d{4}-\d\d-\d\d\.json$")
+                self.assertRegex(download.value.suggested_filename, rf"^linkable-hub-config-{re.escape(version())}-\d{{4}}-\d\d-\d\d\.json$")
                 file = pathlib.Path(folder) / "config.json"
                 download.value.save_as(file)
                 self.assertEqual("protected" in json.loads(file.read_text(encoding="utf-8")), password)
@@ -238,13 +243,19 @@ class StartOver(unittest.TestCase):
     def test_a_network_that_differs(self):
         """It stays as it is here, so the page names it: after the beta it can lack a new key."""
         page = self.open("#/import", width=360)
-        for name, says in (("Yard", "Network Yard with its key, 0 lamps"), ("Yard", "1 network here already, not changed"), ("New yard", "Different here, and stays so: New yard")):
-            file = self.file(saved={"kinds": {"light.all_oaks": "group"}}, networks={"version": 4, "pending": None, "networks": [{"id": "00000009", "name": name, "key": "0badf00d", "lamps": [], "groups": {}, "unsure": {}}]})
+        for name, says in (("Yard", "Network Yard with its key, 0 lamps"), ("Yard", "1 network here already, not changed"), ("New yard", "Not imported, different here: New yard.")):
+            file = self.file(created_by="LinkaBLE Hub add-on 0.2.0-beta.11", saved={"kinds": {"light.all_oaks": "group"}}, networks={"version": 4, "pending": None, "networks": [{"id": "00000009", "name": name, "key": "0badf00d", "lamps": [], "groups": {}, "unsure": {}}]})
             page.locator("input[type=file]").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": file})
             expect(page.get_by_text(says)).to_be_visible()
+            expect(page.get_by_role("heading", name="Config 0.2.0-beta.11 of 2026-01-31")).to_be_visible()
+            expect(page.get_by_role("button", name="Reset app")).to_have_count(int(name != "Yard"))
             if name != "Yard":
                 expect(page.get_by_text("not changed")).to_have_count(0)
                 self.looks_right(page, "9-differs")
+                page.get_by_role("button", name="Reset app").click()
+                expect(page.get_by_role("dialog").get_by_role("button", name="Export config")).to_be_visible()      # not without a file from now
+                expect(page.locator("dialog [aria-disabled=true]")).to_have_count(0)
+                page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
             page.get_by_role("button", name="Import", exact=True).click()
             expect(page.locator(".card.bridge").first).to_be_visible()
             page.evaluate("location.hash = '#/import'")

@@ -148,7 +148,7 @@ first; nothing is saved before you press Import, and no lamp gets a command.
 - A bridge you removed comes back only if the file has it.
 - A light that you removed after the export stays removed. Lights that were removed in the file are removed here too.
 - It replaces what you set for the same lights since; the rest stays.
-- **A saved network stays as it is now,** also if the file has another key or more lamps. The page names it: "Different here, and stays so". To get the one of the file,
+- **A saved network stays as it is now,** also if the file has another key or more lamps. The page names it: "Not imported, different here". To get the one of the file,
   export your config, press [Reset app](#reset-app) without the tick at "Keep networks and keys", and import the file then.
 - Two lights of one bridge never get the same number: then the one in the file is left out, and the page says how many. For a bridge that appears later this is checked then.
 - If the map service was on, it is turned on again; the page names its server first.

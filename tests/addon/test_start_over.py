@@ -20,7 +20,7 @@ import test_firmware
 from newer import entity as told, newer
 from test_addon import FIXTURE, NORTH, SOUTH, hubs, until
 
-from lampui import backup, brmesh, exporting, history, identity, networks, picture, start_over, support
+from lampui import backup, brmesh, exporting, history, identity, networks, picture, start_over, support, version
 from lampui.networks import Change, Lamp, Networks, NotSaved, Pending, Removed, Unsure
 from lampui.pairing import Problem
 from lampui.store import EMPTY, Store
@@ -988,6 +988,28 @@ class AfterTheBeta(unittest.IsolatedAsyncioTestCase):
     async def test_the_same_network(self):
         hub, _, found = await self.read()
         self.assertEqual(hub.start_over.summary(found)["networks"], [{"name": "Garden", "lamps": 2, "here": True, "differs": False}])
+
+    async def test_only_another_id(self):
+        """The same key is the same network."""
+        hub, garden, found = await self.read({"id": "00000009"})
+        self.assertNotEqual(garden.id, "00000009")
+        self.assertEqual(hub.start_over.summary(found)["networks"], [{"name": "Garden", "lamps": 2, "here": True, "differs": False}])
+
+    async def test_only_other_ids_of_the_bridges(self):
+        """Home Assistant was installed again: a lamp is at the same bridge, which has another ID now."""
+        found = backup.read(backup.write(*house(settings=MINE, networks=home().networks).start_over.contents()[1]))
+        hub = house(NEW, OTHER)
+        hub.start_over.restore(found)
+        self.assertEqual({l.bridge for n in hub.networks.all() for l in n.lamps}, {NEW[NORTH], None})
+        self.assertEqual({l.bridge for n in found.networks for l in n.lamps}, {NORTH, None})
+        self.assertEqual([(n["here"], n["differs"]) for n in hub.start_over.summary(found)["networks"]], [(True, False)])
+
+    async def test_the_version_of_the_app_that_made_it(self):
+        hub, _, found = await self.read()
+        self.assertEqual(hub.start_over.summary(found)["app"], version())
+        data = json.loads(backup.write(*hub.start_over.contents()[1]))
+        for other in (None, 5, "", "Something else 1.0", "LinkaBLE Hub add-on 1<b>", "LinkaBLE Hub add-on " + "1" * 31):
+            self.assertIsNone(backup.read(json.dumps({**data, "created_by": other})).app)
 
     async def test_another_key_or_lamp_or_name(self):
         for change in ({"key": bytes.fromhex("0badf00d")}, {"name": "Yard"}, {"lamps": (Lamp(1, "Oak 1"),)}, {"id": "00000009", "name": "Yard"}):
