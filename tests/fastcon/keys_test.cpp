@@ -469,6 +469,25 @@ static void test_flash() {
   y.setup();
   CHECK(y.active_kvno() == 1 && y.mesh_key_ == K3 && y.key_ring_.size() == 1, "YAML key changed: stored ring ignored");
 
+  // Unless the ring had it already: then it keeps its number and its lights, and only it stays.
+  const auto before = g_flash();
+  for (int boot = 0; boot < 2; boot++) {
+    FastconController n;
+    n.set_mesh_key(K2);
+    n.setup();
+    CHECK(n.active_kvno() == 2 && n.base_kvno() == 2 && n.mesh_key_ == K2 && n.key_ring_.size() == 1, "new YAML key keeps its number");
+    CHECK(n.light_kvno_[16] == 2 && n.light_kvno_[18] == 0 && n.frame_key_(16) == K2 && n.frame_key_(18) == K2,
+          "its lights stay on it, a light without a number follows the YAML");
+    CHECK(n.dropped_kvno(0) == (boot == 0 ? 1 : 0) && n.dropped_kvno(16) == 0, "the dropped base key is named once");
+    g_now += 10000;
+    n.loop();
+    n.set_key(1, "01020304", false);
+    CHECK(!n.has_key(1), "the number of the dropped key stays unused");
+    n.set_key(3, "01020304", false);
+    CHECK(n.has_key(3), "and a further key can come");
+  }
+  g_flash() = before;
+
   // A damaged copy is ignored.
   for (auto &e : g_flash()) e.second[10] ^= 0x01;
   FastconController d;

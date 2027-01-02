@@ -505,9 +505,9 @@ class Whole(Case):
             now = lambda: [hub.store["removed"][f"slot:{NORTH}/{n}"]["slot"]["key"] for n in (1, 30)]
             new = hub.rings[NORTH].active
             self.assertEqual(now(), [old, old] if back else [new, None])
-            if not back:                                                     # flashed with the new key, which has the number of the configuration then
+            if not back:                                                     # flashed with the new key: it keeps its number, or has the one of the configuration
                 self.assertNotEqual(new, old)
-                for keys, want in (((old, new), new), ((old, 9), new), ((old,), old)):
+                for keys, want in (((old, new), new), ((old, 9), new), ((new,), new), ((old,), old)):
                     with mock.patch.object(hub.world, "key_ring", return_value={"active": keys[0], "keys": list(keys), "lights": None}):
                         hub.removal.flashed(SOUTH, new)
                         self.assertEqual(now(), [new, None])

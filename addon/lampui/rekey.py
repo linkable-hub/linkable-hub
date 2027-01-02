@@ -41,7 +41,7 @@ WORDS = {"gone": "This bridge is gone from Home Assistant.", "found": "This brid
          "full": "This bridge is full: four keys. Forget one with the action fastcon_forget_key.",
          "out": "This bridge is left out.",
          "doubt": "This bridge gave no clear answer. Press “Update it”.",
-         "number": "This bridge has used up its key numbers. Flash it with its key as number 1."}
+         "number": "This bridge has used up its key numbers. Flash it with another mesh_key_kvno, for example 2."}
 
 
 class Undone(Problem):
@@ -449,7 +449,7 @@ class Rekey:
         x, ring = network.change.bridges[bridge], self.hub.there().key_ring(bridge)
         if ring is None:
             raise Problem(WORDS["silent"])
-        # It is new, or it has forgotten more than a key. Or it was flashed with one of the keys: that has a number then that was the other one's.
+        # It is new, or it has forgotten more than a key. Or it was flashed with one of the keys: with firmware up to 0.2.0-beta.6 that has the number of the configuration then, which was the other one's.
         if not self._has_all(network, x, ring["keys"]) or not {x.old, x.new} <= set(ring["keys"]) and (sure or x.lights != ring["lights"]):
             self._note(network_id, bridge, told=None, lights=None)
             if not wait and self._late(bridge) > 0:

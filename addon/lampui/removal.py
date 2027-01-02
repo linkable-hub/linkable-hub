@@ -253,7 +253,8 @@ class Removal:
                 self.hub.store.dirty = True
 
     def flashed(self, bridge, number):
-        """The user has flashed the bridge with the new key, which had this number there until then. Alone in the bridge, it has the number of the configuration now."""
+        """The user has flashed the bridge with the new key, which had this number there until then. Alone in the bridge, it still has it, or with firmware
+        up to 0.2.0-beta.6, another mesh_key_kvno or an erased flash the number of the configuration."""
         ring = self.hub.there().key_ring(bridge) if bridge in self.hub.there().bridges else None
         if number and ring and len(ring["keys"]) == 1:
             for key, entry in self.hub.store["removed"].items():
@@ -390,7 +391,7 @@ class Removal:
         row, ring = next(iter(asked["held"]), None), hub.there().key_ring(bridge) if bridge in hub.there().bridges else None
         if row and _bare(row["name"]) not in {_bare(n or row["name"]) for n in names}:
             raise Problem(f"{hub.bridge_name(bridge)} did not answer. Try again.")           # another bridge did
-        # After the flash with a new key the slot can still have the number of a key that is gone. The lamp can leave all the same, but not come back without a reset.
+        # After the flash with a new key (firmware up to 0.2.0-beta.6, or an erased flash) the slot can still have the number of a key that is gone. The lamp can leave all the same, but not come back without a reset.
         return {**row, "key": None} if row and ring and row["key"] and row["key"] not in ring["keys"] else row
 
     async def _forget(self, light, bridge, number, note):

@@ -2,6 +2,11 @@
 
 The short version, for the app. Everything, with the bridge firmware: [the full changelog](https://github.com/linkable-hub/linkable-hub/blob/beta/CHANGELOG.md).
 
+## Next version
+
+**Better**
+- **Lights of lamp slots keep working when you flash a bridge with its new key.** They stopped after that flash. Needs new bridge firmware. Tested in simulation only. Did it happen to you? See "Where the keys are" in the documentation.
+
 ## 0.2.0-beta.6
 
 **New**

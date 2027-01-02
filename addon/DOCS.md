@@ -494,7 +494,8 @@ The check would not help here: if you pick a lamp whose ID the add-on does not k
   reach them before you reset them and pair them again.
 
 **Where the keys are.** The bridge keeps its keys in its flash. A restart, or flashing the same configuration again, does not change them. If the key in the
-configuration changes, or the flash is erased, the bridge forgets all its keys and uses only the one of the configuration. This means:
+configuration changes, or the flash is erased, the bridge forgets all its keys and uses only the one of the configuration. The lamps that were on that key
+already stay on it. This means:
 
 - Do not put the new key into the configuration before the end. The lamps that wait would no longer be reached.
 - Do put it there after the end. Otherwise a new board, or an erased one, starts with the old key and reaches no lamp.
@@ -507,6 +508,10 @@ configuration changes, or the flash is erased, the bridge forgets all its keys a
   of this network, or another network. It can't know the lamps of that one: if they have the same numbers, this bridge no longer reaches them. Import it first.
 - The add-on can't edit `secrets.yaml`, so it reminds you until you say that the bridge is flashed. The line is called `fastcon_mesh_key` as in our examples;
   yours may have another name. `mesh_key_kvno` can stay as it is.
+- **Do lights of lamp slots no longer work after that flash?** That was an error in the firmware up to 0.2.0-beta.6. Its lamp slot sensor then says
+  "light 30: its key 2 is not stored". New firmware prevents it, but can't repair it: the bridge no longer knows which key 2 was. If that lamp had moved to the
+  new key, call the bridge's action `fastcon_set_light_kvno` in Home Assistant with `light_ids: [30]` and `kvno: 1` (your `mesh_key_kvno`). The light and its
+  history stay. Don't do it for a lamp that had not moved. Do it before you change the key again: a new key can get the number 2. This was tested in simulation only.
 
 **Home Assistant's history keeps the actions that are sent, and the keys are in them.** A key reaches a bridge through an action, and Home Assistant's
 recorder writes every action into its database and its backups. To keep the keys out, add this to `configuration.yaml` and restart Home Assistant **before**

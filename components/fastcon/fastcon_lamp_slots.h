@@ -194,6 +194,7 @@ class FastconLampSlots : public Component,
   // The list changed: save it, and restart once it is saved if Home Assistant must read the lights again.
   void changed_(bool restart);
   void keys_loop_();
+  void keys_dropped_();
 
   FastconController *controller_{nullptr};
   text_sensor::TextSensor *status_sensor_{nullptr};

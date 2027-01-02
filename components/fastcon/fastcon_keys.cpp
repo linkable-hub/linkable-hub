@@ -452,6 +452,9 @@ void FastconController::keys_setup_() {
   if (st.yaml_kvno != this->yaml_kvno_ || yaml_key != this->yaml_key_) {
     // The YAML key changed since the ring was stored: the new build's key wins, the stored ring is replaced.
     ESP_LOGW(TAG, "mesh_key or mesh_key_kvno changed in YAML since the key ring was stored: using the YAML key");
+    for (const auto &slot : ring)
+      if (slot.key == this->yaml_key_)
+        this->keep_yaml_key_(ring, st.light_kvno, slot.kvno, st.yaml_kvno != this->yaml_kvno_);
     this->keys_dirty_ = true;
     this->publish_key_ring_();
     return;
@@ -469,6 +472,30 @@ void FastconController::keys_setup_() {
     ESP_LOGW(TAG, "Stored key %u is numbered below mesh_key_kvno %u: light IDs with no key number use key %u",
              (unsigned) this->base_kvno_(), (unsigned) this->yaml_kvno_, (unsigned) this->base_kvno_());
   this->publish_key_ring_();
+}
+
+// The new YAML key was in the stored ring already, as number `was`: the end of a key change. The lamps on it stay on it,
+// with the number they know it by. All other keys go, as with any new YAML key, but no number may come to mean another key
+// by that: a lamp slot would send under it. So the key gets the number of the YAML only if that was changed too (by hand),
+// and if it did not stand for another key. One record in flash has all of it, so a power cut leaves the old or the new one.
+void FastconController::keep_yaml_key_(const std::vector<KeySlot> &ring, const uint8_t *light_kvno, uint8_t was,
+                                       bool renumbered) {
+  const bool taken = std::any_of(ring.begin(), ring.end(), [&](const KeySlot &s) { return s.kvno == this->yaml_kvno_; });
+  const uint8_t kvno = renumbered && !taken ? this->yaml_kvno_ : was;
+  uint8_t base = was;
+  for (const auto &slot : ring)
+    base = std::min(base, slot.kvno);
+  this->key_ring_ = {KeySlot{kvno, this->yaml_key_}};
+  this->active_kvno_ = kvno;
+  this->dropped_kvno_.assign(256, 0);
+  this->dropped_kvno_[0] = base != was ? base : 0;
+  for (size_t id = 1; id < 256; id++) {
+    if (light_kvno[id] == was)
+      this->light_kvno_[id] = kvno;
+    else
+      this->dropped_kvno_[id] = light_kvno[id];
+  }
+  ESP_LOGI(TAG, "The YAML key was key %u here already: now key %u, and the lamps on it stay on it", (unsigned) was, (unsigned) kvno);
 }
 
 bool FastconController::keys_save_() {

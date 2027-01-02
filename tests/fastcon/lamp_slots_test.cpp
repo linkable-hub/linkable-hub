@@ -54,6 +54,8 @@ struct Bridge {
 
   struct Config {
     size_t count{4};
+    std::array<uint8_t, 4> key{0x11, 0x22, 0x33, 0x44};  // mesh_key and mesh_key_kvno
+    uint8_t kvno{1};
     std::vector<int> yaml{};                             // light IDs with a light in the YAML
     std::vector<std::pair<uint8_t, LampKind>> group{};   // lamps of a group light and its type
     bool yaml_device{false};
@@ -67,8 +69,8 @@ struct Bridge {
   std::vector<std::unique_ptr<Device>> other_devices;
   explicit Bridge(const Config &cfg) {
     App.reset();
-    c.set_mesh_key({0x11, 0x22, 0x33, 0x44});
-    c.set_mesh_key_kvno(1);
+    c.set_mesh_key(cfg.key);
+    c.set_mesh_key_kvno(cfg.kvno);
     c.set_repeats(1);
     c.set_pairing_sensor(&pairing);
     c.set_lamp_router(cfg.router);
@@ -922,6 +924,233 @@ static void test_missing_key_sends_nothing() {
   CHECK(command(b, five, lf, false) > 0);
 }
 
+// A key change as the app does it: lamp 5 moves to key 2, the old key is forgotten, then the bridge is flashed with the new
+// key in the YAML, and `mesh_key_kvno` stays 1.
+static Bridge::Config new_key(uint8_t kvno = 1) {
+  Bridge::Config cfg;
+  cfg.key = {0x55, 0x66, 0x77, 0x88};
+  cfg.kvno = kvno;
+  return cfg;
+}
+
+static void key_change(bool forget_old) {
+  wipe();
+  Bridge b;
+  b.slots.add_lamp(5, "Five", "rgbw", 0);
+  b.c.set_key(2, "55667788", true);
+  b.c.set_light_kvno({5}, 2);
+  if (forget_old) b.c.forget_key(1);
+  b.run(20000);
+  CHECK(b.c.has_key(1) != forget_old && b.slots.lamps()[0].kvno == 2);
+}
+
+// Whether the slot light of this lamp sends something.
+static bool works(Bridge &b, const std::string &name) {
+  auto *out = b.out(name);
+  if (out == nullptr) return false;
+  size_t i = 0;
+  while (b.outs[i].get() != out) i++;
+  auto *light = b.lights[i].get();
+  light->current_values.on = false;
+  out->write_state(light);  // the first one is what the light had before the start
+  return command(b, out, light, true) > 0;
+}
+
+static void test_flashed_with_the_new_key() {
+  for (bool forget_old : {true, false}) {
+    key_change(forget_old);
+    for (int boot = 0; boot < 3; boot++) {
+      Bridge b(new_key());
+      CHECK(!b.said("not stored"));
+      CHECK(works(b, "Five"));
+      CHECK(b.c.base_kvno() == 2);  // also if 1 is free: whatever is still noted with 1 was on the old key
+    }
+  }
+}
+
+static uint8_t slot_key(const Bridge &b, uint8_t id) {
+  for (const auto &l : b.slots.lamps())
+    if (l.light_id == id) return l.kvno;
+  return 255;
+}
+
+static const uint32_t RING = 0x6b657931;
+
+// Flashed before all lamps had moved, and with a key of another network in the bridge: those lamps are on keys that are gone.
+// Their lights send nothing, also where the number could be taken for the new key, and they never do by themselves.
+static void test_flashed_with_lamps_on_other_keys() {
+  enum What { PLAIN, CUT, CUT_LATER, NO_SAVE, LIST_BEHIND };
+  for (int what : {PLAIN, CUT, CUT_LATER, NO_SAVE, LIST_BEHIND}) {
+    wipe();
+    {
+      Bridge b;
+      b.slots.add_lamp(5, "Five", "rgbw", 0);
+      b.slots.add_lamp(6, "Base", "rgbw", 0);
+      b.slots.add_lamp(7, "Old", "rgbw", 1);
+      b.c.set_key(2, "55667788", true);
+      b.c.set_key(3, "99aabbcc", false);
+      b.slots.add_lamp(8, "Other", "rgbw", 3);
+      b.run(20000);
+      const auto list1 = g_flash()[COPY1], list2 = g_flash()[COPY2];
+      b.c.set_light_kvno({5}, 2);
+      b.run(20000);
+      if (what == LIST_BEHIND) { g_flash()[COPY1] = list1; g_flash()[COPY2] = list2; }
+    }
+    const auto ring = g_flash()[RING];
+    if (what == NO_SAVE) g_flash_fail() = true;
+    {
+      Bridge b(new_key());  // without a loop the ring is not written: a power cut right after the start
+      g_flash_fail() = false;
+      CHECK(slot_key(b, 5) == 2 && slot_key(b, 6) == 1 && slot_key(b, 7) == 1 && slot_key(b, 8) == 3);
+      CHECK(g_flash()[RING] == ring);
+      if (what == CUT_LATER) {  // the controller has written its ring, and the slots had no turn yet
+        g_now += 10;
+        b.c.loop();
+        CHECK(g_flash()[RING] != ring);
+      } else if (what != CUT) {
+        b.run(15000);
+      }
+    }
+    for (int boot = 0; boot < 3; boot++) {
+      Bridge b(new_key());
+      CHECK(works(b, "Five") && !works(b, "Base") && !works(b, "Old") && !works(b, "Other"));
+      CHECK(b.said("not stored"));
+      CHECK(b.c.active_kvno() == 2 && b.c.base_kvno() == 2 && !b.c.has_key(1) && !b.c.has_key(3));
+      b.run(15000);
+      CHECK(slot_key(b, 5) == 2 && slot_key(b, 6) == 1 && slot_key(b, 7) == 1 && slot_key(b, 8) == 3);
+    }
+    // The old configuration again: the key it has is not in the ring any more, so it starts anew, as before.
+    Bridge b;
+    CHECK(works(b, "Base") && works(b, "Old") && !works(b, "Five") && !works(b, "Other"));
+  }
+}
+
+// `mesh_key_kvno` changed by hand in the same flash. A free number is taken and the lamps follow; one of another key is not.
+static void test_flashed_with_another_number() {
+  for (uint8_t kvno : {2, 5}) {
+    key_change(true);
+    for (int boot = 0; boot < 2; boot++) {
+      Bridge b(new_key(kvno));
+      CHECK(works(b, "Five") && b.c.base_kvno() == kvno);
+      b.run(15000);
+      CHECK(slot_key(b, 5) == kvno);
+    }
+  }
+  wipe();
+  {
+    Bridge b;
+    b.c.set_key(2, "99aabbcc", false);
+    b.c.set_key(3, "55667788", true);
+    b.slots.add_lamp(5, "Five", "rgbw", 3);
+    b.slots.add_lamp(8, "Other", "rgbw", 2);
+    b.run(20000);
+  }
+  for (int boot = 0; boot < 2; boot++) {
+    Bridge b(new_key(2));
+    CHECK(b.c.base_kvno() == 3 && works(b, "Five") && !works(b, "Other"));
+    b.run(15000);
+  }
+}
+
+// Only the number changes: the lamps on that key follow, and one on another key doesn't, also if only the ring knows about it.
+static void test_only_the_number_changes() {
+  wipe();
+  {
+    Bridge b;
+    b.c.set_key(2, "55667788", false);
+    b.slots.add_lamp(5, "Five", "rgbw", 0);
+    b.slots.add_lamp(6, "Six", "rgbw", 1);
+    b.slots.add_lamp(8, "Other", "rgbw", 0);
+    b.run(20000);
+    const auto list1 = g_flash()[COPY1], list2 = g_flash()[COPY2];
+    b.c.set_light_kvno({8}, 2);
+    b.run(20000);
+    g_flash()[COPY1] = list1; g_flash()[COPY2] = list2;
+  }
+  for (int boot = 0; boot < 2; boot++) {
+    Bridge::Config cfg;
+    cfg.kvno = 5;
+    Bridge b(cfg);
+    CHECK(b.c.base_kvno() == 5 && works(b, "Five") && works(b, "Six") && !works(b, "Other") && slot_key(b, 8) == 2);
+    b.run(15000);
+  }
+}
+
+// A bridge that an older firmware has left with the new key as 1 and the lamp on 2. Nothing in it says which key 2 was, so the
+// lamp stays off until somebody says so: with the action, or with the number in the YAML.
+static void test_flashed_with_older_firmware() {
+  for (bool action : {true, false}) {
+    key_change(true);
+    g_flash().erase(RING);
+    {
+      Bridge b(new_key());  // as the older firmware did
+      b.slots.add_lamp(9, "Later", "rgbw", 1);
+      b.run(20000);
+    }
+    {
+      Bridge b(new_key());
+      CHECK(!works(b, "Five") && works(b, "Later") && b.said("light 5: its key 2 is not stored"));
+      b.run(15000);
+      CHECK(!works(b, "Five"));
+      if (action) {
+        b.c.set_light_kvno({5}, 1);
+        b.run(20000);
+        CHECK(works(b, "Five") && b.said("light 5: its key is stored again") && slot_key(b, 5) == 1);
+      }
+    }
+    for (int boot = 0; boot < 2; boot++) {
+      Bridge b(new_key(action ? 1 : 2));
+      CHECK(works(b, "Five") && works(b, "Later"));
+      b.run(15000);
+    }
+  }
+}
+
+// The ring is damaged or gone when the new key comes: nobody knows its number, so the lamp stays off.
+static void test_flashed_without_a_ring() {
+  for (bool gone : {true, false}) {
+    key_change(true);
+    if (gone) g_flash().erase(RING); else g_flash()[RING][10] ^= 1;
+    Bridge b(new_key());
+    CHECK(b.c.base_kvno() == 1 && !works(b, "Five") && slot_key(b, 5) == 2);
+  }
+}
+
+// A lamp with a light in the YAML too: the YAML's light is used, on the new key. Its entry in the list is left alone or waits.
+static void test_flashed_with_a_light_in_yaml() {
+  key_change(false);
+  {
+    Bridge b;
+    b.slots.add_lamp(6, "Six", "rgbw", 0);
+    b.run(20000);
+  }
+  auto cfg = new_key();
+  cfg.yaml = {5, 6};
+  {
+    Bridge b(cfg);
+    b.run(15000);
+    CHECK(b.c.light_kvno(5) == 2 && b.c.light_kvno(6) == 2 && b.shown().empty());
+  }
+  Bridge b(new_key());  // the light is out of the YAML again
+  CHECK(works(b, "Five") && !works(b, "Six"));
+
+  // The ring's number for the ID is the one of the lamp in the YAML, so the list keeps its own.
+  key_change(false);
+  cfg.yaml = {5};
+  auto old = cfg;
+  old.key = Bridge::Config{}.key;
+  {
+    Bridge o(old);
+    o.c.set_key(3, "99aabbcc", false);
+    o.c.set_light_kvno({5}, 3);
+    o.run(20000);
+    CHECK(slot_key(o, 5) == 2);
+  }
+  Bridge n(cfg);
+  n.run(15000);
+  CHECK(slot_key(n, 5) == 2);
+}
+
 // The number of a lamp that was removed and not reset: the bridge says that both would react.
 static void test_removed_number_again() {
   wipe();
@@ -1321,6 +1550,13 @@ int main() {
   test_state_after_restart();
   test_removed_sends_nothing();
   test_missing_key_sends_nothing();
+  test_flashed_with_the_new_key();
+  test_flashed_with_lamps_on_other_keys();
+  test_flashed_with_another_number();
+  test_only_the_number_changes();
+  test_flashed_with_older_firmware();
+  test_flashed_without_a_ring();
+  test_flashed_with_a_light_in_yaml();
   test_removed_number_again();
   test_restart_waits_for_update();
   test_restart_waits_for_deliveries();
