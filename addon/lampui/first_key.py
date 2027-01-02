@@ -73,7 +73,7 @@ class FirstKey:
         if begun:
             return begun
         if network_id is None:
-            network_id = networks.make(self.hub.bridge_keys.new_name(bridge))
+            network_id = networks.make(self.hub.bridge_keys.new_name())
             LOG.info("made a network with a new key")
         network = networks.get(network_id)
         if network is None or not network.key:

@@ -117,7 +117,7 @@ class AllowList(unittest.TestCase):
                                                "fastcon_lamp_report", "fastcon_effect", "lamp_show_pick", "lamp_show_stop", "light_show_stop",
                                                "lamp_show_pause", "lamp_show_resume", "lamp_show_list", "light_show_start", "light_show_pause", "light_show_resume", "light_show_list",
                                                "fastcon_pair_device", "fastcon_stop_pairing", "fastcon_clear_pairing", "fastcon_delivery_cancel", "fastcon_send_from",
-                                               "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore", "fastcon_slot_remove", "fastcon_slot_add", "fastcon_slot_list"})
+                                               "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore", "fastcon_slot_pair", "fastcon_slot_remove", "fastcon_slot_add", "fastcon_slot_list"})
         self.assertEqual(set(LIGHT_FIELDS), {"brightness", "white", "color_temp_kelvin", "rgb_color"})
 
     def test_only_what_exists(self):

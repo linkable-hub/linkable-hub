@@ -50,6 +50,7 @@ class Allowed:
     effects: frozenset = frozenset()     # (light, effect) for every effect a light offers itself
     areas: frozenset = frozenset()       # Home Assistant's own areas
     pair: tuple | None = None            # (action name prefix, lamp number, device ID) that may be paired right now
+    pair_name: str | None = None         # the name that this lamp gets in a lamp slot. None: it may not be paired into one
     force: bool = False                  # that lamp keeps its number, which the bridge has with another key
     offer: tuple | None = None           # (action name prefix, device ID) of the offered lamp the user has just answered
     slot: tuple | None = None            # (action name prefix, lamp number) of the lamp that the user has just removed
@@ -90,17 +91,19 @@ def _light_ids(v):
 
 NOBODY = "0" * 12            # no lamp has this device ID: the bridge lists who answers and pairs none
 PAIR = "fastcon_pair_device"
-SLOT_REMOVE, SLOT_ADD, SLOT_LIST = "fastcon_slot_remove", "fastcon_slot_add", "fastcon_slot_list"
+SLOT_PAIR, SLOT_REMOVE, SLOT_ADD, SLOT_LIST = "fastcon_slot_pair", "fastcon_slot_remove", "fastcon_slot_add", "fastcon_slot_list"
 SLOT_TYPES = ("rgbcw", "rgbw", "rgb", "cct", "dimmable")
 SLOT_NAME_MAX = 40           # bytes
 MINUTES_MAX = 1440           # an automatic run of a bridge
 OFFER_NAME_MAX = 64
 BRIDGE_NAME_MAX = 64
+# What a bridge refuses in the name of a lamp slot (UNSEEN in components/fastcon/fastcon_lamp_slots.cpp), and isprintable() lets through.
+UNSEEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]")
 
 
 def slot_name(v):
     """Whether a lamp slot takes this name."""
-    return type(v) is str and v == v.strip(" ") and v.isprintable() and 0 < len(v.encode("utf-8", "replace")) <= SLOT_NAME_MAX
+    return type(v) is str and v == v.strip(" ") and v.isprintable() and not UNSEEN.search(v) and 0 < len(v.encode("utf-8", "replace")) <= SLOT_NAME_MAX
 
 
 def bridge_name(v):
@@ -144,6 +147,8 @@ BRIDGE_ACTIONS = {
     SLOT_REMOVE: {"light_id": _int(1, 255)},
     # The bridge gets a removed lamp back in a lamp slot, and restarts. Sends nothing to the lamp. Needs Allowed.again too.
     SLOT_ADD: {"light_id": _int(1, 255), "name": slot_name, "light_type": lambda v: type(v) is str and v in SLOT_TYPES, "key_number": _int(0, 255)},
+    # Pairs the same one lamp as PAIR, and the bridge makes a light with this name for it. Needs Allowed.pair and Allowed.pair_name too.
+    SLOT_PAIR: {"light_id": _int(1, 255), "name": slot_name, "seconds": _int(10, 120), "device_id": _device_id, "force": lambda v: type(v) is bool},
     SLOT_LIST: {},               # the bridge tells what its lamp slots hold. Sends nothing to a lamp
 }
 # The same for the bridge's keys. These need Allowed.key too, or Allowed.first for the first key of a bridge.
@@ -254,9 +259,11 @@ def _check_bridge(call, allowed):
         if fields is not None:
             if set(call.data) != set(fields) or not all(ok(call.data[name]) for name, ok in fields.items()):
                 raise Refused("action fields")
-            if call.service == f"{prefix}_{PAIR}" and (prefix, call.data["light_id"], call.data["device_id"]) != allowed.pair:
+            if action in (PAIR, SLOT_PAIR) and (prefix, call.data["light_id"], call.data["device_id"]) != allowed.pair:
                 raise Refused("not the lamp the user has confirmed")
-            if action == PAIR and call.data["force"] is not (allowed.force and call.data["device_id"] != NOBODY):
+            if action == SLOT_PAIR and (call.data["device_id"] == NOBODY or call.data["name"] != allowed.pair_name):
+                raise Refused("not the name the user has confirmed")
+            if action in (PAIR, SLOT_PAIR) and call.data["force"] is not (allowed.force and call.data["device_id"] != NOBODY):
                 raise Refused("force")
             if action.startswith("fastcon_offer_") and (prefix, call.data["lamp"]) != allowed.offer:
                 raise Refused("not the lamp the user has answered")

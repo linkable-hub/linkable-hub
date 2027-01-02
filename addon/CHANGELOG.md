@@ -9,6 +9,7 @@ The short version, for the app. Everything, with the bridge firmware: [the full 
 - **Start with new lamps, without BRMesh:** a bridge without a key shows "Set up". One tap makes a network, and you go on to your first lamp. Needs new bridge firmware. Tested with made-up bridges only.
 
 **Better**
+- **A new lamp keeps the name you type** when its bridge has a free lamp slot. Tested with made-up bridges only.
 - **A bridge that is up to date says so.** "Update" is there only if there is a newer version. "Install from file" is for files of your own.
 - **Bridges with many lights need less memory right after a start.** A plain ESP32 with 23 lights and every option ran out of it. Needs new bridge firmware. Tested in simulation only.
 - **A lamp that gets power hours after its bridge started is found too:** the bridge keeps asking, about every 15 minutes. Needs new bridge firmware. Tested in simulation only.

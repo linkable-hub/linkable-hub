@@ -32,6 +32,7 @@ export function ending(s) {
     silent: "No answer. Is the bridge online?",
     refused: `The bridge refused: number ${n} is taken, or it is busy.`,
     connection: "No connection to Home Assistant. Nothing changed.",
+    name: `The bridge did not take the name “${s.name}”.`,
     quiet: "No answer. Nothing changed."}[s.why] || "Nothing changed."];
 }
 
@@ -66,15 +67,15 @@ export function pairPage(ctx, _, back = "#/lights") {
   const [title, text] = ending(s);
   const again = h("button", {type: "button", class: "primary", k: "again", disabled: form.busy, onclick: () => { form.number = s.state === "unknown" ? String(s.number) : ""; send("pair/stop", end); }},
     s.state === "done" ? "Pair another lamp" : "Try again");
-  const good = s.state === "done", slots = bridges.find(b => b.id === s.bridge)?.slots;
+  const good = s.state === "done", light = s.why !== "unsaved" && s.light;
   return {top, body: h("div", {class: "page"},
     card(null, h("div", {class: "head"}, icon(good ? "check" : s.state === "stopped" ? "stop" : "warn"), h("div", null, h("h2", null, title), h("p", null, where))), !good && h("p", null, text),
       good && rows([["Name", s.name], ["Lamp number", String(s.number)]]),
       s.why === "unsaved" && h("p", {class: "caution between"}, icon("warn"), `The app could not save it. Write down the number: ${s.number}.`),
       s.state === "unknown" && h("p", {class: "between"}, `To be sure, reset the lamp and pair it again with number ${s.number}.`),
       !good && again),
-    good && slots && s.why !== "unsaved" && card(null, h("p", null, `The bridge restarts. Then “Lamp ${s.number}” is under Lights.`), h("a", {class: "primary", href: "#/lights", k: "lights"}, "Lights")),
-    good && !(slots && s.why !== "unsaved") && card(null, h("h2", null, "One step is left"), h("p", null, "Add it in ESPHome, then flash the bridge."), s.why !== "unsaved" && h("button", {type: "button", class: "primary", k: "block", onclick: () => showBlock(act, s.network, s.number)}, "Lines for ESPHome")),
+    good && light && card(null, h("p", null, `The bridge restarts. Then “${light}” is under Lights.`), h("a", {class: "primary", href: "#/lights", k: "lights"}, "Lights")),
+    good && !light && card(null, h("h2", null, "One step is left"), h("p", null, "Add it in ESPHome, then flash the bridge."), s.why !== "unsaved" && h("button", {type: "button", class: "primary", k: "block", onclick: () => showBlock(act, s.network, s.number)}, "Lines for ESPHome")),
     good && h("button", {type: "button", class: "outlined", k: "again", disabled: form.busy, onclick: () => { form.number = ""; send("pair/stop", end); }}, "Pair another lamp"))};
 }
 

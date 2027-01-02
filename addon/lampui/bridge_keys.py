@@ -116,9 +116,10 @@ class BridgeKeys:
         async with self.lock:
             return await self._ask(bridge)
 
-    def new_name(self, bridge):
-        """For a new network that begins with this bridge."""
-        return self._name(self.hub.networks, bridge, None)
+    def new_name(self):
+        """For a new network that begins with a bridge: not that bridge's name, because others join it."""
+        taken = {n.name.lower() for n in self.hub.networks.all()}
+        return next(name for again in count(1) if (name := "Home" if again == 1 else f"Home {again}").lower() not in taken)
 
     def know(self, bridge, keys):
         """The bridge has told these keys, and all of them are saved."""

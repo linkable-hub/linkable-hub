@@ -14,7 +14,7 @@ import time
 
 from .calls import SLOT_ADD, SLOT_LIST, SLOT_REMOVE, SLOT_TYPES, Call, NotTaken, Refused, slot_name
 from .networks import NotSaved
-from .pairing import ACTIVE, Problem
+from .pairing import ACTIVE, Problem, bare
 from .world import SLOT_LIGHT, number_or_none
 
 SENSOR = "FastCon lamp slots"
@@ -33,8 +33,8 @@ def place(key):
 
 
 def _bare(name):
-    """A lamp's name without what the bridge leaves out for its light: device_name() in components/fastcon/fastcon_lamp_slots.cpp."""
-    return re.sub(r"(?<=.) +light$", "", name.strip(" "), flags=re.I).casefold()
+    """A lamp's name without what the bridge leaves out for its light."""
+    return bare(name).casefold()
 
 
 def in_slot(entity):

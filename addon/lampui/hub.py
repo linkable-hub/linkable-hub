@@ -12,7 +12,7 @@ import traceback
 import zlib
 from dataclasses import replace
 from datetime import datetime, timezone
-from itertools import zip_longest
+from itertools import count, zip_longest
 
 import aiohttp
 
@@ -24,7 +24,7 @@ from .history import EVENTS as MORE_EVENTS, History
 from .install import Install, PreviewInstall
 from .networks import Networks
 from .offers import Offers
-from .pairing import NO_KEY, Pairing, Problem, kind_text
+from .pairing import NO_KEY, Pairing, Problem, bare, kind_text
 from .picture import Picture
 from .rekey import Rekey
 from .removal import Removal
@@ -405,7 +405,7 @@ class Hub:
 
     async def call(self, call):
         """The only way out."""
-        check(call, replace(self.there().allowed(), pair=self.pairing.permit, force=self.pairing.force, offer=self.offers.permit, slot=self.removal.permit, again=self.removal.again, key=self.rekey.permit, first=self.first_key.permitted(), restart=self.restarting))
+        check(call, replace(self.there().allowed(), pair=self.pairing.permit, pair_name=self.pairing.permit_name, force=self.pairing.force, offer=self.offers.permit, slot=self.removal.permit, again=self.removal.again, key=self.rekey.permit, first=self.first_key.permitted(), restart=self.restarting))
         LOG.info("call %s.%s", call.domain, call.service)
         await self.history.sending(self.world, call, self._send(call))
 
@@ -1465,6 +1465,7 @@ class FixtureHub(Hub):
         self.pairs = 0
         self.playing = {}            # (bridge, kind of show) -> what it would play
         self.slots_left = {}         # (bridge, number) -> the lights that left a lamp slot
+        self.slot_lamps = {}         # light of a lamp slot -> device ID of the lamp that was paired into it here
         self.answers = raw.get("bridge_keys", {})    # bridge -> what it says when it is asked for its keys
         self.keys, self.key_lights = {}, {}          # bridge -> what it would have in its key ring, and which lamp is on which key
         self.first = {b for b in self.world.bridges if self.world.no_key(b)}
@@ -1516,7 +1517,7 @@ class FixtureHub(Hub):
             self._set(call.data["entity_id"], "off")
         elif call.domain == "script":
             await self._run_script(call.data["entity_id"])
-        elif call.service.endswith(("_fastcon_pair_device", "_fastcon_stop_pairing", "_fastcon_clear_pairing")):
+        elif call.service.endswith(("_fastcon_pair_device", f"_{calls.SLOT_PAIR}", "_fastcon_stop_pairing", "_fastcon_clear_pairing")):
             self._pair(call)
         elif call.service.endswith(("_fastcon_pairing_mode", "_fastcon_offer_accept", "_fastcon_offer_ignore")):
             self._offer(call)
@@ -1674,6 +1675,9 @@ class FixtureHub(Hub):
         """What a bridge would say in its pairing sensor."""
         bridge = next(b for b, p in self.world.prefix.items() if call.service.startswith(f"{p}_fastcon"))
         sensor = self.world.sensors[bridge].get("FastCon pairing")
+        named = call.data["name"] if call.service.endswith(f"_{calls.SLOT_PAIR}") else None
+        if named is not None and not self._slot_pair(bridge, call.data["light_id"], named, call.data["device_id"], sensor and self.world.states[sensor]["state"]):
+            return
         if not sensor:
             return
         self.pairs += 1
@@ -1694,29 +1698,84 @@ class FixtureHub(Hub):
                         return
                     entries = "".join(f"{number},{l['device_id']},{l['type']},{state};" if l["device_id"] == wanted else
                                       f"0,{l['device_id']},{l['type']},seen;" for l in self.offering)
+                    if state == "ok" and any(l["device_id"] == wanted for l in self.offering) and f"{self.world.prefix[bridge]}_{calls.SLOT_ADD}" in self.world.services:
+                        self._slot_paired(bridge, number, wanted, named)
                     self._set(sensor, f"on|{entries}{heard.format(len(self.offering))}")
-                if any(l["device_id"] == wanted for l in self.offering) and f"{self.world.prefix[bridge]}_{calls.SLOT_ADD}" in self.world.services:
-                    self._later(self._new_slot(bridge, number))
                 await asyncio.sleep(call.data["seconds"])
                 if turn == self.pairs:
                     self._set(sensor, f"off|{entries}{heard.format(len(self.offering))}")
             self._later(answers())
 
-    async def _new_slot(self, bridge, number):
+    def _slots_say(self, bridge, text, more=0):
+        """Its lamp slot sensor: how many are used, how many there are, and the last thing it did or refused."""
+        if sensor := self.world.sensors[bridge].get(removal.SENSOR):
+            used, slots = self._slot_count(bridge)
+            self._set(sensor, f"{used + more}/{slots}; {text}")
+
+    def _slot_count(self, bridge):
+        sensor = self.world.sensors[bridge].get(removal.SENSOR)
+        said = re.match(r"(\d+)/(\d+)", self.world.states[sensor]["state"] if sensor else "")
+        return (int(said[1]), int(said[2])) if said else (len(self._in_slots(bridge)), 20)
+
+    def _slot_names(self, bridge, but=None):
+        return {bare((self.world.lamps[i].get("sub_device") or {}).get("name") or "").lower() for i, _ in self._in_slots(bridge) if i != but}
+
+    def _slot_of(self, bridge, device_id):
+        """The light that this lamp has in a slot already. Only known for those that were paired here."""
+        return next((i for i, _ in self._in_slots(bridge) if self.slot_lamps.get(i) == device_id), None)
+
+    def _slot_pair(self, bridge, number, name, device_id, report):
+        """Whether it starts, in the order of pair_lamp() in components/fastcon/fastcon_lamp_slots.cpp."""
+        mine, (used, slots) = self._slot_of(bridge, device_id), self._slot_count(bridge)
+        holder = next((i for i, n in self._in_slots(bridge) if n == number and i != mine), None)
+        why = (f'light {number} is "{self.world.lamp_name(holder)}"; remove it first' if holder else
+               f"a light in the bridge's YAML has light ID {number}" if any(not removal.in_slot(self.world.every[i]) for i in self._lights_at(number, {bridge})) else
+               "the name is empty" if not name.strip(" ") else "the name is longer than 40 bytes" if len(name.encode()) > calls.SLOT_NAME_MAX else
+               "the name has characters that can't be seen" if not calls.slot_name(name.strip(" ")) else
+               "another lamp has this name" if bare(name).lower() in self._slot_names(bridge, mine) else
+               f"all {slots} lamp slots are in use" if not mine and used >= slots else
+               "the bridge is already pairing" if str(report).startswith("on|") else None)
+        self._slots_say(bridge, f"Pairing refused: {why}" if why else f'pairing light {number} "{name}"')
+        return not why
+
+    def _slot_paired(self, bridge, number, device_id, name):
+        """The bridge takes the paired lamp into a slot (fill_from_pairing_() in components/fastcon/fastcon_lamp_slots.cpp). name: None after fastcon_pair_device."""
+        mine, (used, slots) = self._slot_of(bridge, device_id), self._slot_count(bridge)
+        if any(not removal.in_slot(self.world.every[i]) for i in self._lights_at(number, {bridge})):
+            return                               # its light is the one in the configuration
+        if not mine and used >= slots:
+            return self._slots_say(bridge, f"A slot light for the paired lamp refused: light {number}: all {slots} lamp slots are in use")
+        if name is None or bare(name).lower() in self._slot_names(bridge, mine):
+            free = (f"Lamp {number}" + (f" ({n})" if n > 1 else "") for n in count(1))
+            name = self.world.lamp_name(mine) if mine else next(n for n in free if n.lower() not in self._slot_names(bridge))
+        self._slots_say(bridge, f'paired light {number} "{name}" as rgb; restarting soon', 0 if mine else 1)
+        self._later(self._new_slot(bridge, number, device_id, bare(name), mine))
+
+    async def _new_slot(self, bridge, number, device_id, name, mine):
         """A bridge with lamp slots restarts after a pairing, and then Home Assistant has a light for the lamp."""
         await asyncio.sleep(self.SLOT_RESTART_S)
         devices, entities, *rest = self.registry
         device, light = f"{bridge}-slot-{number}", f"light.{self.world.prefix[bridge]}_lamp_{number}"
+        if mine:                                 # it keeps its light, with the new name and number
+            own, uid = self.world.lamps[mine]["sub_device"]["id"], self.world.lamps[mine]["unique_id"].split("/")[1]
+            self.registry = ([{**d, "name": name} if d["id"] == own else d for d in devices], entities, *rest)
+            self.see_again()
+            self._slot_told(bridge, uid, number)
+            return
         if light in self.world.states:
             return
+        self.slot_lamps[light] = device_id
         at = datetime.now(timezone.utc).isoformat()
-        self.registry = ([*devices, {"id": device, "name": f"Lamp {number}", "name_by_user": None, "area_id": None, "via_device_id": bridge}],
+        self.registry = ([*devices, {"id": device, "name": name, "name_by_user": None, "area_id": None, "via_device_id": bridge}],
                          [*entities, {"entity_id": light, "original_name": world.SLOT_LIGHT, "name": None, "device_id": device, "area_id": None, "platform": "esphome", "disabled_by": None,
                                      "unique_id": f"{self.world.prefix[bridge]}/{number}/light/{world.SLOT_LIGHT}"}], *rest)
-        self.world.states[light] = {"entity_id": light, "state": "off", "attributes": {"friendly_name": f"Lamp {number}", "supported_color_modes": ["rgb"]},
+        self.world.states[light] = {"entity_id": light, "state": "off", "attributes": {"friendly_name": name, "supported_color_modes": ["rgb"]},
                                     "last_changed": at, "last_updated": at, "last_reported": at}
         self.see_again()
-        self.on_event("esphome.fastcon_light_entity", {"device_id": bridge, "name": world.SLOT_LIGHT, "object_id": "light", "sub_device": str(number), "group": "false", "light_ids": str(number)}, now_ms())
+        self._slot_told(bridge, number, number)
+
+    def _slot_told(self, bridge, uid, number):
+        self.on_event("esphome.fastcon_light_entity", {"device_id": bridge, "name": world.SLOT_LIGHT, "object_id": "light", "sub_device": str(uid), "group": "false", "light_ids": str(number)}, now_ms())
 
     async def _send_area(self, fields):
         LOG.info("preview, nothing is sent: area %s", json.dumps(fields))

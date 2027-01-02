@@ -338,7 +338,7 @@ Tested with made-up bridges only. It needs bridge firmware that works without a 
 
 For new lamps that were never in BRMesh. Such a bridge shows "No network" under Bridges. Tap **Set up**:
 
-- **New network:** the add-on makes a random key, saves it, and gives it to the bridge. Then it opens "Add light".
+- **New network:** the add-on makes one called "Home" ("Home 2" if there is one) with a random key, saves it, and gives it to the bridge. Then it opens "Add light".
 - **A saved network:** the bridge gets the key of that one. Choose this for a second bridge in the same home.
 - **I have BRMesh lamps:** opens [Import](#import). After that, tap "Set up" again and choose the imported network.
 
@@ -427,7 +427,8 @@ Not tried with a real lamp yet. It needs a bridge with the FastCon pairing actio
 3. Search, then switch the lamp on: it may answer only for a short time after that. The search lists the lamps that answer and pairs none.
 4. Turn the lamp off again. Pick it in the list, name it and confirm, then switch it on. Only that lamp is paired. A new network is saved only now, not by the search.
 5. Add the lamp to the bridge's configuration and flash it. Until then Home Assistant does not show the lamp.
-   A bridge with a free lamp slot needs neither: it restarts, and the lamp is under Lights as "Lamp" with its number.
+   A bridge with a free lamp slot needs neither: it restarts, and the lamp is under Lights with the name you typed (`fastcon_slot_pair`). Such a name has
+   at most 40 letters (fewer with accents or emoji), and no other lamp slot of the bridge may have it. The bridge leaves out "light" at the end. A bridge without that action calls it "Lamp" and its number.
 
 **A lamp in the list can be a neighbor's, or one already in use** whose power was off. The add-on marks those it knows and asks twice. To check,
 turn your lamp off and search again: if it is still in the list, it is not yours. If it is gone, that alone proves little, because a lamp may
@@ -663,7 +664,7 @@ Stop runs `script.garden_show_stop` (without a working one it ends the show scri
 ## What it may do
 
 It switches the bridges' lights, starts and stops the lamps' own effects from a fixed list, asks and identifies lamps, reads what the bridges know,
-tells a bridge to stop resending older commands and which of two linked bridges sends for a lamp, and plays, pauses or stops shows. It pairs the one lamp you have confirmed, and stops a pairing. By force (although the bridge knows its number with another key) only a
+tells a bridge to stop resending older commands and which of two linked bridges sends for a lamp, and plays, pauses or stops shows. It pairs the one lamp you have confirmed, with the name you confirmed if the bridge has a free lamp slot, and stops a pairing. By force (although the bridge knows its number with another key) only a
 lamp that you move to another key.
 While you change a key it tells a bridge the new key, which key a lamp has, and which key to forget. A bridge that says it has no key gets its first one when you set it up.
 Only exactly the call that such a step needs is let through.

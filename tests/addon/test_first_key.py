@@ -120,7 +120,7 @@ class Giving(Case):
         self.assertRegex(key, r"^(?!0{8})[0-9a-f]{8}$")
         self.assertEqual([c.data for c in hub.sent if "set_key" in c.service], [{"kvno": 1, "key_hex": key, "make_active": True}])
         self.assertEqual(([n.key.hex() for n in saved[0][0]], saved[0][1]), ([key], {NORTH: {"network": made, "has": False}}))      # saved before it was sent
-        self.assertEqual([n.name for n in hub.networks.all()], [hub.bridge_name(NORTH)])
+        self.assertEqual([n.name for n in hub.networks.all()], ["Home"])
         self.assertEqual(hub.view()["setups"], {})
         self.assertFalse(hub.view()["bridges"][0]["noKey"])
         self.assertTrue(hub.ring().startswith("active=1 keys=1 "))
@@ -152,6 +152,13 @@ class Giving(Case):
         hub = self.home((NORTH, SOUTH))
         with mock.patch("lampui.networks.secrets.token_bytes", side_effect=[bytes(4), bytes.fromhex(KEY), b"\1" * 4, bytes.fromhex(KEY), bytes.fromhex(OTHER), b"\2" * 4]):
             self.assertEqual([self.key(hub, await hub.first_key.give(b, None)) for b in (NORTH, SOUTH)], [KEY, OTHER])
+        self.assertEqual([n.name for n in hub.networks.all()], ["Home", "Home 2"])
+
+    async def test_a_name_that_is_taken(self):
+        hub = self.home()
+        for name in ("HOME", "Home 2"):
+            hub.networks.add(name, None, [])
+        self.assertEqual(hub.networks.get(await hub.first_key.give(NORTH, None)).name, "Home 3")
 
     async def test_what_is_lost_on_the_way(self):
         """Whatever is lost, and also after a restart of the add-on: the same key, and one network."""
@@ -386,8 +393,7 @@ class After(Case):
     async def test_a_lamp_without_a_flash(self):
         hub = self.home()
         made = await hub.first_key.give(NORTH, None)
-        bridge = hub.view()["pair"]["bridges"][0]
-        self.assertEqual((bridge["problem"], bridge["slots"]), (None, True))
+        self.assertIsNone(hub.view()["pair"]["bridges"][0]["problem"])
         session = hub.pairing.search(NORTH, made, 1)
         await test_addon.until(lambda: session.lamps)
         device = next(iter(session.lamps))
@@ -395,15 +401,8 @@ class After(Case):
         await test_addon.until(lambda: session.state == "done")
         self.assertEqual([(l.number, l.name) for l in hub.networks.get(made).lamps], [(1, "Oak")])
         await test_addon.until(lambda: hub.view()["lamps"])
-        self.assertEqual([l["name"] for l in hub.view()["lamps"]], ["Lamp 1"])
-        self.assertEqual({re.sub(r".*fastcon_", "", c.service) for c, _ in hub.seen} - {"clear_pairing", "pair_device", "stop_pairing"}, {"set_key"})
-
-    async def test_full_slots_and_none(self):
-        for slots, text, can in ((True, "20/20", False), (True, "19/20", True), (True, "unknown", True), (False, None, False)):
-            raw = new_home(test_addon.FIXTURE, slots=slots)
-            for s in raw["states"]:
-                s.update(state=text) if s["entity_id"] == "sensor.north_slots" else None
-            self.assertIs(Home(Networks(), raw).view()["pair"]["bridges"][0]["slots"], can, text)
+        self.assertEqual([l["name"] for l in hub.view()["lamps"]], ["Oak"])
+        self.assertEqual({re.sub(r".*fastcon_", "", c.service) for c, _ in hub.seen} - {"clear_pairing", "pair_device", "stop_pairing"}, {"set_key", "slot_pair"})
 
     async def test_nobody_is_told_to_put_it_into_the_configuration(self):
         """After a key change, a bridge with the key in its configuration has to be flashed. This one keeps it itself."""
