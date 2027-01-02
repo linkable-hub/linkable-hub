@@ -252,6 +252,32 @@ class Taking(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([(n["name"], n["what"]) for n in (await self.take(hub))["networks"]], [("North bridge, key 1", "new"), ("Garden", "saved")])
             self.assertEqual(hub.store["typed"], {})
 
+    async def test_a_typed_key_is_not_forgotten_after_an_answer(self):
+        """The bridge has told its key before, or the key belongs to another network by now."""
+        oak, porch = Lamp(1, "Oak", bridge=NORTH), Lamp(3, "Porch", bridge=NORTH)
+        hub = home({b: says((1, KEY, ())) for b in (NORTH, SOUTH)}, lights=(OAK, PORCH, GATE))
+        self.typed(hub, OTHER, oak, porch)
+        await self.take(hub, SOUTH)
+        self.assertEqual(await self.take(hub), {"networks": [{"name": "BLE Bridge South", "what": "saved", "lamps": 2}], "unclear": 0, "reserved": 0, "other": ["Garden"]})
+        self.assertEqual(self.offered(hub), [NORTH])
+        hub = home()                                                                       # two wrong ones at one bridge
+        garden = self.typed(hub, OTHER, oak)
+        self.typed(hub, "0badf00d", porch, name="Shed")
+        self.assertEqual((await self.take(hub))["ask"]["new"], True)
+        self.assertEqual((await self.take(hub, k1=garden))["other"], ["Shed"])
+        self.assertIn(NORTH, self.offered(hub))
+        hub = home()                                                                       # typed after the bridge was asked
+        await self.take(hub)
+        self.assertNotIn(NORTH, self.offered(hub))
+        self.typed(hub, OTHER, Lamp(5, "Hedge", bridge=NORTH))
+        self.assertIn(NORTH, self.offered(hub))
+
+    async def test_a_typed_key_that_the_linked_bridge_has(self):
+        hub = home({NORTH: says((1, KEY, ())), SOUTH: says((1, OTHER, ()))}, linked=True)
+        self.typed(hub, OTHER, Lamp(1, "Plum"))
+        self.assertEqual([n["what"] for n in (await self.take(hub))["networks"]], ["new"])                        # it is right, so no question
+        self.assertEqual((self.saved(hub)[0], hub.store["typed"]), (("Garden", OTHER, [(1, "Plum")]), {}))
+
     async def test_a_network_of_another_bridge_is_not_asked_about(self):
         hub = home()
         hub.networks.add("Garden", None, [Lamp(4, "Gate", bridge=SOUTH)])

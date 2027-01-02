@@ -63,9 +63,10 @@ class BridgeKeys:
         networks, said = self.hub.networks, self.hub.store["keyed"].get(bridge)
         if said and any(a and b and a != b for a, b in zip(said["firmware"], self._firmware(bridge))):
             return False                         # flashed since then, maybe with another key
-        mine = [networks.get(i) for i in said["networks"]] if said else [n for n in networks.all() if self._of(n, {bridge})]
-        if not said and any(n.id in self.hub.store["typed"] for n in mine):
+        near = [n for n in networks.all() if self._of(n, {bridge})]
+        if any(n.id in self.hub.store["typed"] for n in near):
             return False                         # a typed key can be wrong
+        mine = [networks.get(i) for i in said["networks"]] if said else near
         return bool(mine) and all(n and n.key for n in mine) and not self._missing(bridge, mine) - set(said["left"] if said else ())
 
     def _firmware(self, bridge):
@@ -160,7 +161,8 @@ class BridgeKeys:
         LOG.info("a bridge told its keys: %d networks were added, %d got their key, %d lamps were added", *(sum(d["what"] == w for d in done) for w in ("new", "filled")),
                  sum(d["lamps"] for d in done))
         unclear |= self._missing(bridge, [networks.by_key(k.key) for k in keys]) - reserved         # the bridge did not say which key these are on
-        return {"networks": done, "unclear": len(unclear), "reserved": len(reserved)}
+        other = [n.name for n in networks.all() if n.id in hub.store["typed"] and self._of(n, {bridge})]           # typed, and not a key of this bridge
+        return {"networks": done, "unclear": len(unclear), "reserved": len(reserved), **({"other": other} if other else {})}
 
     @staticmethod
     def _near(bridge, told):
