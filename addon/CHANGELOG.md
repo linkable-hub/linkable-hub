@@ -2,6 +2,15 @@
 
 The short version, for the app. Everything, with the bridge firmware: [the full changelog](https://github.com/linkable-hub/linkable-hub/blob/beta/CHANGELOG.md).
 
+## 0.2.0-beta.12
+
+**New**
+- **Install a bridge from a web page:** [install.linkablehub.com](https://install.linkablehub.com). No ESPHome, no YAML. New, can have faults.
+- **Automatic pairing for 5 minutes:** a bridge's page has Never, Ask first and Automatic. Automatic shows the time left, with Stop and Start again. It can't be without an end any more.
+
+**Better**
+- **The config file names its version.** If something wasn't imported because it is different here, the page says what, with a way to use the file's.
+
 ## 0.2.0-beta.11
 
 **Better**
