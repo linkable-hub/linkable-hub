@@ -63,7 +63,10 @@ async def post_key_save(request):
     networks = _saved(request, data["network"])
     if type(data["key"]) is not str or not re.fullmatch(r"[0-9a-fA-F]{8}", data["key"]):
         raise BadRequest("A key has 8 hex digits.")
+    store, new = request.app[HUB].store, not networks.get(data["network"]).key
     networks.keep_key(bytes.fromhex(data["key"]), network_id=data["network"])
+    if new:
+        store["typed"][data["network"]], store.dirty = 1, True
     LOG.info("saved a key that was typed")
     return web.json_response({"done": 1})
 

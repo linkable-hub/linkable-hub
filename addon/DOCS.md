@@ -325,6 +325,7 @@ If you set up a bridge in ESPHome, its key is in the bridge already. **Get the k
 
 - A saved network has that key: it gets the lamps it does not have yet.
 - A saved network of this bridge has no key: it gets this one, and the lamps it does not have yet. If it isn't clear which network that is, the page asks.
+- You typed the key of a saved network of this bridge, and it is another one: the page says so, and replaces it only if you choose that.
 - Else there is a new network with the bridge's name and the lamps the add-on knows from its lights. A linked bridge with the same key adds its lamps to it.
 - The bridge has several keys: each gets its own network. A lamp whose key the bridge does not know is left out.
 
@@ -334,7 +335,7 @@ If the add-on can't tell whether a bridge has the old key or that of another net
 and tap "Done" for that bridge. Don't replace its key.
 
 Nothing is sent to a lamp. The add-on asks only when you tap, and not while a key is being changed or this bridge pairs or is being updated.
-The button is gone once the key and the lamps are saved. It comes back when the bridge has new lamps or was flashed: the key may be another one then.
+The button is gone once the key and the lamps are saved; a typed key counts only when a bridge has told the same one. It comes back when the bridge has new lamps or was flashed: the key may be another one then.
 
 Anyone who can call ESPHome actions in Home Assistant can read the key this way, with or without this add-on: treat it like the Wi-Fi password in a
 router's settings. Set an [API encryption key](https://esphome.io/components/api/) in ESPHome, or the key is readable on your network when it is asked for.

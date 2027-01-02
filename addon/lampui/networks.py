@@ -543,6 +543,10 @@ class Networks:
         self._change(network, key=key)
         return network_id
 
+    def correct_key(self, network_id, key):
+        """A bridge told another key than the one that was typed here, and the user chose to have that one."""
+        self._change(self._still(network_id), key=key)
+
     def check_room(self):
         if len(self._networks) >= MAX_NETWORKS:
             raise NotSaved(f"At most {MAX_NETWORKS} networks.")
