@@ -933,6 +933,16 @@ class Browser(unittest.TestCase):
         expect(row.locator("dd")).to_have_text("Never")
         self.assertEqual([s["mode"] for s in self.sent("offer/mode")], ["auto", "auto", "never"])
 
+    def test_stop_goes_back_to_what_comes_after_it(self):
+        """Also if that is automatic without an end, of older firmware: then it asks first."""
+        for says in ("timed:ask|", "timed:auto|"):
+            with self.subTest(says):
+                self.offers(says)
+                page = self.open("#/bridge/dev-north")
+                page.get_by_role("button", name="Stop", exact=True).click()
+                expect(page.locator(".settings .rows > div", has_text="New lamps").locator("dd")).to_have_text("Ask first")
+                self.assertEqual(self.sent("offer/mode")[-1]["mode"], "ask")
+
     def test_automatic_pairing_that_was_not_started_here(self):
         self.offers("timed:ask|")
         page = self.open("#/bridge/dev-north")
