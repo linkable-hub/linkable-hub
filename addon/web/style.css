@@ -32,6 +32,7 @@ h1:focus { outline: none; }
 .top { display: flex; align-items: center; gap: 4px; min-height: 60px; }
 .top h1 { flex: 1; font-size: 22px; font-weight: 500; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icon-button { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 24px; flex: none; }
+.top h1.name { font-size: 18px; }
 .top > .icon-button { width: 44px; }
 .icon-button:hover:not(:disabled) { background: var(--groove); }
 .icon-button[aria-expanded=true] { color: var(--main); }
@@ -191,11 +192,16 @@ input[type=range]::-moz-range-thumb { width: 4px; height: 32px; border-radius: 6
 
 .shows, .bridges { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 370px), 1fr)); }
 .bridges { align-items: start; }
-.bridge { padding: 8px 14px; }
-.bridge .head { margin: 0; gap: 8px; }
+.bridge { position: relative; padding: 8px 14px; }
+.bridge h2 a::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+.bridge h2 a:focus-visible { outline: none; }
+.bridge h2 a:focus-visible::after { outline: 3px solid var(--second); }
+.bridge > a.todo { position: relative; z-index: 1; }
+.bridge .head { margin: 0; gap: 8px; min-height: 48px; }
+.bridge .head > .icon { width: 20px; height: 20px; color: var(--quiet); flex: none; }
 .bridge .head .about { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .bridge h2 { overflow-wrap: anywhere; }
-.bridge .wave { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.wave { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .bridge .rows > div { grid-template-columns: 136px minmax(0, 1fr); min-height: 28px; padding: 2px 0; font-size: 14px; }
 .bridge .rows dd.quiet { font-size: 14px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; flex: none; }
@@ -210,8 +216,18 @@ input[type=range]::-moz-range-thumb { width: 4px; height: 32px; border-radius: 6
 .todo .icon { width: 18px; height: 18px; }
 .todo .plain { color: inherit; text-decoration: underline; }
 .todo b { flex: none; font-weight: 500; text-decoration: underline; }
-.setting { display: grid; grid-template-columns: 136px minmax(0, 1fr) auto; align-items: center; font-size: 14px; }
-.setting .plain { margin-right: -12px; }
+.todos { display: grid; gap: 8px; }
+.todos .todo { margin: 0; }
+.settings .rows > div, .firmware .rows > div { min-height: 44px; }
+.one-bridge .card:not(.folded) .rows > div { grid-template-columns: 92px minmax(0, 1fr) auto; }
+.settings .links .icon { fill: none; }
+.settings .line { margin-bottom: 4px; }
+.folded .head { margin: 0; min-height: 32px; }
+.folded .head h2 { flex: 1; }
+.to-lights a { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.to-lights a > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.to-lights .icon { width: 20px; height: 20px; color: var(--quiet); flex: none; }
+.to { display: flex; align-items: center; min-height: 44px; color: var(--main); font-weight: 500; }
 .tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
 .tile { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 56px; padding: 6px 4px; border-radius: 12px; background: var(--card); font-size: 13px; font-weight: 500; text-align: center; }
 .tile .icon { color: var(--main); }
@@ -490,7 +506,6 @@ a.outlined, label.outlined { display: inline-flex; align-items: center; }
 .found { display: grid; gap: 8px; }
 .found .head { margin: 0; }
 .found .go h3 { font-size: 16px; }
-.bridge .plain.bad { margin: 6px 0 -6px -12px; }
 .config { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin-top: 10px; padding: 4px 4px 0; border-top: 1px solid var(--line); }
 .config h2 { flex: 1 0 auto; font-size: 15px; color: var(--quiet); }
 .plain.quiet { color: var(--quiet); }

@@ -49,9 +49,9 @@ export function groupsPage({view, act, render}) {
     body: groups.length ? h("ul", {class: "cards"}, groups.map(one)) : h("p", {class: "empty"}, "No groups yet. Make them in ESPHome (light_ids).")};
 }
 
-export function groupPage(ctx, group) {
+export function groupPage(ctx, group, back = "#/groups") {
   const {view, act, hold} = ctx, fact = facts(group, view, act);
-  return {top: topBar(group.name, {back: "#/groups"}), body: h("div", {class: "page"},
+  return {top: topBar(group.name, {back}), body: h("div", {class: "page"},
     nowCard(ctx, group, {chips: [confirmed(view, group)], ask: "Ask its lamps", identify: "Identify (they blink)"}),
     controls([group.id], group.modes, group.shown, {act, hold}),
     card(null, h("h2", null, "Its lamps"), members(view, group)),

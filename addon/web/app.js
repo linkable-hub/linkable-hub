@@ -9,6 +9,7 @@ import {effectsPage} from "./effects.js";
 import {forgetColors, lampPage, severalPage} from "./lamp.js";
 import {leaveOrder, orderPage, showsPage, tickShows} from "./shows.js";
 import {bridgesPage} from "./bridges.js";
+import {bridgePage} from "./bridge.js";
 import {networksPage} from "./networks.js";
 import {exportPage, forgetConfig, importPage} from "./config.js";
 import {forgetKey, networkPage} from "./network.js";
@@ -200,7 +201,9 @@ function route() {
     const [href, , title] = NAV.find(([to]) => to === `#/${name}`) || NAV[0];
     return [() => nothingAdded(title), "", href];
   }
+  const bridge = name === "lamp" && from && view?.bridges?.some(b => encodeURIComponent(b.id) === from);      // came from a bridge's page
   const group = name === "lamp" && view?.lamps?.find(l => l.id === lamp && l.kind === "group");
+  if (bridge) return [context => (group ? groupPage(context, group, `#/bridge/${from}`) : lampPage(context, lamp, `#/bridge/${from}`)), lamp, "#/bridges"];
   if (group) return [context => groupPage(context, group), lamp, "#/groups"];
   const parent = name === "lamp" && from && view?.lamps?.find(l => l.kind === "group" && encodeURIComponent(l.id) === from);
   if (parent) return [context => lampPage(context, lamp, `#/lamp/${from}`), lamp, "#/groups"];
@@ -210,6 +213,7 @@ function route() {
   if (name === "pair") return [context => pairPage(context, "", "#/networks"), "", "#/bridges"];
   if (name === "export" || name === "start-over") return [exportPage, "", "#/bridges"];      // the second ones are old addresses
   if (name === "import" || name === "restore") return [importPage, "", "#/bridges"];
+  if (name === "bridge") return [bridgePage, lamp, "#/bridges"];
   if (name === "update") return [updatePage, lamp, "#/bridges"];
   if (name === "effects") return [effectsPage, "", "#/effects"];
   return name === "lamp" ? [lampPage, lamp, "#/lights"] : name === "several" ? [severalPage, "", "#/lights"] : name === "same" ? [samePage, "", "#/lights"] : name === "shows" ? [showsPage, "", "#/shows"]
@@ -361,7 +365,7 @@ addEventListener("hashchange", () => {
   forgetColors();
   say("");
   render();
-  scrollTo(0, here.startsWith("#/lamp/") ? 0 : places[here] || 0);
+  scrollTo(0, /^#\/(lamp|bridge)\//.test(here) ? 0 : places[here] || 0);
   app.querySelector("h1")?.focus({preventScroll: true});
 });
 addEventListener("resize", () => render());

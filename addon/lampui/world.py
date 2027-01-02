@@ -196,6 +196,7 @@ class World:
         self.lamps = {}              # entity id -> registry entry
         self.removed = {}            # the same of the lights that the user has removed: nothing shows or commands them, but their numbers are not free
         self.sensors = {}            # device id -> {original name: entity id}
+        self.buttons = {}            # device id -> [(original name, entity id)] of its own buttons
         self.bluetooth = {}          # entity id -> unique ID, of the lamps the add-on reaches with this computer's Bluetooth
         self.lights_of = {}          # device id -> its lights
         self.twins = None            # which lights are the same lamp (pair_up). None: nobody has looked yet, every light stands for itself
@@ -256,6 +257,8 @@ class World:
                 self.lamps[entity["entity_id"]] = entity
             else:
                 self.sensors[entity["device_id"]][entity.get("original_name")] = entity["entity_id"]
+                if entity["entity_id"].startswith("button."):
+                    self.buttons.setdefault(entity["device_id"], []).append((entity.get("original_name"), entity["entity_id"]))
 
     def _is_added(self, bridge, added):
         """The lights of this computer's Bluetooth are the add-on's own, because the user turned that on: they count until the user removes them."""
@@ -284,9 +287,9 @@ class World:
         """Home Assistant has this bridge, and the user has not added it: it is only shown as found. No lamp, no action and no event of it counts."""
         own = self.own_radio(bridge)
         lamps = [i for i, l in self.lamps.items() if l["device_id"] == bridge]
-        sensors = self.sensors.pop(bridge)
+        sensors, buttons = self.sensors.pop(bridge), self.buttons.pop(bridge, ())
         self.found[bridge] = {"device": self.bridges.pop(bridge), "bluetooth": own, "lamps": len(lamps), "role": self._role(bridge),
-                              "entities": [*sensors.values(), *lamps]}
+                              "entities": [*sensors.values(), *(e for _, e in buttons), *lamps]}
         for i in lamps:
             del self.lamps[i]
             self.bluetooth.pop(i, None)
@@ -466,19 +469,37 @@ class World:
         return Allowed(frozenset(self.lamps), frozenset(self.prefix.values()),
                        frozenset(scripts | ({stop} if stop else set())), self.services, frozenset(scripts),
                        frozenset((i, name) for i in self.lamps for name in self.own_effects(i)), frozenset(self.areas),
-                       devices=frozenset((i, self.lamps[i]["sub_device"]["id"]) for i in self.lamps if self.is_its_device(i)))
+                       devices=frozenset((i, self.lamps[i]["sub_device"]["id"]) for i in self.lamps if self.is_its_device(i)),
+                       bridges=frozenset(self.bridges), named=frozenset(b for b in self.bridges if not self.own_radio(b)))
 
     def relevant(self, entity_id):
         return entity_id in self.lamps or entity_id in self.removed or entity_id in self.watched_sensors() or entity_id in self.found_entities or self._own_script(entity_id) is not None
 
     def watched_sensors(self):
-        return {e for sensors in self.sensors.values() for e in sensors.values()}
+        return {e for sensors in self.sensors.values() for e in sensors.values()} | {e for buttons in self.buttons.values() for _, e in buttons}
 
     # -- bridges -------------------------------------------------------------------------------------------------------
 
     def bridge_name(self, device_id):
         device = self.bridges[device_id]
         return device.get("name_by_user") or device.get("name") or "Bridge"
+
+    def set_bridge(self, device_id, field, value):
+        """What Home Assistant has just taken, as for set_area()."""
+        self.bridges[device_id][field] = value
+
+    def restart_button(self, device_id):
+        """The entity ID of the button that restarts this bridge, if there is surely just one. ESPHome's buttons for a factory reset and for the safe mode
+        have the same device class: they have another icon and never this name."""
+        if device_id not in self.bridges or self.own_radio(device_id):
+            return None
+        found = [e for name, e in self.buttons.get(device_id, ()) if self._restarts(name, (self.states.get(e) or {}).get("attributes", {}))]
+        return found[0] if len(found) == 1 else None
+
+    def _restarts(self, name, attributes):
+        words = set(re.findall(r"[a-z]+", str(name or "").lower()))
+        return attributes.get("device_class") == "restart" and attributes.get("icon") in (None, "mdi:restart") and bool(words & {"restart", "reboot"}) \
+            and not words & {"factory", "reset", "safe", "mode", "erase", "wipe", "clear", "default", "defaults"}
 
     def apart(self, device_id):
         """{"names": of the bridges that the user has not added and that can be the other end of this one's link, "sure": whether it is that one}, or None."""
@@ -581,7 +602,7 @@ class World:
             other = self.partner(device_id)
             link = {
                 "up": None if up is None else up == "on",
-                "to": self.bridge_name(other) if other else None, "apart": self.apart(device_id),
+                "to": self.bridge_name(other) if other else None, "toId": other, "apart": self.apart(device_id),
                 "rssi": number_or_none(self._sensor(device_id, "Bridge link RSSI")[0]),
                 "heardAt": round(at - seconds * 1000) if at is not None and seconds is not None else None,
                 "sent": number_or_none(self._sensor(device_id, "Bridge link messages sent")[0]),
@@ -597,6 +618,9 @@ class World:
             "lamps": sum(l["device_id"] == device_id for l in self.lamps.values()),
             "actions": "bluetooth" if own_radio else self.prefix.get(device_id), "bluetooth": own_radio,
             "freeActions": [] if own_radio or device_id in self.prefix else self.free_prefixes,
+            # named: what the user has called it, if that is not the name it came with
+            "named": text_or_none(device.get("name_by_user")), "original": str(device.get("name") or "Bridge"), "area": self.areas.get(device.get("area_id")),
+            "areaId": device.get("area_id") if device.get("area_id") in self.areas else None, "restart": self.restart_button(device_id) is not None,
         }
 
     @staticmethod
@@ -1201,4 +1225,5 @@ class World:
     @classmethod
     def _blank_bridge(cls, device_id):
         return {"id": device_id, "name": "Bridge", "online": None, "reportAt": None, "model": None, "esphome": None, "built": None,
-                "firmware": cls.firmware(), "wifi": None, "link": None, "lamps": 0, "actions": None, "bluetooth": False, "freeActions": []}
+                "firmware": cls.firmware(), "wifi": None, "link": None, "lamps": 0, "actions": None, "bluetooth": False, "freeActions": [],
+                "named": None, "original": "Bridge", "area": None, "areaId": None, "restart": False}

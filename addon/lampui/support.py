@@ -194,10 +194,10 @@ REASONS = {"no_reply": "no reply", "no_readback": "this lamp cannot be read back
 WAYS = {"first": "the best one at the start", "offline": "the other one is not reachable", "silent": "no answer through the other one",
         "unheard": "not heard through the other one for a while", "signal": "a stronger signal", "pinned": "chosen by the user"}
 ONE_LAMP = {"network": "same saved network and number", "link": "linked bridges, same number", "user": "the user said so"}
-SKIPPED = {"way": "changes of the bridge that is used", "same": "words of the user about lamps", "state": "changes of lights", "light": "light commands", "act": "actions of bridges", "effect": "effects", "area": "changes of an area", "log": "lines of the add-on's log", "error": "errors of the page"}
+SKIPPED = {"way": "changes of the bridge that is used", "same": "words of the user about lamps", "state": "changes of lights", "light": "light commands", "act": "actions of bridges", "effect": "effects", "area": "changes of an area", "setting": "changes of a bridge", "log": "lines of the add-on's log", "error": "errors of the page"}
 
 
-SENT = ("light", "act", "effect", "area", "script")      # the last two values of these are the result and the time it took
+SENT = ("light", "act", "effect", "area", "setting", "script")      # the last two values of these are the result and the time it took
 
 
 def effect_name(preset, speed):
@@ -239,6 +239,9 @@ def line(kind, v, labels):
         return f"The user about {labels.with_bridge(v[0])} and {labels.with_bridge(v[1])}: {said}"
     if kind == "area":
         return f"{bridge(v[0])} {labels.some_lights([v[1]])}: the area in Home Assistant was set: {_result(v[2], v[3])}"
+    if kind == "setting":
+        what = {"name_by_user": "the name in Home Assistant was set", "area_id": "the area in Home Assistant was set", "restart": "asked to restart"}[v[1]]
+        return f"{bridge(v[0])}: {what}: {_result(v[2], v[3])}"
     if kind == "script":
         what = "The script that stops shows" if v[0] == "stop" else "A show script of the user" if v[0] == "own" else f"The show script for \"{v[0].replace('_', ' ')}\""
         return f"{what} was {'started' if v[1] else 'stopped'}: {_result(v[2], v[3])}"

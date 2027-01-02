@@ -6,6 +6,7 @@ What is not described here cannot be sent: no raw frames, no stored lamp setting
 Pairing is there for one lamp at a time: the one the user has confirmed (Allowed.pair), never "any lamp". With force only for a lamp that
 gets the new key of its network and keeps its number (Allowed.force).
 Keys of a bridge change only while the user changes the key of a network: each such call must be the one that rekey.py is making (Allowed.key).
+A button is pressed only to restart a bridge, and only the one that the user is restarting right now (Allowed.restart).
 No call gets an answer, but one: GET_KEYS, which goes through check_ask() and only for the bridge that the user is asking right now (Allowed.ask).
 """
 import re
@@ -54,15 +55,26 @@ class Allowed:
     again: Call | None = None            # the one call that may bring a removed lamp back into its lamp slot right now
     devices: frozenset = frozenset()     # (light, its own device) for every light whose area Home Assistant keeps at that device; never a bridge
     key: Call | None = field(default=None, repr=False)      # the one call about keys that may be made right now
+    bridges: frozenset = frozenset()     # devices of the bridges that the user has added
+    named: frozenset = frozenset()       # those of them that may get another name: not this computer's own Bluetooth
+    restart: str | None = None           # the restart button that may be pressed right now
     ask: str | None = None               # action name prefix of the bridge that may be asked for its keys right now
 
 
 @dataclass(frozen=True)
 class AreaChange:
-    """The only thing the add-on may change in Home Assistant's registry: which area a light is in, or the lamp's own device
+    """One of the two things the add-on may change in Home Assistant's registry: which area a light is in, or the lamp's own device
     if the light has no name of its own. None: no area of its own."""
     entity_id: str
     area_id: str | None
+
+
+@dataclass(frozen=True)
+class BridgeChange:
+    """The other one: the name that the user gives to a bridge (None: the one it came with), or the area of its device (None: none)."""
+    device_id: str
+    field: str                   # "name_by_user" or "area_id"
+    value: str | None
 
 
 def _int(low, high):
@@ -81,11 +93,17 @@ SLOT_TYPES = ("rgbcw", "rgbw", "rgb", "cct", "dimmable")
 SLOT_NAME_MAX = 40           # bytes
 MINUTES_MAX = 1440           # an automatic run of a bridge
 OFFER_NAME_MAX = 64
+BRIDGE_NAME_MAX = 64
 
 
 def slot_name(v):
     """Whether a lamp slot takes this name."""
     return type(v) is str and v == v.strip(" ") and v.isprintable() and 0 < len(v.encode("utf-8", "replace")) <= SLOT_NAME_MAX
+
+
+def bridge_name(v):
+    """Whether a bridge takes this name."""
+    return type(v) is str and v == v.strip() and v.isprintable() and 0 < len(v) <= BRIDGE_NAME_MAX
 
 
 def _device_id(v):
@@ -145,6 +163,7 @@ LIGHT_FIELDS = {
     "rgb_color": lambda v: type(v) is list and len(v) == 3 and all(_int(0, 255)(c) for c in v),
 }
 COLOR_FIELDS = {"white", "color_temp_kelvin", "rgb_color"}
+BUTTON_ID = re.compile(r"button\.[a-z0-9_]+")
 SCRIPT_ID = re.compile(r"script\.[a-z0-9_]+")
 
 
@@ -163,6 +182,10 @@ def check(call, allowed):
         script = call.data["entity_id"]
         if type(script) is not str or not SCRIPT_ID.fullmatch(script) or script not in these:
             raise Refused("script")
+    elif call.domain == "button":
+        button = call.data.get("entity_id")
+        if call.service != "press" or set(call.data) != {"entity_id"} or type(button) is not str or not BUTTON_ID.fullmatch(button) or button != allowed.restart:
+            raise Refused("button")
     else:
         raise Refused("domain")
 
@@ -182,6 +205,19 @@ def check_area(change, allowed):
         raise Refused("area")
     device = dict(allowed.devices).get(change.entity_id)
     return {"entity_id": change.entity_id, **({"device_id": device} if device else {}), "area_id": change.area_id}
+
+
+def check_bridge(change, allowed):
+    """Raises Refused unless it names a bridge that the user has added, or puts it in an area that Home Assistant has. Returns the fields to send."""
+    device, value = change.device_id, change.value
+    if type(device) is not str or device not in allowed.bridges:
+        raise Refused("bridge")
+    if change.field == "name_by_user":
+        if device not in allowed.named or value is not None and not bridge_name(value):
+            raise Refused("name")
+    elif change.field != "area_id" or value is not None and (type(value) is not str or value not in allowed.areas):
+        raise Refused("area")
+    return {"device_id": device, change.field: value}
 
 
 def _check_light(call, allowed):

@@ -16,7 +16,6 @@ export function forgetUpdate(act) {
 }
 
 export const updateHref = b => `#/update/${encodeURIComponent(b.id)}`;
-export const updateLink = b => !b.bluetooth && h("a", {class: "plain", href: updateHref(b), k: `update-${b.id}`}, "Install firmware");
 
 const STATE = {connecting: "Looking for the bridge…", sending: "Sending the firmware…", restarting: "Waiting for the bridge to restart…"};
 export const progressText = job => job.state === "sending" ? `Installing firmware, ${job.percent}%` : "Installing firmware";
@@ -117,9 +116,9 @@ function fileCard(b, at, {act, render}) {
 
 export function updatePage(ctx, id) {
   const {view} = ctx, b = view.bridges.find(x => x.id === id && !x.bluetooth), at = view.installs?.[id], job = view.install;
-  const top = topBar(b ? b.name : "Install firmware", {back: "#/bridges"});
+  const top = topBar(b ? b.name : "Install firmware", {back: b ? `#/bridge/${encodeURIComponent(b.id)}` : "#/bridges", name: true});
   if (!b || !at) return {top, body: h("div", {class: "page"}, h("p", {class: "empty"}, "This bridge is gone"))};
-  const mine = job?.bridge === id ? job : null, newest = b.firmware?.newest || view.version;
+  const mine = job?.bridge === id ? job : null, newest = b.firmware?.newest || view.version, current = b.firmware?.state === "current";
   const gone = watched && watched !== job?.id;
   if (job) watched = mine?.active ? job.id : null;
   if (mine?.active && form.file) { ticket = null; form = empty(); }        // it has begun, even if the answer to the start was lost
@@ -128,6 +127,6 @@ export function updatePage(ctx, id) {
     gone && !job && card({class: "card note", role: "alert"}, icon("warn"), h("div", null, h("h2", null, "The app was restarted"),
       h("p", null, "Check the version below."))),
     !mine?.active && [
-      card({class: "card bridge"}, h("h2", null, "Firmware"), rows([["Runs now", b.firmware?.version], ["Newest", newest], ["ESPHome version", b.esphome]])),
-      builderCard(b, at.builder, newest), fileCard(b, at, ctx)])};
+      card({class: "card bridge"}, h("h2", null, "Firmware"), rows([["Runs now", b.firmware?.version], !current && ["Newest", newest], ["ESPHome version", b.esphome]])),
+      !current && builderCard(b, at.builder, newest), fileCard(b, at, ctx)])};
 }

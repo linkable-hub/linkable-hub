@@ -81,10 +81,11 @@ export const card = (props, ...kids) => h("section", {class: "card", ...props}, 
 export const rows = pairs => h("dl", {class: "rows"}, pairs.filter(Boolean).map(([name, value, end]) =>
   h("div", null, h("dt", null, name), h("dd", {class: value === null || value === undefined ? "quiet" : ""}, value ?? "Not known yet"), end)));
 
-export function topBar(title, {back, actions, k} = {}) {
+// name: the title is a name that the user can choose. A longer one is a little smaller, so that most fit on one line of a phone.
+export function topBar(title, {back, actions, k, name} = {}) {
   return h("header", {class: "top"},
     back && h("a", {class: "icon-button", href: back, "aria-label": "Back", k: "back"}, icon("back")),
-    h("h1", {tabindex: -1, k: k || "title"}, title), actions);
+    h("h1", {class: name && title.length > 14 ? "name" : "", tabindex: -1, k: k || "title"}, title), actions);
 }
 
 // The "+" in the top bar of a list.

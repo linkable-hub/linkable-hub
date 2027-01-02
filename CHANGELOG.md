@@ -16,8 +16,10 @@ Experimental features that live on unreleased branches are listed once they reac
   `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
 
 ### Added
+- **Add-on: a page for each bridge**, in place of the details that unfolded: rename it, set its area (both in Home Assistant), choose what it does with new lamps,
+  restart it with its own button, and see its lights, firmware and details. The firmware says "Up to date", with "Update" only for a newer version.
 - **Add-on: plainer pages.** Lights and Groups show the name, the state, the area, and a warning only if something is wrong. Each show has a film strip
-  instead of a description. A bridge takes one line, with bars for Wi-Fi and the link. The details are on the page of a light and behind the arrow of a bridge.
+  instead of a description. A bridge takes one line, with bars for Wi-Fi and the link. The details are on the page of a light or bridge.
   Gone from the lists: signal, last heard, "Confirmed" and the like, sorting and filters by them, and asking several lamps at once.
 - **Examples: the Wi-Fi signal of the bridge** (`wifi_signal`), which the add-on shows. Add it to your own YAML too: see [Bridges](addon/DOCS.md#what-it-does).
 - **Add-on: add and remove lights. Removing from a lamp slot was tested with made-up bridges only.** + on the Lights page pairs or imports; "Remove light"

@@ -272,11 +272,13 @@ class Bundle(unittest.IsolatedAsyncioTestCase):
         labels = support.Labels(planted())
         events = {"start": ["0.2.0"], "stop": [], "clock": [-90], "skip": ["log", 5], "ha": [None, 1, 2], "bridge": [1, False], "link": [1, None], "silent": [1, 2],
                              "light": [[[1, [1, 2, 99]]], True, 5, "color", "NotReady", 5], "act": [1, "lamp_show_pick", [], 3, "ok", 5],
-                  "effect": [1, [1, 2], "rg_color", 60, "ok", 5], "area": [1, 2, "NotReady", 5], "script": ["own", False, "ok", 1], "state": [99, [99], "gone", None, None],
+                  "effect": [1, [1, 2], "rg_color", 60, "ok", 5], "area": [1, 2, "NotReady", 5], "setting": [1, "restart", "ok", 5], "script": ["own", False, "ok", 1], "state": [99, [99], "gone", None, None],
                              "heard": [1, 300, [[1, 5, 4, -70, 1], [2, None, None, -60, 0]]], "info": [1, 2, 43169, "1.2"], "verdict": [1, 2, "no_answer"], "delivery": [1, 2, "failed", "no_reply", 3],
                              "linked": [1, 2, "no_answer"], "log": ["info", "hub", "x"], "error": ["/api/light", 503], "way": [1, None, 2, "first"], "same": [1, 2, False]}
         self.assertEqual(set(events), set(histories.GOOD))
-        self.assertLessEqual({"act", "effect", "area", "light"}, set(support.SKIPPED))
+        for what in ("name_by_user", "area_id", "restart"):
+            self.assertIn("Bridge 1: ", support.line("setting", [1, what, "ok", 5], labels))
+        self.assertLessEqual({"act", "effect", "area", "setting", "light"}, set(support.SKIPPED))
         for kind, values in events.items():
             self.assertTrue(histories.fits(kind, values), kind)
             self.assertGreater(len(support.line(kind, values, labels)), 10)
