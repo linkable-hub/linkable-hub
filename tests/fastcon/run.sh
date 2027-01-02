@@ -20,6 +20,7 @@ LIB="$SRC/fastcon_controller.cpp $SRC/fastcon_lamps.cpp $SRC/fastcon_pairing.cpp
      $SRC/fastcon_queue.cpp $SRC/fastcon_scan.cpp $SRC/fastcon_diag.cpp $SRC/fastcon_timers.cpp $SRC/fastcon_report.cpp $SRC/fastcon_startup.cpp
      $SRC/fastcon_pairing_mode.cpp $SRC/fastcon_send_from.cpp"
 cores=$(nproc); JOBS=${JOBS:-$((cores < 4 ? cores : 4))}
+[[ $JOBS =~ ^[1-9][0-9]*$ ]] || { echo "JOBS must be a whole number from 1" >&2; exit 1; }
 SLOTS="-DUSE_FASTCON_LAMP_SLOTS -DUSE_DEVICES -DUSE_OTA_STATE_LISTENER -DUSE_LIGHT_SHOWS"
 # The controller sources are compiled once per set of extra flags and the objects reused by every test (building
 # them into each test binary took ~18 min per run). Objects are keyed by the flags, so a test built with
@@ -38,8 +39,9 @@ alone() {  # name sources...: a test without the controller
   local t=$1; shift
   (ulimit -v 16000000; g++ $FLAGS "$here/${t}_test.cpp" "$@" -o "$OUT/$t" && timeout -k 5 60 "$OUT/$t")
 }
-ONLY=("$@"); names=(); commands=(); flags=()
+ONLY=("$@"); known=(); names=(); commands=(); flags=()
 start() {  # title command...: remembers a test; run_all does the work
+  known+=("$1")
   [[ ${#ONLY[@]} -eq 0 || " ${ONLY[*]} " == *" $1 "* ]] || return 0
   names+=("$1"); shift
   commands+=("$(printf '%q ' "$@")")
@@ -47,7 +49,9 @@ start() {  # title command...: remembers a test; run_all does the work
 }
 run_all() {  # the controller objects the tests need, then the tests; prints their output in order and says what failed
   local n fl d src failed=()
-  if [ ${#names[@]} -eq 0 ]; then echo "no test has that name" >&2; exit 1; fi
+  for n in "${ONLY[@]}"; do
+    printf '%s\n' "${known[@]}" | grep -qxF -- "$n" || { echo "no test is called '$n'" >&2; exit 1; }
+  done
   for fl in "${flags[@]}"; do
     d=$(lib_dir "$fl"); [ ! -d "$d" ] || continue
     mkdir "$d"
@@ -114,4 +118,4 @@ start "mesh_key" python3 "$here/mesh_key_test.py"
 # The LISTEN diagnostic log exists only in builds with FASTCON_LISTEN_LOG: check its output there too.
 start "listenlog" build_run listenlog "-DFASTCON_LISTEN_LOG"
 run_all
-echo "fastcon host tests passed"
+echo "fastcon host tests passed${ONLY[*]:+ (only: ${ONLY[*]})}"
