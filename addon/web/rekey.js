@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
-// Gives a network another key, one lamp after the other. The page never sees a key: the two files with one go straight into the download.
+// Gives a network another key, one lamp after the other. The two files with a key go straight into the download.
 import {h, choose, confirmFirst, dialog, icon, showText, toast} from "./util.js";
 import {count} from "./text.js";
 import {card, topBar} from "./parts.js";
-import {download, saveFile} from "./export.js";
+import {download, saveFile} from "./config.js";
 import {YOURS, ending} from "./pair.js";
 import {troubleCard} from "./networks.js";
 
@@ -83,10 +83,10 @@ const cancel = c => h("div", {class: "links"}, h("button", {type: "button", clas
 
 const imported = () => card(null, h("h2", null, "From a file"), h("p", null, "Give your bridges the key, then check each lamp."));
 
-const saveBoth = c => confirmFirst("Save both keys?", ["Whoever has this file can control your lamps.", "It has no password."], "Save the file", async () => {
+const saveBoth = async c => {
   const answer = await c.send("copy", "networks/export", {network: undefined, networks: [c.id], keys: true, password: null});
   if (answer) { download(answer); toast("Saving the file…"); }
-});
+};
 const haveIt = c => c.send("filed", "rekey/filed");
 
 const copy = c => card(null, h("h2", null, "Save a copy first"),
@@ -96,7 +96,7 @@ const copy = c => card(null, h("h2", null, "Save a copy first"),
     : [button(c, "copy", "Save the file", () => saveBoth(c)), h("div", {class: "links"}, h("a", {class: "plain", href: "#/export", k: "export"}, "With a password"))]);
 
 // Not in the way: the older file still has both keys, only not what has happened since.
-const newer = c => card(null, h("p", {class: "quiet"}, c.n.change.made ? "Is the new file there? Then delete the older one." : "Your backup file is outdated."),
+const newer = c => card(null, h("p", {class: "quiet"}, c.n.change.made ? "Is the new file there? Then delete the older one." : "Your file is outdated."),
   h("div", {class: "links"}, c.n.change.made && h("button", {type: "button", class: "plain", k: "filed", disabled: c.off, onclick: () => haveIt(c)}, "Yes, I have it"),
     h("button", {type: "button", class: "plain", k: "copy", disabled: c.off, onclick: () => saveBoth(c)}, c.n.change.made ? "Save it again" : "Save a new file")));
 
@@ -302,10 +302,10 @@ function lastStep(c) {
     h("p", null, "The new key is not in ESPHome yet."),
     late.length > 0 && h("p", {class: "caution between"}, icon("warn"), `${late.map(b => b.name).join(", ")}: works only once flashed.`)),
   card({k: "steps"}, h("ol", {class: "points"},
-    h("li", null, "Save the file. Keep it safe: it has your key."),
+    h("li", null, "Save the file with the new key."),
     h("li", null, several ? "In ESPHome, under Secrets, replace only this network's old key. The file says how to find it." : "In ESPHome, replace the old key under Secrets."),
     h("li", null, "Delete stored_group lines, if any."),
-    h("li", null, "Flash the bridge."), h("li", null, "Delete the file. Export again.")),
+    h("li", null, "Flash the bridge."), h("li", null, "Export your config again.")),
   button(c, "secret", [icon("save"), "Save the file"], async () => {
     const answer = await send("secret", "rekey/secret");
     if (answer) { saveFile(answer.text, "text/plain", "new-mesh-key.txt"); toast("Saving the file…"); }

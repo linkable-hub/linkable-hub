@@ -65,7 +65,7 @@ def block(lamps):
 
 
 class Waiting:
-    """What was read and not saved yet. In memory only: it holds the key, which the page never gets."""
+    """What was read and not saved yet. In memory only, and the page gets just a summary, without the key."""
 
     def __init__(self):
         self.items = {}

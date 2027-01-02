@@ -468,7 +468,8 @@ async def post_lamp(request):
     if number is not None:
         whole(number, 1, 255)
         if hub.world.number_taken(lamp, number, hub.store):
-            raise BadRequest("Another lamp has this number.")
+            gone = hub.removal.holder(lamp, number)
+            raise BadRequest(f"A removed light has this number: {gone}." if gone else "Another lamp has this number.")
     # What the bridge tells by itself is not stored as typed.
     number = None if number == hub.world.reported_number(lamp, hub.store) else number
     kind = None if (hub.world.reported(lamp, hub.store) or {}).get("group") == {"group": True, "lamp": False}.get(kind, "") else kind
@@ -646,14 +647,18 @@ async def post_import_save(request):
 
 
 async def post_block(request):
-    """The `light:` block for the lamps of a network, or for one of them, which may be a removed one."""
+    """The `light:` block for the lamps of a network, or for one of them, which may be a removed one. key: the line for secrets.yaml, for lamps that are
+    to be added. None without a key, and while it is changed: the bridges get the new one at the end of that. several: the line in secrets.yaml can be the
+    key of another network. replace: the key was changed, and the old one is still in the configuration of a bridge."""
     data = await body(request, "network", "number")
     network = request.app[HUB].networks.get(data["network"])
     lamps = network and (network.lamps if data["number"] is None else [
         l for l in [*network.lamps, *(r.lamp for r in network.removed.values())] if l.number == data["number"]])
     if not lamps:
         raise BadRequest("There is no such lamp.")
-    return web.json_response({"text": importers.block(lamps)})
+    key = network.key if not network.change and (data["number"] is None or network.lamp(data["number"])) else None
+    return web.json_response({"text": importers.block(lamps), "key": f'fastcon_mesh_key: "{key.hex()}"\n' if key else None,
+                              "several": request.app[HUB].rekey.other_keys(network), "replace": bool(key and network.flash)}, headers={"Cache-Control": "no-store"})
 
 
 async def post_start_over(request):
@@ -743,7 +748,7 @@ async def page(request):
 
 
 def make_app(hub, preview_port=None):
-    from . import install_api, network_api, start_over_api                # they use this module
+    from . import bridge_keys_api, install_api, network_api, start_over_api                # they use this module
     app = web.Application(middlewares=[make_guard(preview_port)], client_max_size=MAX_BODY)
     app[HUB] = hub
     app[WAITING], app[start_over_api.BACKUPS] = importers.Waiting(), importers.Waiting()
@@ -754,7 +759,7 @@ def make_app(hub, preview_port=None):
         "light": post_light, "ask": lamp_action("ask"), "identify": lamp_action("identify"), "stats": lamp_action("read_stats"),
         "info": lamp_action("read_info"), "shows/play": post_play, "shows/pause": post_pause(True), "shows/resume": post_pause(False), "shows/stop": post_stop, "order": post_order,
         "lamp": post_lamp, "same": post_same, "way": post_way, "lamp/sender": post_sender, "map/picture": post_picture, "map/place": post_place, "map/source": post_source, "map/spot": post_spot, "bridge": post_bridge, "import/read": post_import_read, "import/save": post_import_save, "networks/block": post_block,
-        "networks/start-over": post_start_over, **network_api.ROUTES, **start_over_api.ROUTES, **install_api.ROUTES,
+        "networks/start-over": post_start_over, **network_api.ROUTES, **bridge_keys_api.ROUTES, **start_over_api.ROUTES, **install_api.ROUTES,
         "pair/search": post_pair_search, "pair/join": post_pair_join, "pair/stop": post_pair_stop, "pair/end": post_pair_end,
         "offer/mode": post_offer_mode, "offer/accept": post_offer_accept, "offer/ignore": post_offer_ignore,
         "area": post_area, "effects/start": post_effect, "effects/stop": post_effect_end,

@@ -146,6 +146,7 @@ dd.quiet { font-size: 16px; }
 .links { margin: 6px -12px -6px; display: flex; flex-wrap: wrap; }
 .plain { min-height: 48px; padding: 0 12px; border-radius: 24px; color: var(--main); font-size: 14px; font-weight: 500; }
 .plain:hover { background: var(--groove); }
+.ask-key { display: flex; align-items: center; gap: 8px; max-width: 100%; text-align: left; overflow-wrap: anywhere; }
 .outlined { min-height: 48px; padding: 0 20px; border-radius: 24px; border: 1px solid var(--outline); font-size: 14px; font-weight: 500; }
 .head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .head > .icon { color: var(--main); }
@@ -295,7 +296,7 @@ dialog input { width: 100%; height: 52px; margin-top: 14px; padding: 0 14px; bor
 /* One saved network, and choices with a tick */
 .saved li { display: flex; align-items: center; border-top: 1px solid var(--line); }
 .saved .tick { flex: 1; min-width: 0; padding: 6px 0; }
-.saved b { font-weight: 500; min-width: 26px; text-align: right; }
+.saved b { font-weight: 500; min-width: 26px; text-align: right; white-space: nowrap; }
 .saved .icon-button { color: var(--quiet); width: 44px; }
 .tick small { display: block; }
 input[type=radio] { width: 22px; height: 22px; accent-color: var(--main); flex: none; }
@@ -488,3 +489,20 @@ a.outlined, label.outlined { display: inline-flex; align-items: center; }
 .found .head { margin: 0; }
 .found .go h3 { font-size: 16px; }
 .bridge .plain.bad { margin: 6px 0 -6px -12px; }
+.config { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin-top: 10px; padding: 4px 4px 0; border-top: 1px solid var(--line); }
+.config h2 { flex: 1 0 auto; font-size: 15px; color: var(--quiet); }
+.plain.quiet { color: var(--quiet); }
+.config .quiet { margin-left: auto; }
+.page > .plain { justify-self: start; }
+.primary.short { display: inline-flex; width: auto; min-height: 44px; padding: 0 24px; }
+.page > .primary.short { justify-self: start; margin: 0; }
+.other { display: flex; align-items: center; justify-content: center; }
+.secret { display: flex; flex-wrap: wrap; align-items: center; }
+.secret > div { flex: 1; }
+.secret code { font-size: 1.05rem; letter-spacing: .06em; }
+dialog input + .caution:not(:empty) { margin-top: 8px; }
+.again li { display: flex; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--line); }
+.again span { flex: 1; min-width: 0; padding: 6px 0; overflow-wrap: anywhere; }
+.again small { display: block; }
+.again .why { flex-basis: 100%; padding-bottom: 6px; }
+dialog .tick input { width: 22px; height: 22px; margin: 0; }

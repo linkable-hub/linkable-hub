@@ -209,7 +209,7 @@ class Networks(test_browser.Browser):
     def export(self, page, password=None, keys=True):
         page.goto(self.url + "#/export")
         if not keys:
-            page.get_by_role("radio", name="Without the keys").check()
+            page.get_by_role("radio", name="Without keys").check()
         if password:
             page.get_by_role("checkbox", name="Protect with a password").check()
             page.get_by_label("Password, at least 10 characters").fill(password)
@@ -221,12 +221,72 @@ class Networks(test_browser.Browser):
             self.look(page, "export")
         with page.expect_download() as download:
             page.get_by_role("button", name="Export", exact=True).click()
-            if keys:
-                expect(page.get_by_role("dialog")).to_contain_text("Whoever has this file can control your lamps.")
-                self.look(page, "export-confirm")
-                self.confirm(page, "Export")
-        self.assertRegex(download.value.suggested_filename, r"^linkable-hub-networks-\d{4}-\d\d-\d\d(-no-keys)?\.json$")
+        self.assertRegex(download.value.suggested_filename, r"^linkable-hub-config-\d{4}-\d\d-\d\d\.json$" if keys else r"^linkable-hub-networks-\d{4}-\d\d-\d\d-no-keys\.json$")
         return pathlib.Path(download.value.path()).read_text()
+
+    def test_the_key_on_request(self):
+        for width, scheme in ((412, "dark"), (320, "light"), (1400, "dark")):
+            with self.subTest(width=width, scheme=scheme):
+                self.setUp()
+                page = self.begin(width=width, scheme=scheme)
+                page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+                self.assertEqual(self.sent("networks/key"), [])                                       # nobody asked yet
+                self.assertNotIn("1234abcd", page.content())
+                self.look(page, "key-hidden")
+                page.get_by_role("button", name="Copy the key").click()
+                expect(page.get_by_text("Key copied.")).to_be_visible()
+                self.assertEqual(page.evaluate("navigator.clipboard.readText()"), "1234abcd")
+                self.assertNotIn("1234abcd", page.content())                                          # copied, still not shown
+                page.get_by_role("button", name="Show the key").click()
+                expect(page.get_by_text("1234abcd", exact=True)).to_be_visible()
+                self.look(page, "key-shown")
+                page.get_by_role("button", name="Hide the key").click()
+                expect(page.get_by_text("1234abcd", exact=True)).to_have_count(0)
+                page.get_by_role("button", name="Show the key").click()
+                expect(page.get_by_text("1234abcd", exact=True)).to_be_visible()
+                here = page.evaluate("location.hash")
+                page.get_by_role("link", name="Back").click()
+                expect(page.get_by_role("heading", level=1)).to_have_text("Networks")
+                page.evaluate("h => { location.hash = h; }", here)
+                expect(page.get_by_role("button", name="Show the key")).to_be_visible()               # hidden again
+                self.assertNotIn("1234abcd", page.content())
+                expect(page.get_by_role("button", name="Type the key")).to_have_count(0)              # a saved one is not typed over
+                page.evaluate("() => { navigator.clipboard.writeText = () => Promise.reject(new Error('no')); document.execCommand = () => false; }")
+                page.get_by_role("button", name="Copy the key").click()
+                expect(page.get_by_text("Not copied. Select the key yourself.")).to_be_visible()
+                expect(page.get_by_text("1234abcd", exact=True)).to_be_visible()
+
+    def test_type_a_key(self):
+        for width, scheme in ((412, "dark"), (320, "light")):
+            with self.subTest(width=width, scheme=scheme):
+                self.setUp()
+                page = self.begin(width=width, scheme=scheme)
+                self.save_new(page, self.file("Shed", [(101, "Shed lamp")]))
+                page.get_by_role("link", name="Shed").click()
+                expect(page.get_by_text("None saved")).to_be_visible()
+                self.look(page, "key-none")
+                page.get_by_role("button", name="Type the key").click()
+                box = page.get_by_role("dialog").get_by_role("textbox", name="Key")
+                box.fill("0badf00")
+                self.confirm(page, "Save")
+                expect(page.get_by_role("dialog").get_by_role("alert")).to_contain_text("A key has 8 hex digits: 0-9 and a-f.")
+                self.look(page, "key-typed")
+                self.assertEqual(self.sent("networks/key-save"), [])
+                box.fill("1234abcd")
+                self.confirm(page, "Save")
+                expect(page.get_by_text("Already saved as Garden.")).to_be_visible()
+                self.assertIn("400", self.problems.pop())                                             # the browser notes the answer
+                page.get_by_role("button", name="Type the key").click()
+                box.fill("0BAD F00D")
+                box.press("Enter")
+                expect(page.get_by_text("Key saved.")).to_be_visible()
+                page.get_by_role("button", name="Show the key").click()
+                expect(page.get_by_text("0badf00d", exact=True)).to_be_visible()
+                page.get_by_role("button", name="Lines for ESPHome").click()
+                dialog = page.get_by_role("dialog")
+                self.assertEqual(dialog.get_by_role("textbox", name="secrets.yaml").input_value(), 'fastcon_mesh_key: "0badf00d"')
+                expect(dialog).to_contain_text("Another network's key there? Leave it. Changing it makes the bridge forget its other keys.")
+                self.look(page, "key-lines")
 
     def test_export(self):
         for width, scheme in ((412, "dark"), (1400, "light"), (412, "light"), (1400, "dark"), (360, "dark")):
@@ -251,7 +311,10 @@ class Networks(test_browser.Browser):
     def test_import_again(self):
         for width, scheme in ((412, "dark"), (1400, "light"), (1400, "dark"), (412, "light"), (360, "light")):
             page = self.begin(width=width, scheme=scheme)
-            text = self.export(page, password=PASSWORD)
+            text = page.evaluate("""async password => {                    // the file of an older version, or of during a key change
+              const {view} = await (await fetch('api/state')).json(), body = JSON.stringify({networks: view.networks.map(n => n.id), keys: true, password});
+              return (await fetch('api/networks/export', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Lamp-Page': '1'}, body})).text();
+            }""", PASSWORD)
             page.goto(self.url + "#/networks")
             page.get_by_role("link", name="Garden").click()
             for old, new in (("Porch", "Door"), ("Oak 1", "Oak one")):

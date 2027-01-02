@@ -5,8 +5,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # The networks file
 
-What "Export" in the [Home Assistant add-on](../addon/DOCS.md) writes, for programs that want to read it. **With keys, whoever has the file can
-control the lamps.** It is JSON in UTF-8, at most 1 MiB, with at most 32 networks and 2000 lamps and reserved numbers together. The code is [exporting.py](../addon/lampui/exporting.py).
+What "Export config" in the [Home Assistant add-on](../addon/DOCS.md#config) writes without keys, or while a key is changed, for programs that want to read it. With keys it is nothing to
+post. It is JSON in UTF-8, at most 1 MiB, with at most 32 networks and 2000 lamps and reserved numbers together. The code is [exporting.py](../addon/lampui/exporting.py).
 
 ```
 {
@@ -59,18 +59,25 @@ control the lamps.** It is JSON in UTF-8, at most 1 MiB, with at most 32 network
 The key is scrypt of the password (Unicode NFC, UTF-8), 32 bytes. `data` ends with the 16-byte tag. The additional data is the text
 `linkable-hub-networks/1`. In version 1 the scrypt numbers are always these: refuse others, because a file could ask for all your memory.
 
-## The full backup
+## The config
 
-What "Backup and start over" writes. It is for the add-on itself; other programs should read the export above. **It always has the keys.** At most 16 MiB.
+What "Export config" writes with "Everything". The name in `format` is from when it was called a backup. It is for the add-on itself; other programs should read the networks above. It always has the keys. At most 16 MiB.
 The code is [backup.py](../addon/lampui/backup.py).
 
 ```
 {"format": "linkable-hub-backup", "version": 1, "created": "2026-01-31T12:00:00Z", "created_by": "LinkaBLE Hub add-on 0.2.0",
- "saved": {...}, "networks": {...}, "picture": "<base64 of a JPEG>" or null}
+ "bridges": [{"id": "<Home Assistant's ID>", "name": "North bridge", "mac": "be284a000001" or null, "node": "ble_bridge_north" or null}],
+ "lights": {"light.oak_1": {"bridge": "<Home Assistant's ID>", "ref": ["id", "0", "oak_1"]}}, "saved": {...}, "networks": {...}, "picture": "<base64 of a JPEG>" or null}
 ```
 
+- `bridges`: those that the add-on shows, at most 256. `name` is `null` if it isn't known, and empty for the lights of this computer's Bluetooth. In files without
+  this field (from before 0.2.0-beta.6) they are the entries of `saved.bridges` that are `added`.
+- `mac` and `node` are the bridge's hardware address and node name. A new installation of Home Assistant gives every bridge another ID. Then it is known by the
+  address, or by the node name if only one bridge has it on both sides. `lights` says for each light in `saved` what names it at its bridge: `["id", sub-device, object ID]`,
+  `["name", sub-device, name]`, or `["own", network, number]` with an empty `bridge` for this computer's Bluetooth. Files without these fields go by the IDs only.
+  Only this file has the address: an export without keys and the support bundle don't.
 - `saved` and `networks` are the add-on's own files `saved.json` and `networks.json`, described by [store.py](../addon/lampui/store.py) and
   [networks.py](../addon/lampui/networks.py). There is never a key change or a pairing in it.
   A newer `version`, of the file or of `networks`, is refused with the advice to update the add-on.
 - When it is read, each entry of `saved` is checked as at the add-on's start, and one that makes no sense is left out, also an ID over 600 characters or a text over 255. A table with more than 5,000 entries is refused, and the add-on writes none. If `networks` or `picture` is wrong, the whole file is refused.
-- With a password it looks like the export with one, with `linkable-hub-backup/1` as the additional data.
+- With a password it looks like the networks file with one, with `linkable-hub-backup/1` as the additional data.

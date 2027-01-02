@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from . import image, order, ota, world
+from . import identity, image, order, ota, world
 from .pairing import ACTIVE, Problem
 
 LOG = logging.getLogger("lampui.install")
@@ -108,7 +108,7 @@ class Install:
         if session and session.state in ACTIVE or hub.networks.pending or hub.pairing.bridge_problem(bridge) == "busy":
             return "A lamp is being searched or paired. Finish that first."
         now = int(time.time() * 1000)
-        if any(s["playing"] and s["bridge"] in (None, bridge) for s in hub.shows.view(now)) or any(hub.shows.runs.get((bridge, k)) and hub.shows._running(bridge, k, now) for k in ("light_show", "lamp_show")):
+        if hub.shows.plays_at(bridge, now):
             return "A light show is running. Stop it first."
         return None
 
@@ -122,7 +122,7 @@ class Install:
         return self.hub.there().bridges[bridge]
 
     def _hardware(self, bridge):
-        return {re.sub("[:-]", "", str(pair[1])).lower() for pair in self._device(bridge).get("connections") or () if isinstance(pair, (list, tuple)) and len(pair) == 2 and pair[0] == "mac"}
+        return identity.hardware(self._device(bridge))
 
     def fits(self, bridge, node, said):
         """Whether `said` is what a bridge with the firmware for `node` is called. It may add the end of its hardware address (name_add_mac_suffix)."""

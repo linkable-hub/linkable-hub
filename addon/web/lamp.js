@@ -5,6 +5,7 @@ import {h, icon, iconButton, choose, askNumber, rgbOf, hueOf, say, toast, untoas
 import {ASK_PROBLEM, COLORS, age, count, levelOf, look, percent, sentence, signal} from "./text.js";
 import {badge, card, fold, power, reach, rows, stateText, switched, topBar} from "./parts.js";
 import {list} from "./lamps.js";
+import {removeLight} from "./add.js";
 import {savedCard} from "./network.js";
 import {pickArea} from "./areas.js";
 import {sameLinks, signalCard, waysCard} from "./same.js";
@@ -203,7 +204,7 @@ export function senderRow(lamp, ctx) {
 }
 
 export function lampPage(ctx, asked, back = "#/lights") {
-  const {view, now, act, hold} = ctx;
+  const {view, now, act, hold, go} = ctx;
   // Also under the ID of another light that is the same lamp: an old address, or one that was open while the two became one.
   const lamp = view.lamps.find(l => l.id === asked) || view.lamps.find(l => l.ways.some(w => w.id === asked)), id = lamp?.id, several = lamp?.ways.length > 0;
   if (!lamp) return {top: topBar("Lamp", {back}), body: h("p", {class: "empty"}, "This lamp is gone")};
@@ -227,7 +228,8 @@ export function lampPage(ctx, asked, back = "#/lights") {
 
   return {top: topBar(lamp.name, {back}), body: h("div", {class: "page"},
     nowCard(ctx, lamp, {ask: "Ask lamp", identify: "Identify (blinks)", more, open: lamp.status === "different" && !lamp.effect}),
-    controls([id], modes, lamp.shown, {act, hold}), several && waysCard(ctx, lamp), what, savedCard(view, act, lamp), !several && signalCard(ctx, lamp))};
+    controls([id], modes, lamp.shown, {act, hold}), several && waysCard(ctx, lamp), what, savedCard(view, act, lamp), !several && signalCard(ctx, lamp),
+    removeLight(lamp, ctx, () => go(back)))};
 }
 
 export function forgetColors() {

@@ -83,6 +83,9 @@ export function topBar(title, {back, actions, k} = {}) {
     h("h1", {tabindex: -1, k: k || "title"}, title), actions);
 }
 
+// The "+" in the top bar of a list.
+export const addLink = (href, label) => h("a", {class: "icon-button", href, "aria-label": label, title: label, k: `i-${label}`}, icon("add"));
+
 // A choice of a few, one tap each. options: [value, text, icon?]
 export function toggle(label, options, current, done, {icons, words = true, k = label} = {}) {
   return h("div", {class: `toggle ${icons && !words ? "signs" : ""}`, role: "group", "aria-label": label}, options.map(([value, text, sign]) =>

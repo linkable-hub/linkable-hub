@@ -169,7 +169,7 @@ class Rekey:
         known = {*there.bridges, *there.found}
         found = {b for l in network.lamps if l.bridge in known for b in there.network(l.bridge)} - set(there.found)
         lost = {l.number for l in network.lamps if l.bridge not in known}
-        for i, light in there.lamps.items() if lost else ():
+        for i, light in there.every.items() if lost else ():
             bridge = light["device_id"]
             if bridge in there.bridges and bridge not in found and not there.own_radio(bridge) and there.kind(i, store) != "group" \
                     and lost & set(there.numbers(i, store)) - self._paired(network, bridge):
@@ -645,7 +645,7 @@ class Rekey:
             left += [{"number": n, "name": None, "why": "unsure"} for n in sorted(set(network.unsure) - {l["number"] for l in left} - {l.number for l in network.lamps})]
             there, store, lights = self.hub.there(), self.hub.store, {}
             others = {n for x in self.hub.networks.all() if x.id != network.id for n in self.numbers(x)}
-            for i, l in there.lamps.items():
+            for i, l in there.every.items():
                 if l["device_id"] in change.bridges and not change.bridges[l["device_id"]].out and there.kind(i, store) != "group":
                     for n in set(there.numbers(i, store)) - mine - others:
                         lights.setdefault(n, there.lamp_name(i))
@@ -712,9 +712,12 @@ class Rekey:
         if network.change.back:
             self.hub.networks.drop_change(network_id)
         else:                                # their configuration still has the old key
+            change, near = network.change, self.reach(network)
             self.hub.networks.end_change(network_id, {**network.flash, **dict.fromkeys(self.reach(network)),
                                                       **{b: None for b, sure in self.apart(network).items() if sure},
                                                       **{b: None if x.out else x.new for b, x in network.change.bridges.items()}})
+            self.hub.removal.key_changed({**dict.fromkeys(near, (None, None)), **{b: (x.old, None if x.out else x.new) for b, x in change.bridges.items()}},
+                                         {l.number for l in network.lamps if change.arrived(l.number)})
         return {}
 
     def _finished(self, network_id, bridge):
@@ -797,6 +800,12 @@ class Rekey:
         it was left out: then it may have both keys of this network."""
         ring = self.hub.world.key_ring(bridge) if self.hub.world and bridge in self.hub.world.bridges else None
         return ring is not None and (len(ring["keys"]) > 2 if number is None else bool(set(ring["keys"]) - {number}))
+
+    def other_keys(self, network):
+        """Whether there are other networks, or a bridge says that it has more keys than the one of this network."""
+        there = self.hub.world
+        return len(self.hub.networks.all()) > 1 or any(self.several(b, network.flash[b]) if b in network.flash else len((there.key_ring(b) or {"keys": ()})["keys"]) > 1
+                                                       for b in (there.bridges if there else ()))
 
     def bridges(self):
         """All bridges, for choosing some of them."""

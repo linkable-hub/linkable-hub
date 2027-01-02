@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Chris Valentino
-"""Starting over in a real browser: backup, empty page, bridges found, restore. SHOTS=folder saves pictures of it."""
+"""The config in a real browser: export, reset, bridges found, import; and removing lights and bridges. SHOTS=folder saves pictures of it."""
 import json
 import os
 import pathlib
@@ -10,6 +10,7 @@ import unittest
 
 import test_browser as base
 from playwright.sync_api import expect
+from twin_home import NORTH, slot
 
 
 class StartOver(unittest.TestCase):
@@ -52,40 +53,41 @@ class StartOver(unittest.TestCase):
                 page = self.open("#/lights", width=width, scheme=scheme)
                 before = self.lights(page)
                 page.evaluate("location.hash = '#/bridges'")
-                page.get_by_role("link", name="Backup and start over").click()
-                clear = page.get_by_role("button", name="Start over")
-                expect(clear).to_be_disabled()
-                shot("1-backup")
+                dialog = page.get_by_role("dialog")
+                page.get_by_role("button", name="Reset app").click()                               # not without a file from now
+                expect(dialog.get_by_text("Without it there is no way back.")).to_be_visible()
+                expect(dialog.get_by_role("button", name="Reset app")).to_have_count(0)
+                self.yes(page, "Export config")
+                expect(page.get_by_role("heading", level=1)).to_have_text("Export config")
+                shot("1-export")
                 if password:
                     page.get_by_label("Protect with a password").check()
                     page.get_by_label("Password, at least").fill("a good password")
-                    page.get_by_role("button", name="Save the backup").click()
+                    page.get_by_role("button", name="Export", exact=True).click()
                     expect(page.get_by_text("The two passwords are not the same.")).to_be_visible()
                     page.get_by_label("The same password again").fill("a good password")
-                page.get_by_role("button", name="Save the backup").click()
-                expect(page.get_by_role("dialog").get_by_text("Whoever has this file can control your lamps.")).to_be_visible()
+                expect(page.get_by_text("Contains your lamp keys.")).to_be_visible()
                 with page.expect_download() as download:
-                    self.yes(page, "Save")
-                self.assertRegex(download.value.suggested_filename, r"^linkable-hub-backup-\d{4}-\d\d-\d\d\.json$")
-                file = pathlib.Path(folder) / "backup.json"
+                    page.get_by_role("button", name="Export", exact=True).click()                  # no question: the line says it
+                self.assertRegex(download.value.suggested_filename, r"^linkable-hub-config-\d{4}-\d\d-\d\d\.json$")
+                file = pathlib.Path(folder) / "config.json"
                 download.value.save_as(file)
                 self.assertEqual("protected" in json.loads(file.read_text(encoding="utf-8")), password)
-                expect(clear).to_be_disabled()
-                page.get_by_label("I have the backup").check()
-                expect(page.get_by_label("Keep networks and keys")).to_be_checked()
-                clear.click()
-                dialog = page.get_by_role("dialog")
+                page.evaluate("location.hash = '#/bridges'")
+                page.get_by_role("button", name="Reset app").click()
                 expect(dialog.get_by_text("All bridges, lights, numbers and places are forgotten.")).to_be_visible()
-                expect(dialog.get_by_text("the networks and keys")).to_have_count(0)
+                expect(dialog.get_by_label("Keep networks and keys")).to_be_checked()
+                expect(dialog.get_by_role("button", name="Reset app")).to_be_disabled()
                 if os.environ.get("SHOTS"):
                     page.wait_for_timeout(700)
-                    page.screenshot(path=pathlib.Path(os.environ["SHOTS"]) / f"2-confirm-{scheme}-{width}.png")
+                    page.screenshot(path=pathlib.Path(os.environ["SHOTS"]) / f"2-reset-{scheme}-{width}.png")
                 self.answers(page)
                 dialog.get_by_role("button", name="Cancel").click()
                 expect(dialog).to_have_count(0)
                 self.assertEqual(self.sent("start-over"), [])
-                clear.click()
-                self.yes(page, "Start over")
+                page.get_by_role("button", name="Reset app").click()
+                dialog.get_by_label("I have the exported file").check()
+                self.yes(page, "Reset app")
                 expect(page.get_by_role("heading", name="Bridges found")).to_be_visible()
                 expect(page.locator(".card.bridge")).to_have_count(0)
                 expect(page.get_by_role("button", name="Add Bridge")).to_have_count(0)
@@ -99,8 +101,12 @@ class StartOver(unittest.TestCase):
                     expect(page.locator("main .card")).to_have_count(0)
                     if tab == "Lights":
                         shot("4-empty")
-                page.get_by_role("link", name="Add a bridge").click()
+                page.get_by_role("link", name="Add bridge").click()
+                expect(page.get_by_role("heading", level=1)).to_have_text("Add bridge")
+                shot("5-add-bridge")
                 page.locator(".found .card").first.get_by_role("button").click()
+                expect(page.locator(".found .card")).to_have_count(1)
+                page.evaluate("location.hash = '#/bridges'")
                 expect(page.locator(".card.bridge")).to_have_count(1)
                 expect(page.get_by_role("button", name="Add all")).to_have_count(0)
                 page.locator(".found .card").first.get_by_role("button").click()
@@ -108,7 +114,7 @@ class StartOver(unittest.TestCase):
                 expect(page.get_by_role("heading", name="Bridges found")).to_have_count(0)
                 self.assertEqual(sorted(self.lights(page)), sorted(before))
                 page.evaluate("location.hash = '#/bridges'")
-                page.get_by_role("link", name="Restore a backup").click()
+                page.get_by_role("link", name="Import").click()
                 page.locator("input[type=file]").set_input_files(file)
                 if password:
                     page.get_by_label("Password").fill("wrong password")
@@ -120,9 +126,9 @@ class StartOver(unittest.TestCase):
                 expect(page.get_by_text("typed lamp number")).to_be_visible()
                 expect(page.get_by_text("map pictures from", exact=False)).to_have_count(0)
                 page.evaluate("document.getElementById('toast').className = ''")
-                shot("5-restore")
-                page.get_by_role("button", name="Restore", exact=True).click()
-                expect(page.get_by_text("Restored.", exact=True)).to_be_visible()
+                shot("6-import")
+                page.get_by_role("button", name="Import", exact=True).click()
+                expect(page.get_by_text("Imported.", exact=True)).to_be_visible()
                 self.assertEqual(self.lights(page), before)
                 for path in ("light", "ask", "identify", "stats", "effects/start", "effects/stop", "shows/play", "shows/stop", "area"):
                     self.assertEqual(self.sent(path), [], path)
@@ -133,9 +139,10 @@ class StartOver(unittest.TestCase):
         first = page.locator(".card.bridge").first
         name = first.get_by_role("heading").inner_text()
         first.get_by_role("button", name=f"Details of {name}").click()
-        page.get_by_role("button", name="Remove from this page").first.click()
+        page.get_by_role("button", name="Remove bridge").first.click()
         expect(page.get_by_role("dialog").get_by_text("You can add it again.")).to_be_visible()
-        expect(page.get_by_role("dialog").get_by_text("it gets no new key.")).to_be_visible()
+        expect(page.get_by_role("dialog").get_by_text("If you change the network's key, this bridge is left out.")).to_be_visible()
+        expect(page.get_by_role("dialog").get_by_role("button", name="Remove")).to_have_class("plain bad")
         self.yes(page, "Remove")
         expect(page.locator(".found").get_by_role("heading", name=name)).to_be_visible()
         expect(page.locator(".card.bridge")).to_have_count(1)
@@ -158,7 +165,7 @@ class StartOver(unittest.TestCase):
         expect(page.get_by_text("Turns on map pictures from basemap.nationalmap.gov, imagery.nationalmap.gov")).to_be_visible()
         expect(page.get_by_text("1 light chosen for a lamp")).to_be_visible()
         expect(page.get_by_text("chosen bridge")).to_have_count(0)
-        self.looks_right(page, "6-map-service")
+        self.looks_right(page, "7-map-service")
 
     def test_a_link_to_one_that_is_not_added(self):
         def prepare(sure, some):
@@ -178,13 +185,13 @@ class StartOver(unittest.TestCase):
     def test_a_file_that_is_no_backup(self):
         page = self.open("#/restore")
         page.locator("input[type=file]").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": b'{"format": "linkable-hub-backup", "version": 1, "saved": '})
-        expect(page.get_by_text("This is not a backup of this app")).to_be_visible()
-        expect(page.get_by_role("button", name="Restore", exact=True)).to_have_count(0)
+        expect(page.get_by_text("This file is damaged")).to_be_visible()
+        expect(page.get_by_role("button", name="Import", exact=True)).to_have_count(0)
         expect(page.locator("input[type=file]")).to_be_enabled()
         self.problems = [p for p in self.problems if "400" not in p]
 
     def test_during_a_key_change(self):
-        """The page says why, and offers nothing."""
+        """Only the networks can be exported then, and the page says why. No config can be imported."""
         def prepare(page):
             def answer(route):
                 state = route.fetch().json()
@@ -192,10 +199,129 @@ class StartOver(unittest.TestCase):
                     state["view"]["startOver"]["problem"] = "The key of Garden is being changed. Finish that first."
                 route.fulfill(json=state)
             page.route("**/api/state*", answer)
-        for where in ("#/start-over", "#/restore"):
-            page = self.open(where, prepare=prepare)
-            expect(page.get_by_text("The key of Garden is being changed.")).to_be_visible()
-            expect(page.locator("main button")).to_have_count(0)
+        page = self.open("#/export", prepare=prepare)
+        expect(page.get_by_text("The key of Garden is being changed.")).to_be_visible()
+        if page.evaluate("fetch('api/state').then(r => r.json()).then(a => a.view.networks.length)"):
+            expect(page.get_by_text("Networks with keys")).to_be_visible()
+        expect(page.get_by_text("Everything", exact=True)).to_have_count(0)
+        page = self.open("#/import", prepare=prepare)
+        page.locator("input[type=file]").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": self.file(saved={"order": ["light.oak_1"]})})
+        expect(page.get_by_text("The key of Garden is being changed.")).to_be_visible()
+        expect(page.get_by_role("button", name="Import", exact=True)).to_be_disabled()
+        page = self.open("#/bridges", prepare=prepare)
+        page.get_by_role("button", name="Reset app").click()
+        expect(page.get_by_text("The key of Garden is being changed.")).to_be_visible()
+        expect(page.get_by_role("dialog")).to_have_count(0)
+
+    @staticmethod
+    def file(**more):
+        return json.dumps({"format": "linkable-hub-backup", "version": 1, "created": "2026-01-31T12:00:00Z", "saved": {}, "networks": {"version": 4, "networks": [], "pending": None}, "picture": None, **more}).encode()
+
+    def test_the_bridges_of_a_config(self):
+        """Those that Home Assistant has are added, also one that has another ID there. The other one is named."""
+        page = self.open("#/bridges", width=360)
+        for bridge in page.evaluate("fetch('api/state').then(r => r.json()).then(a => a.view.bridges.map(b => b.id))"):
+            page.evaluate("bridge => fetch('api/bridges/remove', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Lamp-Page': '1'}, body: JSON.stringify({bridge})})", bridge)
+        page.evaluate("location.hash = '#/import'")
+        page.locator("input[type=file]").set_input_files({"name": "x.json", "mimeType": "application/json",
+                                                          "buffer": self.file(bridges=[{"id": "dev-south", "name": "Old name"}, {"id": "dev-before", "name": "Old", "mac": None, "node": "ble_bridge_north"},
+                                                                              {"id": "dev-shed", "name": "Shed bridge"}],
+                                                                     saved={"removed": {"slot:dev-south/40": {"of": "slot:dev-south/40", "name": "Old lamp", "bridge": "South", "uid": None}}})})
+        expect(page.get_by_text("1 removed light stays hidden")).to_be_visible()
+        expect(page.get_by_text("Bridges: BLE Bridge South, North bridge")).to_be_visible()
+        expect(page.get_by_text("Not in Home Assistant yet: Shed bridge. Settings are kept for later.")).to_be_visible()
+        self.looks_right(page, "8-bridges")
+        page.get_by_role("button", name="Import", exact=True).click()
+        expect(page.locator(".card.bridge")).to_have_count(2)
+        expect(page.locator(".card.bridge").get_by_role("heading", name="BLE Bridge South")).to_be_visible()
+
+    def test_old_addresses(self):
+        """Bookmarks and links in old answers go on working."""
+        for old, title in (("#/start-over", "Export config"), ("#/export", "Export config"), ("#/restore", "Import config"), ("#/import", "Import config"), ("#/networks", "Networks"),
+                           ("#/pair", "Add light"), ("#/lamps", "Lights")):
+            with self.subTest(old):
+                page = self.open(old)
+                expect(page.get_by_role("heading", level=1)).to_have_text(title)
+                page.context.close()
+
+    def test_remove_a_light_and_add_it_again(self):
+        page = self.open("#/lamp/light.oak_10", width=320)
+        name = page.get_by_role("heading", level=1).inner_text()
+        page.get_by_role("button", name="Remove light").click()
+        expect(page.get_by_role("dialog").get_by_text("It leaves this app. Home Assistant keeps it.")).to_be_visible()
+        expect(page.get_by_role("dialog").get_by_role("button", name="Remove")).to_have_class("plain bad")
+        self.yes(page, "Remove")
+        expect(page.get_by_role("heading", level=1)).to_have_text("Lights")
+        expect(page.get_by_text(f"{name} removed.")).to_be_visible()
+        self.lights(page)
+        expect(page.locator("main")).not_to_contain_text(name)
+        page.get_by_role("link", name="Add light").click()
+        expect(page.get_by_role("heading", name="Removed lights")).to_be_visible()
+        page.evaluate("document.getElementById('toast').className = ''")
+        self.looks_right(page, "9-add-light")
+        page.get_by_role("button", name=f"Add {name}").click()
+        expect(page.get_by_role("heading", name="Removed lights")).to_have_count(0)
+        self.lights(page)
+        expect(page.locator("main")).to_contain_text(name)
+        self.assertEqual(self.sent("light"), [])
+
+    def test_remove_from_a_lamp_slot_and_add_it_again(self):
+        """The whole way, and nothing is sent to the lamp: only the bridge is told."""
+        with tempfile.TemporaryDirectory() as folder:
+            raw, file = json.loads(self.newer.read_text(encoding="utf-8")), pathlib.Path(folder) / "slot.json"
+            slot(raw, NORTH, "light.pond", "Pond", 30)
+            file.write_text(json.dumps(raw), encoding="utf-8")
+            self.serve(file)
+            page = self.open("#/lamp/light.pond", width=320)
+            page.get_by_role("button", name="Remove light").click()
+            for text in ("restarts. Its lamps don't react for about a minute.", "Home Assistant loses this light, too.",
+                         "The lamp keeps its number and key. To bring it back as a new light: Add light, then Removed lights."):
+                expect(page.get_by_role("dialog").get_by_text(text)).to_be_visible()
+            self.looks_right(page, "10-remove-from-slot")
+            self.yes(page, "Remove")
+            expect(page.get_by_text("Pond leaves when")).to_be_visible()
+            page.evaluate("location.hash = '#/add-light'")
+            row = page.locator(".again li")
+            expect(row.get_by_role("button", name="Add Pond")).to_be_enabled()                 # the bridge is back
+            expect(row).to_contain_text("number 30")
+            page.evaluate("document.getElementById('toast').className = ''")
+            self.looks_right(page, "11-removed-from-slot")
+            row.get_by_role("button", name="Add Pond").click()
+            expect(page.get_by_text("Pond comes back when")).to_be_visible()
+            expect(page.get_by_role("heading", name="Removed lights")).to_have_count(0)
+            self.lights(page)
+            expect(page.locator("main")).to_contain_text("Pond")
+            self.assertEqual(self.sent("light"), [])
+
+    def test_when_a_lamp_slot_cannot_be_changed(self):
+        """What the pages say then. Older firmware can't bring the lamp back."""
+        said = {"slot": ["North"], "config": [], "network": [], "again": False, "ways": ["light.oak_10"], "problem": None}
+        rows = [{"id": "slot:x/30", "name": "Pond", "bridge": "North", "number": 30, "add": True, "problem": "North no longer has this lamp's key. Reset and pair it."},
+                {"id": "slot:x/31", "name": "Gate", "bridge": "North", "number": 31, "add": False, "problem": None}]
+
+        def prepare(page):
+            def answer(route):
+                state = route.fetch().json()
+                for lamp in (state.get("view") or {}).get("lamps", []):
+                    if lamp["id"] == "light.oak_10":
+                        lamp["removal"] = said
+                if state.get("view"):
+                    state["view"]["removedLights"] = rows
+                route.fulfill(json=state)
+            page.route("**/api/state*", answer)
+        page = self.open("#/lamp/light.oak_10", width=320, prepare=prepare)
+        page.get_by_role("button", name="Remove light").click()
+        expect(page.get_by_role("dialog").get_by_text("The lamp keeps its number and key. To add it again, reset and pair it.")).to_be_visible()
+        said["problem"] = "North is offline."
+        page = self.open("#/lamp/light.oak_10", width=320, prepare=prepare)
+        expect(page.get_by_role("button", name="Remove light")).to_be_disabled()
+        expect(page.get_by_text("North is offline.")).to_be_visible()
+        page = self.open("#/add-light", width=320, prepare=prepare)
+        expect(page.get_by_role("button", name="Add Pond")).to_be_disabled()
+        expect(page.get_by_text("North no longer has this lamp's key. Reset and pair it.")).to_be_visible()
+        expect(page.get_by_role("button", name="Free number 30 of Pond")).to_be_enabled()
+        expect(page.get_by_role("button", name="Add Gate")).to_have_count(0)
+        self.looks_right(page, "12-cannot-come-back")
 
 
 if __name__ == "__main__":

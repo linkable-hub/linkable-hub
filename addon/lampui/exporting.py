@@ -142,7 +142,7 @@ def parse(text, password=None):
     """A reader for importers.py."""
     data = read_object(text)
     if data is None and read_object(text, BACKUP):
-        raise brmesh.ExportError("this is a full backup. Open it under Bridges, Restore a backup")
+        raise brmesh.ExportError("this is a config, not only networks. Open it under Import config")
     if data is None:
         raise NotMine("not an export of this app")
     number = data.get("version")

@@ -54,6 +54,33 @@ class Folder(unittest.TestCase):
         self.assertEqual((real.all(), self.path.read_bytes(), self.path.stat().st_mtime_ns, self.path.stat().st_ino), (before, text, saved.st_mtime_ns, saved.st_ino))
         self.assertEqual([p.name for p in self.path.parent.iterdir()], ["networks.json"])
 
+    def test_a_key_without_lamps(self):
+        """For who has only the key: typed by the user, or told by a bridge. The lamps come later."""
+        networks = Networks(self.path)
+        garden = networks.keep_key(KEY, "Garden")
+        self.assertEqual((networks.get(garden).key, networks.get(garden).lamps), (KEY, ()))
+        self.assertEqual((networks.keep_key(KEY, "Again"), networks.keep_key(KEY, network_id=garden), len(networks.all())), (garden, garden, 1))
+        shed = networks.add("Shed", None, [OAK])
+        for wrong in (bytes(4), b"", b"123", b"12345", KEY.hex(), None):
+            with self.assertRaisesRegex(NotSaved, "8 hex digits"):
+                networks.keep_key(wrong, network_id=shed)
+        with self.assertRaisesRegex(NotSaved, "Already saved as Garden"):
+            networks.keep_key(KEY, network_id=shed)
+        with self.assertRaisesRegex(NotSaved, "has a key already"):
+            networks.keep_key(KEY2, network_id=garden)                                    # its lamps would keep the old one
+        with self.assertRaises(NotSaved):
+            networks.keep_key(KEY2, network_id="x")
+        self.assertEqual(networks.keep_key(KEY2, network_id=shed), shed)
+        networks.merge(garden, KEY, [PORCH])
+        again = Networks(self.path)
+        self.assertEqual([(n.name, n.key, [l.number for l in n.lamps]) for n in again.all()], [("Garden", KEY, [3]), ("Shed", KEY2, [1])])
+
+    def test_a_new_key_is_known_too(self):
+        networks = Networks(self.path)
+        garden = networks.add("Garden", KEY, [OAK])
+        networks.new_key(garden)
+        self.assertEqual(networks.keep_key(networks.get(garden).change.key, "Found"), garden)
+
     def test_round_trip(self):
         one = Networks(self.path)
         garden = one.add("Garden", KEY, [PORCH, OAK], {2: "Path"})
@@ -1093,7 +1120,9 @@ class Pages(test_addon.Web):
         self.assertEqual(hub.store["numbers"], {**before, "light.porch": 3})
         self.assertEqual((await self.post(client, "import/save", save)).status, 400)            # a double tap
         self.assertEqual(len(hub.networks.all()), 1)
-        told += await (await self.post(client, "networks/block", {"network": hub.networks.all()[0].id, "number": None})).text()
+        block = await (await self.post(client, "networks/block", {"network": hub.networks.all()[0].id, "number": None})).json()
+        self.assertEqual(block["key"], f'fastcon_mesh_key: "{KEY.hex()}"\n')          # asked for; nothing else has it
+        told += block["text"]
         told += await (await client.get("/api/state", headers=self.HEAD)).text()
         for secret in (KEY.hex(), KEY.hex().upper(), ID1, ID2):
             self.assertNotIn(secret, told)

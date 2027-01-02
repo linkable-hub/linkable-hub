@@ -154,9 +154,8 @@ class Rekey(test_browser.Browser):
                 self.button(page, "Make a new key").click()
                 expect(page.get_by_role("heading", name="Save a copy first")).to_be_visible()
                 self.look(page, "2-copy")
-                self.button(page, "Save the file").click()
                 with page.expect_download() as file:
-                    self.confirm(page, "Save the file")
+                    self.button(page, "Save the file").click()
                 saved = json.loads(pathlib.Path(file.value.path()).read_text())["networks"][0]
                 new = self.run_there(lambda: self.hub.networks.get(self.id).change.key.hex())
                 self.assertEqual((saved["key"], saved["key_change"]["key"]), (KEY, new))
@@ -181,11 +180,10 @@ class Rekey(test_browser.Browser):
                 expect(self.lamp(page, "Porch")).to_contain_text("Still on the old key")
                 expect(self.button(page, "Move Oak")).to_have_count(0)
                 self.look(page, "7-list")
-                self.button(page, "Save a new file").click()
                 with page.expect_download():
-                    self.confirm(page, "Save the file")
+                    self.button(page, "Save a new file").click()
                 self.button(page, "Yes, I have it").click()
-                expect(page.get_by_text("Your backup file is outdated")).to_have_count(0)
+                expect(page.get_by_text("Your file is outdated")).to_have_count(0)
                 self.no_key(page)
                 self.move(page, "Porch", 3)
                 expect(page.get_by_role("heading", name="Last step")).to_be_visible()
@@ -210,6 +208,29 @@ class Rekey(test_browser.Browser):
                 self.doCleanups()
                 self.assertEqual(self.problems, [])
                 self.setUp()
+
+    def test_the_key_of_a_bridge_that_was_left_out(self):
+        """"Get the key from a bridge" can't tell whether it is the old one. The way out that it names is really there."""
+        raw = test_rekey.fixture(lights=[(OAK.number, OAK.name, NORTH)])
+        raw.setdefault("esphome_services", {})["ble_bridge_south_fastcon_get_keys"] = {}
+        raw["bridge_keys"] = {SOUTH: {"keys": [{"number": 1, "key": "c4d2817b", "active": True, "lamps": []}], "placeholder": False}}
+        self.home((OAK,), raw)
+        networks = self.hub.networks
+        self.run_there(lambda: networks._change(networks.get(self.id), flash={NORTH: 2, SOUTH: None}))
+        page = self.open("#/networks")
+        self.button(page, "Get the key from BLE Bridge South").click()
+        expect(page.get_by_text("This may be the old key of Garden. If not, tap Done for BLE Bridge South under Networks, Garden.")).to_be_visible()
+        page.get_by_role("link", name="Garden").click()
+        page.get_by_role("link", name="New key: one step left").click()
+        done = self.button(page, "BLE Bridge South: done")
+        expect(done).to_have_text("Done")
+        done.click()
+        expect(done).to_have_count(0)
+        page.evaluate("location.hash = '#/networks'")
+        self.button(page, "Get the key from BLE Bridge South").click()
+        expect(page.get_by_text("Added: BLE Bridge South")).to_be_visible()
+        self.assertEqual([p for p in self.problems if "400" not in p], [])
+        self.problems = []
 
     def test_a_lamp_that_is_not_heard(self):
         for width, scheme in ((412, "dark"), (1400, "light"), (320, "light")):

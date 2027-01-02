@@ -3,7 +3,7 @@
 // The list of single lamps: cards in three sizes and a table, search, filters, and choosing several. Groups have a page of their own.
 import {h, icon, iconButton, choose, natural, remember, remembered} from "./util.js";
 import {age, count} from "./text.js";
-import {badge, heard, power, reach, signalChip, stateText, statusMark, switched, toggle, topBar} from "./parts.js";
+import {addLink, badge, heard, power, reach, signalChip, stateText, statusMark, switched, toggle, topBar} from "./parts.js";
 import {pickArea} from "./areas.js";
 import {sameNote} from "./same.js";
 
@@ -98,7 +98,8 @@ export function lampsPage({view, now, render, act, go}) {
         set({searching: !list.searching, query: ""});
         document.querySelector("[data-k=search]")?.focus();
       }, {"aria-expanded": String(list.searching)}),
-      iconButton("select", "Select lamps", () => set({picking: true}))]});
+      iconButton("select", "Select lamps", () => set({picking: true})),
+      addLink("#/add-light", "Add light")]});
 
   const search = list.searching && h("div", {class: "search"}, icon("search"),
     h("input", {type: "search", k: "search", placeholder: "Name, area or number", "aria-label": "Search lamps", value: list.query,

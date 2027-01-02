@@ -223,6 +223,16 @@ namespace esphome
                                   int32_t delay);
             uint8_t active_kvno() const { return active_kvno_; }
             uint8_t light_kvno(uint32_t light_id) const;
+            // The keys themselves, for the API action fastcon_get_keys only: never log or publish what this returns.
+            struct KeyTold
+            {
+                uint8_t number;
+                bool active;
+                bool placeholder;            // 00000000: no real mesh key was set
+                std::string key;             // 8 hex digits
+                std::vector<uint8_t> lamps;  // the light IDs this bridge knows that are on this key
+            };
+            std::vector<KeyTold> keys_told() const;
             std::string key_ring_signature() const;  // "active=K keys=a,b lights=crc32" (no key material)
             void set_key_ring_sensor(text_sensor::TextSensor *sensor) { key_ring_sensor_ = sensor; }
             // Pairing watch: while not pairing, scan lightly and report BRMesh pairing traffic this bridge did

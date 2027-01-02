@@ -31,7 +31,25 @@ def twins(raw):
     return raw
 
 
+def slot(raw, bridge, light, name, number, uid=4000000001, *, actions=("list", "add", "remove"), says="1/20"):
+    """A lamp in a lamp slot of this bridge (components/fastcon/lamp_slots.py): a device of its own, and every such light is called "Light"."""
+    row, state = (next(r for r in raw[t] if r["entity_id"] == "light.oak_1") for t in ("entities", "states"))
+    sensor, value = (next(r for r in raw[t] if r["entity_id"] == "sensor.north_ring") for t in ("entities", "states"))
+    side, device = bridge.removeprefix("dev-"), f"{bridge}-slot-{uid}"
+    raw["devices"].append({"id": device, "name": name, "via_device_id": bridge, "area_id": None})
+    raw["entities"].append({**row, "entity_id": light, "device_id": device, "original_name": "Light", "unique_id": f"{side}/{uid}/light/Light", "area_id": None})
+    raw["states"].append({**copy.deepcopy(state), "entity_id": light, "attributes": {**copy.deepcopy(state["attributes"]), "friendly_name": name}})
+    raw["esphome_services"].update({f"ble_bridge_{side}_fastcon_slot_{a}": {} for a in actions})
+    if says and not any(r["entity_id"] == f"sensor.{side}_slots" for r in raw["entities"]):
+        raw["entities"].append({**sensor, "entity_id": f"sensor.{side}_slots", "original_name": "FastCon lamp slots", "device_id": bridge})
+        raw["states"].append({**value, "entity_id": f"sensor.{side}_slots", "state": says, "attributes": {"friendly_name": "FastCon lamp slots"}})
+    if number:
+        told = entity(bridge, "light", str(number))
+        told["data"].update(name="Light", sub_device=str(uid))
+        raw["events"].append(told)
+
+
 if __name__ == "__main__":       # writes it as a file, for a look: python3 twin_home.py > /some/where.json
     json.dump(twins(json.loads((pathlib.Path(__file__).parent / "fixture.json").read_text(encoding="utf-8"))), sys.stdout)
 
-__all__ = ["NORTH", "SOUTH", "WEST", "twins"]
+__all__ = ["NORTH", "SOUTH", "WEST", "slot", "twins"]

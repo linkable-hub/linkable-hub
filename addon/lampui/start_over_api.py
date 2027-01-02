@@ -9,7 +9,7 @@ from aiohttp import web
 from . import backup, brmesh
 from .exporting import MAX_PASSWORD, MIN_PASSWORD
 from .importers import Waiting
-from .server import HUB, BadRequest, body, fields, large, ready
+from .server import HUB, BadRequest, body, fields, large, light_ids, ready
 
 LOG = logging.getLogger("lampui.start_over")
 BACKUPS = web.AppKey("backups", Waiting)         # read and not restored yet. In memory only: they hold keys
@@ -39,6 +39,34 @@ async def post_remove(request):
     return web.json_response({"done": 1})
 
 
+async def post_light_remove(request):
+    """{"id": the lamp, "ways": all its lights, as the page has shown them}. Answers with the bridges that restart."""
+    data = await body(request, "id", "ways")
+    if type(data["id"]) is not str or not light_ids(data["ways"]):
+        raise BadRequest("Choose a light.")
+    return web.json_response({"done": 1, "restarts": await ready(request).removal.remove(data["id"], data["ways"])})
+
+
+async def _row(request):
+    """{"id": of a row of the removed lights}"""
+    wanted = (await body(request, "id"))["id"]
+    if type(wanted) is not str:
+        raise BadRequest("Choose a light.")
+    return wanted
+
+
+async def post_light_add(request):
+    """Answers with the bridges that restart."""
+    wanted = await _row(request)
+    return web.json_response({"done": 1, "restarts": await ready(request).removal.add(wanted)})
+
+
+async def post_light_free(request):
+    """kept: the bridges where something still has this number."""
+    wanted = await _row(request)
+    return web.json_response({"done": 1, "kept": ready(request).removal.free(wanted)})
+
+
 async def post_make(request):
     """{"password": text or null}. Answers with the file, and the mark that a start over wants."""
     password = (await body(request, "password"))["password"]
@@ -49,7 +77,7 @@ async def post_make(request):
         text = await asyncio.to_thread(backup.write, *contents, password)
     except backup.TooLarge:
         raise BadRequest("This is too large for one file.") from None
-    LOG.info("made a backup")
+    LOG.info("exported the config")
     return web.json_response({"mark": mark, "text": text}, headers=STORED)
 
 
@@ -68,7 +96,7 @@ async def post_read(request):
     data = await asyncio.to_thread(fields, raw, "text", "password")
     text, password = data["text"], data["password"]
     if type(text) is not str or len(text) > backup.MAX_TEXT:
-        raise BadRequest("This is too large for a backup.")
+        raise BadRequest("This file is too large.")
     if password is not None and (type(password) is not str or len(password) > MAX_PASSWORD):
         raise BadRequest("Type the password of the file.")
     try:
@@ -85,11 +113,12 @@ async def post_restore(request):
     ticket = (await body(request, "ticket"))["ticket"]
     found = request.app[BACKUPS].get(ticket)
     if found is None:
-        raise BadRequest("The backup was closed. Choose the file again.")
+        raise BadRequest("The file was closed. Choose it again.")
     left_out = ready(request).start_over.restore(found)
     request.app[BACKUPS].done(ticket)
     return web.json_response({"done": 1, "leftOut": left_out})
 
 
-ROUTES = {"bridges/add": post_add, "bridges/remove": post_remove, "backup/make": post_make, "backup/read": post_read, "backup/restore": post_restore,
+ROUTES = {"bridges/add": post_add, "bridges/remove": post_remove, "lights/remove": post_light_remove, "lights/add": post_light_add, "lights/free": post_light_free,
+          "backup/make": post_make, "backup/read": post_read, "backup/restore": post_restore,
           "start-over": post_clear}

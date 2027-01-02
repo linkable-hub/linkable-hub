@@ -369,6 +369,13 @@ def _write(path, text):
         os.close(folder)
 
 
+def renamed_bridges(network, new):
+    """The network as it is where its bridges have other IDs. new: {old ID: new ID}."""
+    there = lambda x: replace(x, bridge=new[x.bridge]) if x.bridge in new else x
+    return replace(network, lamps=tuple(map(there, network.lamps)), unsure={n: there(u) for n, u in network.unsure.items()},
+                   removed={n: replace(r, lamp=there(r.lamp)) for n, r in network.removed.items()}, flash={new.get(b, b): n for b, n in network.flash.items()})
+
+
 class Networks:
     def __init__(self, path=None):
         """path None: keep everything in memory only."""
@@ -399,7 +406,7 @@ class Networks:
         except (ValueError, RecursionError) as err:      # the error itself may quote the file
             # The file stays where it is until the user has decided, so that a restart does not make this look like "no networks".
             LOG.warning("saved networks are damaged (%s); they stay as they are", type(err).__name__)
-            self.locked, self.damaged = "The saved networks are damaged. Start over, then restore your backup. Or restore this app in Home Assistant.", True
+            self.locked, self.damaged = "The saved networks are damaged. Reset them, then import your config. Or restore this app in Home Assistant.", True
         try:
             os.chmod(self.path, 0o600)
         except OSError as err:                           # what was read is good all the same
@@ -440,6 +447,11 @@ class Networks:
         other.path = None
         return other
 
+    def take_over(self, trial):
+        """Saves what was tried on trial(), in one go. A lamp that is being paired meanwhile stays so."""
+        if trial._networks is not self._networks:
+            self._save(trial._networks, self.pending)
+
     def forget_all(self):
         """Forgets every network with its key."""
         self._quiet()
@@ -465,6 +477,12 @@ class Networks:
         except NotSaved:
             return False
         return True
+
+    def rename_bridges(self, new):
+        """These bridges have other IDs here (identity.py). new: {old ID: ID here}."""
+        networks = {n.id: renamed_bridges(n, new) for n in self._networks.values()}
+        if networks != self._networks:
+            self._save(networks, self.pending)
 
     def _quiet(self):
         self.settle()
@@ -506,6 +524,24 @@ class Networks:
             new = replace(new, change=change.from_file(all_of_them, all_of_them))
         self._save({**self._networks, new.id: new}, self.pending)
         return new.id
+
+    def keep_key(self, key, name="", network_id=None):
+        """Saves a key that somebody has without the lamps: the user typed it, or a bridge told it. For this network, if it has none, or for a new one
+        with this name, whose lamps can be added later. Returns the ID of the network; if one has this key already, that one. Never replaces a key."""
+        if type(key) is not bytes or len(key) != 4 or not any(key):
+            raise NotSaved("A key has 8 hex digits, not only zeros.")
+        there = self.by_key(key)
+        if there and network_id not in (None, there.id):
+            raise NotSaved(f"Already saved as {there.name}.")
+        if there:
+            return there.id
+        if network_id is None:
+            return self.add(name, key)
+        network = self._still(network_id)
+        if network.key:
+            raise NotSaved("This network has a key already. Use Change the key.")
+        self._change(network, key=key)
+        return network_id
 
     def check_room(self):
         if len(self._networks) >= MAX_NETWORKS:

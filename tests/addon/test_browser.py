@@ -169,7 +169,7 @@ class Browser(unittest.TestCase):
             prepare(page)
         page.goto(self.url + where)
         try:
-            page.wait_for_selector("main .card, main table", timeout=timeout)
+            page.wait_for_selector("main .card, main table, main .empty", timeout=timeout)
         except Error as err:
             raise AssertionError(f"No page after {len(self.requests)} requests, messages {self.problems}") from err
         return page
@@ -840,7 +840,7 @@ class Browser(unittest.TestCase):
         self.assertGreaterEqual(ratio, 4.5, text)
 
     def import_lamps(self, page):
-        page.get_by_role("textbox", name="Paste QR text").fill(EXPORT)
+        page.get_by_role("textbox", name="Or paste BRMesh QR text").fill(EXPORT)
         page.get_by_role("button", name="Read", exact=True).click()
         expect(page.get_by_role("button", name="Save", exact=True)).to_be_visible()
 
@@ -863,9 +863,10 @@ class Browser(unittest.TestCase):
             page.get_by_role("button", name="Save", exact=True).click()
             expect(page.get_by_text("3 new lamps. 1 light numbered.")).to_be_visible()
             page.get_by_role("button", name="Lines for ESPHome").click()
-            block = page.get_by_role("dialog").get_by_role("textbox").input_value()
-            self.assertIn("light_id: 4", block)
-            self.assertNotIn("1234abcd", block)
+            dialog = page.get_by_role("dialog")
+            self.assertIn("light_id: 4", dialog.get_by_role("textbox", name="Lines for ESPHome").input_value())
+            self.assertEqual(dialog.get_by_role("textbox", name="secrets.yaml").input_value(), 'fastcon_mesh_key: "1234abcd"')
+            self.look(page)
             page.get_by_role("button", name="Close").click()
             page.get_by_role("link", name="Show networks").click()
             expect(page.get_by_text("Key saved")).to_be_visible()
@@ -909,7 +910,7 @@ class Browser(unittest.TestCase):
         self.assertEqual([(j["number"], j["again"]) for j in self.sent("pair/join")], [(30, True)])
         self.assertFalse(any("2aad00000002" in (d or "") for m, u, d in self.requests if "/pair/" in u))
         page.get_by_role("button", name="Lines for ESPHome").click()
-        self.assertIn("light_id: 30", page.get_by_role("dialog").get_by_role("textbox").input_value())
+        self.assertIn("light_id: 30", page.get_by_role("dialog").get_by_role("textbox", name="Lines for ESPHome").input_value())
 
     def test_stop_a_search_by_keyboard(self):
         page = self.open("#/pair", width=320, scheme="light")
@@ -1117,7 +1118,7 @@ class Browser(unittest.TestCase):
             (expect(search).to_be_enabled if good else expect(search).to_be_disabled)()
 
     def test_a_damaged_file(self):
-        damaged = {"text": "The saved networks are damaged. Start over, then restore your backup. Or restore this app in Home Assistant.", "startOver": True}
+        damaged = {"text": "The saved networks are damaged. Reset them, then import your config. Or restore this app in Home Assistant.", "startOver": True}
 
         def state(route):
             answer = route.fetch()
@@ -1129,18 +1130,18 @@ class Browser(unittest.TestCase):
             page = self.open(where, width=320)
             page.route("**/api/state*", state)
             page.reload()
-            expect(page.locator("main")).to_contain_text("Saved networks are damagedStart over, then restore your backup. Or restore this app in Home Assistant.")
+            expect(page.locator("main")).to_contain_text("Saved networks are damagedReset the networks, then import your config. Or restore this app in Home Assistant.")
             for name in ("Search", "Read", "Import", "Pair a lamp"):
                 self.assertEqual(page.locator("main").get_by_role("button", name=name, exact=True).count() + page.locator("main").get_by_role("link", name=name, exact=True).count(), 0)
             self.look(page)
             if where != "#/pair":            # an answer that is still on its way would end in the next test
                 page.unroute_all(behavior="wait")
         page.route("**/api/networks/start-over", lambda route: route.fulfill(json={"done": 1}))
-        page.get_by_role("button", name="Start over").click()
+        page.get_by_role("button", name="Reset networks").click()
         dialog = page.get_by_role("dialog")
         expect(dialog).to_contain_text("All networks, keys and lamps are forgotten here. The damaged file is kept.")
         self.look(page)
-        dialog.get_by_role("button", name="Start over").click()
+        dialog.get_by_role("button", name="Reset").click()
         expect(dialog).to_have_count(0)
         self.assertEqual(self.sent("networks/start-over"), [{}])
         page.unroute_all(behavior="wait")

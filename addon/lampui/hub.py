@@ -16,8 +16,9 @@ from itertools import zip_longest
 
 import aiohttp
 
-from . import calls, imagery, netmap, offers, sender, shows, twins, world
-from .calls import AreaChange, Call, NotReady, NotTaken, Refused, check, check_area
+from . import calls, imagery, netmap, offers, removal, sender, shows, twins, world
+from .bridge_keys import BridgeKeys
+from .calls import GET_KEYS, AreaChange, Call, NotReady, NotTaken, Refused, check, check_area, check_ask
 from .history import EVENTS as MORE_EVENTS, History
 from .install import Install, PreviewInstall
 from .networks import Networks
@@ -25,6 +26,7 @@ from .offers import Offers
 from .pairing import Pairing, kind_text
 from .picture import Picture
 from .rekey import Rekey
+from .removal import Removal
 from .shows import Shows
 from .start_over import StartOver
 from .store import VERDICTS, good_entity, good_spot
@@ -122,7 +124,9 @@ class Hub:
         self.pairing = Pairing(self)
         self.offers = Offers(self)
         self.rekey = Rekey(self)
+        self.bridge_keys = BridgeKeys(self)
         self.start_over = StartOver(self)
+        self.removal = Removal(self)
         self.install = Install(self)
         self.shows = Shows(self)
         self.steps = []              # long steps of requests, for the page: [{"id", "working", and at the end "answer" or "error"}] (network_api.py)
@@ -398,11 +402,20 @@ class Hub:
 
     async def call(self, call):
         """The only way out."""
-        check(call, replace(self.there().allowed(), pair=self.pairing.permit, force=self.pairing.force, offer=self.offers.permit, key=self.rekey.permit))
+        check(call, replace(self.there().allowed(), pair=self.pairing.permit, force=self.pairing.force, offer=self.offers.permit, slot=self.removal.permit, again=self.removal.again, key=self.rekey.permit))
         LOG.info("call %s.%s", call.domain, call.service)
         await self.history.sending(self.world, call, self._send(call))
 
     async def _send(self, call):
+        raise NotImplementedError
+
+    async def ask_keys(self, call):
+        """The only way out for a call that answers: a bridge's keys (bridge_keys.py). The answer is not logged, and the history only says that it was asked."""
+        check_ask(call, replace(self.there().allowed(), ask=self.bridge_keys.permit))
+        LOG.info("ask %s.%s", call.domain, call.service)
+        return await self.history.sending(self.world, call, self._ask_keys(call))
+
+    async def _ask_keys(self, call):
         raise NotImplementedError
 
     async def set_area(self, lamps, area_id):
@@ -994,6 +1007,9 @@ class Hub:
 
     def on_event(self, kind, data, at):
         """An esphome.* event of a bridge. The data comes over the air: check everything, trust nothing."""
+        if kind == removal.EVENT:                                # before the next lines: its device_id is the lamp's, not the bridge's
+            self.removal.heard(data)
+            return
         device_id = data.get("device_id") if isinstance(data, dict) else None
         if self.world is None or not isinstance(device_id, str) or device_id not in self.world.bridges:
             return
@@ -1150,7 +1166,7 @@ class Hub:
     def has_light(self, number, bridges):
         """Whether a light of these bridges stands for this lamp number, alone or as a group. bridges None: any."""
         there = self.world
-        return there is not None and any(number in there.numbers(i, self.store) for i, l in there.lamps.items()
+        return there is not None and any(number in there.numbers(i, self.store) for i, l in there.every.items()
                                          if i not in there.bluetooth and (bridges is None or l["device_id"] in bridges))
 
     def _lights_forgotten(self, number, bridge, network, networks):
@@ -1162,7 +1178,7 @@ class Hub:
     def _lights_at(self, number, bridges):
         """The lights of these bridges for the lamp with this number, without groups. bridges None: any."""
         there = self.world
-        return [i for i, l in there.lamps.items() if i not in there.bluetooth and there.kind(i, self.store) != "group"
+        return [i for i, l in there.every.items() if i not in there.bluetooth and there.kind(i, self.store) != "group"
                 and there.number(i, self.store) == number and (bridges is None or l["device_id"] in bridges)] if there else []
 
     def _own_lights(self, number, network):
@@ -1229,7 +1245,7 @@ class Hub:
             return {"ready": self.world is not None, "preview": self.preview, "now": now, "networks": self._networks_view(), "steps": self.steps, "install": self.install.view(),
                     "map": {**netmap.view(self.world, self.store, now, changes), "picture": self.picture.about, "satellite": self._satellite()} if self.world else None,
                     "networksProblem": self.networks.locked and {"text": self.networks.locked, "startOver": self.networks.damaged},
-                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), **self._shows_view(now), "startOver": self.start_over.view(), "installs": self.install.bridges(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges()} if self.world else {})}
+                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), **self._shows_view(now), "startOver": self.start_over.view(), "installs": self.install.bridges(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges(), "askKeys": self.bridge_keys.view()} if self.world else {})}
         finally:
             self.looking = False
 
@@ -1242,6 +1258,7 @@ class Hub:
         for bridge in view["bridges"]:
             if bridge["firmware"]:
                 bridge["firmware"]["waiting"] = self._flash_reasons(bridge["id"], lit)
+        self.removal.tell(view)
         return view
 
     def _flash_reasons(self, bridge, lit):
@@ -1268,7 +1285,7 @@ class Hub:
         """The numbers of all lamps that some bridge has a light for: as the bridges told it, and also as the user typed it.
         None: not sure, because a light never told which lamps it stands for, is switched off in Home Assistant, or is at a bridge that is not added."""
         there = self.world
-        lights = [i for i in there.lamps if i not in there.bluetooth]
+        lights = [i for i in there.every if i not in there.bluetooth]
         told = [t for i in lights if (t := there.reported(i, self.store)) or not there.only_switches(i)]
         if there.disabled or any(f["lamps"] and not f["bluetooth"] for f in there.found.values()) or not all(told):
             return None
@@ -1332,7 +1349,8 @@ class Hub:
 
     def _new_world(self, states):
         devices, entities, areas, services, scripts = self.registry
-        self.world = world.World(devices, entities, states, areas, services, scripts, self.show_prefix, self.store["prefixes"], self.store["bridges"])
+        self.start_over.recognize()
+        self.world = world.World(devices, entities, states, areas, services, scripts, self.show_prefix, self.store["prefixes"], self.store["bridges"], self.store["removed"])
         self.start_over.know_bridges()
         self.start_over.settle_numbers()
         self.pairing.forget_wrong_partners()
@@ -1341,6 +1359,7 @@ class Hub:
         self._look_at_lists()
         self.history.loaded(self.world)
         self._know_own_lights()
+        self.removal.look()
 
     def _keep_states(self):
         pass
@@ -1383,6 +1402,7 @@ class FixtureHub(Hub):
     preview = True
     SHOW_S = 20
     PAIR_STEP_S = 1
+    SLOT_RESTART_S = 2
 
     def __init__(self, store, raw, show_prefix="", networks=None):
         super().__init__(store, show_prefix, networks)
@@ -1400,6 +1420,8 @@ class FixtureHub(Hub):
         self.offering = raw.get("offering", [])      # made-up lamps that wait to be paired
         self.pairs = 0
         self.playing = {}            # (bridge, kind of show) -> what it would play
+        self.slots_left = {}         # (bridge, number) -> the lights that left a lamp slot
+        self.answers = raw.get("bridge_keys", {})    # bridge -> what it says when it is asked for its keys
         self.keys, self.key_lights = {}, {}          # bridge -> what it would have in its key ring, and which lamp is on which key
         self.events = raw.get("events", [])
         self._tell(self.events)
@@ -1458,8 +1480,61 @@ class FixtureHub(Hub):
             self._tell(e for e in self.events if e["type"] in ("esphome.fastcon_light_entity", "esphome.fastcon_lamp_report") and e["data"].get("device_id") == bridge)
         elif re.search(r"_(lamp|light)_show_\w+$", call.service):
             self._show(call)
+        elif call.service.endswith(f"_{calls.SLOT_REMOVE}"):
+            asyncio.get_running_loop().call_later(0.01, self._slot_removed, call)
+        elif call.service.endswith(f"_{calls.SLOT_LIST}"):
+            asyncio.get_running_loop().call_later(0.01, self._slot_list, call)
+        elif call.service.endswith(f"_{calls.SLOT_ADD}"):
+            asyncio.get_running_loop().call_later(0.01, self._slot_added, call)
         else:
             self._key(call)
+
+    def _in_slots(self, bridge):
+        return [(i, self.world.reported_number(i, self.store)) for i, l in self.world.lamps.items() if l["device_id"] == bridge and removal.in_slot(l)]
+
+    def _slot_list(self, call):
+        """One event for each lamp. Like in Home Assistant, device_id is the lamp's own: it hides the one of the bridge."""
+        bridge = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_{calls.SLOT_LIST}")
+        held, ring = [(i, n) for i, n in self._in_slots(bridge) if n], self.world.key_ring(bridge)
+        for light, number in held or [(None, 0)]:
+            self.on_event(removal.EVENT, {"light_id": str(number), "key_number": str(ring["active"] if ring else 1), "light_type": "rgbcw" if light else "", "name": self.world.lamp_name(light) if light else "",
+                                          "device_id": "", "light": "yes" if light else "", "used": str(len(held)), "slots": "20"}, now_ms())
+
+    def _slot_added(self, call):
+        """The bridge says what it did, and after its restart Home Assistant has a new light."""
+        bridge, number = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_{calls.SLOT_ADD}"), call.data["light_id"]
+        held = [i for i, n in self._in_slots(bridge) if n == number]
+        if sensor := self.world.sensors[bridge].get(removal.SENSOR):
+            self._set(sensor, f'1/20; Adding refused: light {number} is "{self.world.lamp_name(held[0])}"' if held else f'1/20; added light {number} "{call.data["name"]}"; restarting soon')
+
+        def restarted():
+            for row, state in self.slots_left.pop((bridge, number), ()) if not held else ():
+                devices, entities, *rest = self.registry
+                self.registry = (devices, [*entities, row], *rest)
+                self.world.states[row["entity_id"]] = state
+                self.see_again()
+        asyncio.get_running_loop().call_later(self.SLOT_RESTART_S, restarted)
+
+    def _slot_removed(self, call):
+        """What a bridge would say, and what Home Assistant does once the bridge is back: it drops the light."""
+        bridge, number = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_{calls.SLOT_REMOVE}"), call.data["light_id"]
+        gone = [i for i, n in self._in_slots(bridge) if n == number]
+        self.slots_left[bridge, number] = [copy.deepcopy([r for r in self.registry[1] if r["entity_id"] == i] + [self.world.states[i]]) for i in gone]
+        if sensor := self.world.sensors[bridge].get(removal.SENSOR):
+            self._set(sensor, f'1/20; removed light {number} "Lamp"; restarting soon' if gone else f"1/20; Removing refused: no slot has light {number}")
+
+        def restarted():
+            devices, entities, *rest = self.registry
+            self.registry = (devices, [e for e in entities if e["entity_id"] not in gone], *rest)
+            self.see_again()
+        asyncio.get_running_loop().call_later(self.SLOT_RESTART_S, restarted)
+
+    async def _ask_keys(self, call):
+        self.sent.append(call)
+        bridge = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_{GET_KEYS}")
+        if bridge not in self.answers:
+            raise NotTaken
+        return self.answers[bridge]
 
     def _show(self, call):
         """What a bridge that tells its shows would answer. An older one only plays."""
@@ -1522,7 +1597,7 @@ class FixtureHub(Hub):
         elif number in keys and action == "set_light_kvno":
             lights.update(dict.fromkeys(data["light_ids"], number))
         elif number in keys and number != active and number not in lights.values():
-            if number != min(keys) or all(n in lights for i, l in self.world.lamps.items() if l["device_id"] == bridge for n in self.world.numbers(i, self.store)):
+            if number != min(keys) or all(n in lights for i, l in self.world.every.items() if l["device_id"] == bridge for n in self.world.numbers(i, self.store)):
                 del keys[number]
         self._set(self.world.sensors[bridge]["FastCon key ring"], f"active={active} keys={','.join(map(str, sorted(keys)))} lights={zlib.crc32(repr(sorted(lights.items())).encode()):08x}")
 
@@ -1613,7 +1688,7 @@ class FixtureHub(Hub):
 class LiveHub(Hub):
     """Home Assistant's WebSocket API. Reads the registries and states, keeps them up to date, sends allowed calls."""
     EVENTS = ("state_changed", "esphome.fastcon_link_stats", "esphome.fastcon_lamp_info", "esphome.bridge_link_reply",
-              "esphome.fastcon_lamp_report", "esphome.fastcon_light_entity", *shows.EVENTS, shows.DONE,
+              "esphome.fastcon_lamp_report", "esphome.fastcon_light_entity", removal.EVENT, *shows.EVENTS, shows.DONE,
               "device_registry_updated", "entity_registry_updated", "area_registry_updated", "service_registered",
               "service_removed")
     READS = {"get_states", "get_services", "config/device_registry/list", "config/entity_registry/list",
@@ -1754,6 +1829,11 @@ class LiveHub(Hub):
 
     async def _send(self, call):
         await self._command("call_service", domain=call.domain, service=call.service, service_data=call.data)
+
+    async def _ask_keys(self, call):
+        """Home Assistant runs the action and passes on what the bridge answers."""
+        result = await self._command("call_service", domain=call.domain, service=call.service, service_data=call.data, return_response=True)
+        return result.get("response") if isinstance(result, dict) else None
 
     async def _send_area(self, fields):
         """With device_id: the area goes there. What the light has itself from before would hide it, so that goes away."""

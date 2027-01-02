@@ -19,7 +19,7 @@ ALLOWED = {
     # no text of a page
     "\nconst MOST = 8000000;": "a script for the browser",
     # files that the user saves, with comments
-    "# The new mesh key for your ESP32 bridges.": "new-mesh-key.txt", "# A bridge of yours has keys of other networks too.": "new-mesh-key.txt",
+    "# A bridge of yours has keys of other networks too.": "new-mesh-key.txt",
     "# Put this line into ESPHome's secrets.yaml,": "new-mesh-key.txt",
     # the support bundle, for whoever reads it
     "What is in here, and what is not": "support bundle", "The user has added the names of lamps": "support bundle",

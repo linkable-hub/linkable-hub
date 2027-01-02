@@ -23,7 +23,7 @@ function confirmed(view, group) {
 function member(view, group, m) {
   const lamp = lampOf(view, m);
   const about = (name, ...more) => h("span", {class: "about"}, h("span", null, name), h("small", {class: "line"}, more));
-  if (!lamp) return h("li", {class: "chip"}, h("span", {class: "badge compact dark"}, m.number ? String(m.number) : icon("bulb")), about(nameOf(m), "no light of its own"));
+  if (!lamp) return h("li", {class: "chip"}, h("span", {class: "badge compact dark"}, m.number ? String(m.number) : icon("bulb")), about(nameOf(m), m.removed ? "removed from this app" : "no light of its own"));
   const [text, sign, kind] = STATUS[lamp.status], silent = lamp.status === "no_answer", mark = (kind || silent) && !lamp.effect && lamp.reach === "ok";
   return h("li", null, h("a", {class: "chip", href: `#/lamp/${encodeURIComponent(lamp.id)}/${encodeURIComponent(group.id)}`, k: `m-${group.id}-${m.number}`},
     badge(lamp, "compact"), about(lamp.name, stateText(lamp), mark && h("span", {class: `status ${kind}`}, icon(sign), h("span", {class: silent ? "" : "hidden"}, text)))));

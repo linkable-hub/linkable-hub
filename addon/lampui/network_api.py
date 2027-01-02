@@ -4,6 +4,7 @@
 import asyncio
 import json
 import logging
+import re
 import secrets
 from datetime import date
 
@@ -48,6 +49,25 @@ async def post_rename(request):
     return web.json_response({"done": 1})
 
 
+async def post_key(request):
+    """The key, for Show and Copy. Only for who asks: the state of the page just says that there is one. newKey: while the key is changed."""
+    network = request.app[HUB].networks.get((await body(request, "network"))["network"])
+    if not network or not network.key:
+        raise BadRequest("There is no key.")
+    return web.json_response({"key": network.key.hex(), "newKey": network.change.key.hex() if network.change else None}, headers={"Cache-Control": "no-store"})
+
+
+async def post_key_save(request):
+    """A key that the user typed, for a network without one."""
+    data = await body(request, "network", "key")
+    networks = _saved(request, data["network"])
+    if type(data["key"]) is not str or not re.fullmatch(r"[0-9a-fA-F]{8}", data["key"]):
+        raise BadRequest("A key has 8 hex digits.")
+    networks.keep_key(bytes.fromhex(data["key"]), network_id=data["network"])
+    LOG.info("saved a key that was typed")
+    return web.json_response({"done": 1})
+
+
 async def post_remove(request):
     """Answers with what to delete from the configuration of an ESP32 bridge."""
     data = await body(request, "network", "numbers")
@@ -74,6 +94,7 @@ async def post_free(request):
     hub, now, used = request.app[HUB], networks.get(network.id), {}
     for n in numbers:
         bridge = (network.unsure[n] if data["doubt"] else network.removed[n].lamp).bridge
+        hub.removal.freed(n, bridge)
         hub.forget_number(n, bridge, network.id, freed=True)
         used[n] = hub.pairing.still_used(now, n, bridge)
     return web.json_response({"done": len(numbers), "used": {n: why for n, why in used.items() if why}})
@@ -262,7 +283,10 @@ async def post_rekey_finish(request):
 
 async def post_rekey_flashed(request):
     data = await body(request, "network", "bridge")
-    _saved(request, data["network"]).flashed(data["network"], _text(data["bridge"]))
+    networks, bridge = _saved(request, data["network"]), _text(data["bridge"])
+    number = networks.get(data["network"]).flash.get(bridge)
+    networks.flashed(data["network"], bridge)
+    request.app[HUB].removal.flashed(bridge, number)
     return web.json_response({"done": 1})
 
 
@@ -273,7 +297,7 @@ async def post_rekey_secret(request):
     if not network.flash or not network.key:
         raise BadRequest("There is no new key to save.")
     several = any(request.app[HUB].rekey.several(b, number) for b, number in network.flash.items())
-    text = ("# The new mesh key for your ESP32 bridges. Whoever has it can control your lamps. Delete this file when you are done.\n"
+    text = ("# The new mesh key for your ESP32 bridges.\n"
             + ("# A bridge of yours has keys of other networks too. Look in ESPHome's secrets.yaml for the line with the OLD key of this network.\n"
                "# The file you saved during the change has it, as \"key\" of the network. Is it there? Put the new key in its place and keep the name\n"
                "# before the colon. Is it not there? Then leave the lines as they are: they belong to other networks. You can add this one, to have it.\n"
@@ -285,7 +309,7 @@ async def post_rekey_secret(request):
     return web.json_response({"text": text}, headers={"Content-Disposition": 'attachment; filename="new-mesh-key.json"', "Cache-Control": "no-store"})
 
 
-ROUTES = {"rekey/start": post_rekey_start, "rekey/filed": post_rekey_filed, "rekey/give": post_rekey_give, "rekey/update": post_rekey_update, "rekey/leave-out": post_rekey_leave_out,
+ROUTES = {"networks/key": post_key, "networks/key-save": post_key_save, "rekey/start": post_rekey_start, "rekey/filed": post_rekey_filed, "rekey/give": post_rekey_give, "rekey/update": post_rekey_update, "rekey/leave-out": post_rekey_leave_out,
           "rekey/move": post_rekey_move, "rekey/check": post_rekey_check, "rekey/said": post_rekey_said, "rekey/turn": post_rekey_turn,
           "rekey/finish": post_rekey_finish, "rekey/flashed": post_rekey_flashed, "rekey/secret": post_rekey_secret,
           "networks/rename": post_rename, "networks/remove": post_remove, "networks/put-back": post_put_back, "networks/free": post_free,

@@ -154,6 +154,10 @@ class Shows:
             return None
         return run
 
+    def plays_at(self, bridge, now):
+        """Whether this bridge plays a show, or may: a script does not say which bridge it uses."""
+        return any(s["playing"] and s["bridge"] in (None, bridge) for s in self.view(now)) or any(self._running(bridge, kind, now) for kind in (LIGHT, OWN))
+
     def _can_pause(self, bridge, kind):
         there = self.hub.there()
         return all(f"{there.prefix[bridge]}_{kind}_{what}" in there.services for what in ("pause", "resume"))

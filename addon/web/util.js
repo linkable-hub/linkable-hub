@@ -53,6 +53,7 @@ const ICONS = {
   key: "M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 12.500 20 3.500M16 7.500l3 3",
   add: "M12 5v14M5 12h14",
   less: "M5 12h14",
+  remove: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
   whole: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   save: "M12 4v11M7 10.500l5 5 5-5M4 20h16",
 };
@@ -152,12 +153,13 @@ export function askNumber(title, text, current, done) {
 // That time begins when the dialog has been drawn. What counts is when the finger or key came, not when a busy page gets to it.
 // again: a second question right after the first one. Its yes is on the other side, not where the finger still is.
 const TOO_SOON_MS = 600;
-export function confirmFirst(title, lines, yes, done, again) {
+// more: what the user can choose below the lines. Returns the button that says yes.
+export function confirmFirst(title, lines, yes, done, again, more) {
   let from = Infinity;                 // answers count from this time on
   const early = e => e.timeStamp < from;
   const confirm = h("button", {type: "button", class: "plain", "aria-disabled": "true", onclick: () => { node.close(); done(); }}, yes);
   const cancel = h("button", {type: "button", class: "plain", autofocus: true, onclick: () => node.close()}, "Cancel");
-  const node = dialog(title, h("ul", {class: "points"}, lines.map(l => h("li", null, l))),
+  const node = dialog(title, h("ul", {class: "points"}, lines.map(l => h("li", null, l))), more,
     h("div", {class: again ? "dialog-end apart" : "dialog-end"}, again ? [confirm, cancel] : [cancel, confirm]));
   node.addEventListener("click", e => { if (early(e)) e.stopImmediatePropagation(); }, true);
   node.addEventListener("keydown", e => { if ((e.key === "Enter" && e.repeat) || (["Enter", " "].includes(e.key) && early(e))) e.preventDefault(); });
@@ -165,6 +167,7 @@ export function confirmFirst(title, lines, yes, done, again) {
     from = performance.now() + TOO_SOON_MS;
     setTimeout(() => confirm.removeAttribute("aria-disabled"), TOO_SOON_MS);
   }));
+  return confirm;
 }
 
 // What was typed as a lamp number, or null. Only plain digits: "1e1" and "0x7" are numbers to JavaScript.
@@ -173,20 +176,31 @@ export function lampNumber(text) {
   return number >= 1 && number <= 255 ? number : null;
 }
 
-// Text to copy. Where the browser does not let a page copy, the text is at least selected.
-export function showText(title, lines, text) {
-  const box = h("textarea", {class: "code", readonly: true, rows: 12, spellcheck: "false", wrap: "off", "aria-label": title, value: text});
-  const node = dialog(title, lines.map(l => h("p", null, l)), box, h("div", {class: "dialog-end"},
-    h("button", {type: "button", class: "plain", onclick: () => node.close()}, "Close"),
-    h("button", {type: "button", class: "plain", onclick: async () => {
-      box.select();
-      let copied = false;
-      try { await navigator.clipboard.writeText(text); copied = true; } catch { copied = document.execCommand("copy"); }
-      node.close();
-      toast(copied ? "Copied." : "Not copied. Select the text yourself.");
-    }}, "Copy")));
-  box.setSelectionRange(0, 0);
-  box.scrollTop = 0;
+// A browser allows this only on a secure page; the old way needs the text in a field. Says whether it worked.
+export async function copyText(text, field) {
+  const box = field || document.body.appendChild(h("textarea", {class: "hidden", readonly: true, "aria-hidden": "true", value: text}));
+  let copied = false;
+  try { await navigator.clipboard.writeText(text); copied = true; } catch { box.select(); copied = document.execCommand("copy"); }
+  if (!field) box.remove();
+  return copied;
+}
+
+// Text to copy. Where the browser does not let a page copy, the text is at least selected. first: {title, text, note} of a shorter text above it, with its own button.
+export function showText(title, lines, text, first) {
+  const box = (label, rows, value) => h("textarea", {class: "code", readonly: true, rows, spellcheck: "false", wrap: "off", "aria-label": label, value});
+  const main = box(title, first ? 8 : 12, text), top = first && box(first.title, 1, first.text.trim());
+  const copy = async (field, value, close) => {
+    const copied = await copyText(value, field);
+    if (close) node.close();
+    toast(copied ? "Copied." : "Not copied. Select the text yourself.");
+  };
+  const node = dialog(title, lines.map(l => h("p", null, l)),
+    first && [h("div", {class: "secret"}, h("div", null, h("h3", null, first.title)), h("button", {type: "button", class: "plain", "aria-label": `Copy the line for ${first.title}`, onclick: () => copy(top, first.text)}, "Copy")), top,
+      first.note && h("p", {class: "caution"}, icon("warn"), first.note), h("h3", null, "Bridge configuration")], main, h("div", {class: "dialog-end"},
+      h("button", {type: "button", class: "plain", onclick: () => node.close()}, "Close"),
+      h("button", {type: "button", class: "plain", onclick: () => copy(main, text, !first)}, "Copy")));
+  main.setSelectionRange(0, 0);
+  main.scrollTop = 0;
 }
 
 export const natural = new Intl.Collator("en", {numeric: true, sensitivity: "base"}).compare;

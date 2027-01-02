@@ -4,6 +4,7 @@
 import {h, choose, confirmFirst, dialog, icon, lampNumber} from "./util.js";
 import {count} from "./text.js";
 import {card, rows, topBar} from "./parts.js";
+import {removedLights} from "./add.js";
 import {showBlock, troubleCard} from "./networks.js";
 
 const NEW = "new";
@@ -30,8 +31,8 @@ export function ending(s) {
     quiet: "No answer. Nothing changed."}[s.why] || "Nothing changed."];
 }
 
-export function pairPage(ctx) {
-  const {view, act, render} = ctx, {bridges, session: s} = view.pair, top = topBar("Pair a lamp", {back: "#/networks"});
+export function pairPage(ctx, _, back = "#/lights") {
+  const {view, act, render} = ctx, {bridges, session: s} = view.pair, top = topBar("Add light", {back});
   if (s?.id !== form.session) Object.assign(form, {session: s?.id ?? null, pick: null, name: "", ...(s && {number: String(s.number)})});
   if (s?.network && form.network === NEW) Object.assign(form, {network: s.network, chosen: true, newName: ""});     // it was made for the lamp
   const send = async (path, data, atOnce) => {
@@ -52,7 +53,7 @@ export function pairPage(ctx) {
     h("p", null, "Finish this lamp first."),
     h("a", {class: "primary", href: `#/rekey/${s.network}`, k: "rekey"}, "Continue")))};
   if (view.networksProblem && !s) return {top, body: h("div", {class: "page"}, troubleCard(ctx))};
-  if (!s) return {top, body: h("div", {class: "page"}, setup(ctx, bridges, send))};
+  if (!s) return {top, body: h("div", {class: "page"}, setup(ctx, bridges, send), other(ctx))};
   const where = `${s.bridgeName}, network ${s.networkName}`;
   if (s.state === "joining") return {top, foot: stop("Stop"), body: h("div", {class: "page"}, card(null, h("div", {class: "head"}, icon("refresh"),
     h("div", null, h("h2", null, `Pairing ${s.name}`), h("p", null, where))), h("p", null, "Turn it on. Leave it on.")))};
@@ -84,6 +85,9 @@ const missing = () => h("div", {class: "links"}, h("button", {type: "button", cl
   const node = dialog("Lamp doesn't show up?", h("ul", {class: "points"}, ["Delete it in the BRMesh app. Close the app.", "Bring it close to the bridge.", "Turn it on only after the search starts."].map(t => h("li", null, t))),
     h("div", {class: "dialog-end"}, h("button", {type: "button", class: "plain", autofocus: true, onclick: () => node.close()}, "Close")));
 }}, "Lamp doesn't show up?"));
+
+// What is no new lamp.
+const other = ctx => [removedLights(ctx), h("p", {class: "quiet other"}, "Already in BRMesh?", h("a", {class: "plain", href: "#/import", k: "import"}, "Import"))];
 
 function setup({view, render}, bridges, send) {
   const able = bridges.filter(b => !b.problem), busy = bridges.filter(b => b.problem === "busy");
