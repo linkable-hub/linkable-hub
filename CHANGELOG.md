@@ -21,7 +21,7 @@ Experimental features that live on unreleased branches are listed once they reac
   YAML is refused: use `ask`. The action `fastcon_pairing_mode` has `seconds` in place of `minutes`, so automations need that change, and `on_mode` gives `seconds`. The select has one "Automatic".
 
 ### Added
-- **Ready-made firmware and an install page** for ESP32, ESP32-S3 and ESP32-C3. **Not published yet, and not tried on a board.** Plug the board in, install from Chrome or Edge,
+- **Ready-made firmware and an install page** for ESP32, ESP32-S3 and ESP32-C3: [install.linkablehub.com](https://install.linkablehub.com). **New, can have faults.** Plug the board in, install from Chrome or Edge,
   choose the Wi-Fi: no ESPHome, no YAML. Updates show up in Home Assistant. See [Install from a web page](docs/INSTALL.md).
 - **Add-on: a lamp that was just paired is no longer shown as "New lamp found".** The bridge lists its old offer until it restarts, up to 30 minutes. One that is reset later is offered again.
 - **A bridge tells its name in ESPHome,** in a second diagnostic sensor, "LinkaBLE node name" (`linkable_firmware:`, in all packages). Home Assistant shows the `friendly_name`, but the
@@ -78,7 +78,7 @@ Experimental features that live on unreleased branches are listed once they reac
   keeps room for up to 32 lamps, 20 in the package `packages/fastcon_lamp_slots.yaml`. Pair a lamp, and its light shows up in
   Home Assistant after one automatic restart of the bridge. Actions add, rename, list and remove lamps. Needs ESPHome 2026.10 or
   newer, and doesn't work together with `mqtt:`. See [Lamp slots](docs/protocols/fastcon.md#lamp-slots).
-- **Pairing modes (`pairing_mode:`, off by default). "Ask first" was tried with one real lamp, automatic pairing in simulation only.** The bridge can notice a new lamp that
+- **Pairing modes (`pairing_mode:`, off by default). "Ask first" and automatic pairing were tried with one real lamp.** The bridge can notice a new lamp that
   offers itself: it asks you first, or pairs it automatically for 5 minutes while you add lamps. The
   package is `packages/fastcon_pairing_mode.yaml`; the add-on shows the mode and the new lamps under Bridges, with "Stop" and "Start again" while it is automatic. See
   [Pairing modes](docs/protocols/fastcon.md#pairing-modes).

@@ -12,9 +12,9 @@
 | Group light: one Home Assistant light, one command for several lamps (`light_ids`) | 0.1.0 | 0.1.0 | works; lamps far from the bridge can miss a command | | |
 | Import the key and lamp list from the BRMesh app | 0.1.0 | 0.1.0 | works with one real export | more exports | |
 | Pair a lamp with the bridge, move it to your own key | 0.1.0 | 0.1.0 | works, one lamp at a time | | |
-| Pairing modes: ask about a new lamp, or pair it automatically for 5 minutes (`pairing_mode:`, opt-in) | - | - | changing the modes works on a real ESP32; "ask first" offered one real lamp, which was then paired | automatic pairing | 0.2.0 |
+| Pairing modes: ask about a new lamp, or pair it automatically for 5 minutes (`pairing_mode:`, opt-in) | - | - | changing the modes works on a real ESP32; "ask first" offered one real lamp, which was then paired; automatic paired one real lamp and ended after 5 minutes | several lamps in one window | 0.2.0 |
 | New lamps appear in Home Assistant without reflashing the bridge (`lamp_slots:`, opt-in) | - | - | add, control, rename and remove work with one real lamp, and so does pairing one into a slot | several lamps | 0.2.0 |
-| Ready-made firmware: install from a web page, updates in Home Assistant ([details](INSTALL.md)) | - | - | built, not published | try it on a real ESP32, S3 and C3 | 0.3.0 |
+| Ready-made firmware: install from a web page, updates in Home Assistant ([details](INSTALL.md)) | - | - | published as a beta | try it on a real ESP32, S3 and C3 | 0.2.0 |
 | Read a lamp's state back | 0.1.0 | 0.1.0 | works, but a lamp often misses a question, so the bridge asks again | the lamps' real state after a restart, with one bridge, is built and worked on one lamp; try it on more | 0.2.0 |
 | Confirm a command and resend it (`delivery:`, opt-in) | 0.1.0 | 0.1.0 | works | `confirm: true` for lights with one lamp and settings for more tries are built; `confirm: true` tried on one lamp | 0.2.0 |
 | One command for several lamps (action) | 0.1.0 | 0.1.0 | works, but lamps sometimes miss a command | | |

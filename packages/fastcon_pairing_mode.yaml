@@ -1,6 +1,6 @@
 # What the bridge does with a FastCon / BRMesh lamp that offers itself for pairing: never pair it (the default), ask you
 # first, or pair it automatically for 5 minutes. Use it together with packages/fastcon.yaml
-# or packages/fastcon_without_key.yaml (it starts to look for lamps once the bridge has a key). New: no lamp was paired this way yet.
+# or packages/fastcon_without_key.yaml (it starts to look for lamps once the bridge has a key). New: tried with one real lamp.
 # What each mode does and its limits: docs/protocols/fastcon.md, "Pairing modes".
 # To start with "ask" or with other limits, set them in your own YAML:
 #   fastcon:

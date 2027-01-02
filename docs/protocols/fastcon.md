@@ -791,8 +791,8 @@ not counted: they have no checksum-and-shape test that says "a reply on another 
 
 ## Pairing modes
 
-**"Ask first" was tried with one RGBW lamp on one ESP32-S3 (2027-01-02):** after a power cycle the lamp was offered, and then paired into a lamp slot through the add-on's search. Automatic
-pairing was tested only with simulated lamps in the host tests. Changing the modes works on a real ESP32.
+**"Ask first" was tried with one RGBW lamp on one ESP32-S3 (2027-01-02):** after a power cycle the lamp was offered, and then paired into a lamp slot through the add-on's search.
+**Automatic was tried with the same lamp:** it was paired 16 s after the start and its light appeared after the bridge's restart; the window ended after 5 minutes, and an update ended another one at once. Not yet tried with several lamps.
 
 What the bridge does with a lamp that offers itself for pairing:
 
