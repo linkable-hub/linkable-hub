@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include "fastcon_blocks.h"
 
 namespace esphome {
 namespace fastcon {
@@ -121,7 +122,10 @@ class LinkStatsTable {
   // of the same query (an "all lamps" retry) counts as a query but adds no attempt. (Two queries for one light whose
   // retries interleave are not told apart.)
   void query_aired(uint16_t light, bool forward, uint16_t kinds, uint32_t now, uint8_t attempt = 1) {
-    Entry &e = this->get_(light);
+    Entry *const entry = this->get_(light);
+    if (entry == nullptr)
+      return;
+    Entry &e = *entry;
     this->close_(e, false, 0);
     const uint8_t a = attempt == 0 ? 1 : attempt;
     // Not a later send of the last query (retries keep the flag and count up): a new query, whose first send may not
@@ -144,7 +148,10 @@ class LinkStatsTable {
   // new reply (sequence numbers wrap at 256). `key`: the number of the key its checksum matched, 0 = no checksum.
   void reply_heard(uint16_t light, uint8_t kind, uint32_t now, const int8_t *rssi, const uint8_t *addr,
                    int16_t seq = -1, uint8_t key = 0) {
-    Entry &e = this->get_(light);
+    Entry *const entry = this->get_(light);
+    if (entry == nullptr)
+      return;
+    Entry &e = *entry;
     this->expire_(e, now);
     const bool repeat = this->note_copy_(e, seq, now);
     e.replies++;
@@ -197,6 +204,8 @@ class LinkStatsTable {
   }
 
   void reset() { this->entries_.clear(); }
+  // Memory for this many lights, taken while there is plenty. More lights take more as they come, in small blocks.
+  void reserve(size_t lights) { this->entries_.reserve(std::min(lights, LIGHTS_MAX)); }
   const Entry *find(uint16_t light) const {
     for (const auto &e : this->entries_)
       if (e.light == light)
@@ -212,27 +221,30 @@ class LinkStatsTable {
     return out;
   }
   size_t size() const { return this->entries_.size(); }
+  size_t capacity() const { return this->entries_.capacity(); }
 
  protected:
-  Entry &get_(uint16_t light) {
+  // The light's record; in a full table, or without memory for another one, the least recently touched makes room. nullptr:
+  // there is no record at all.
+  Entry *get_(uint16_t light) {
     const uint32_t serial = ++this->serial_;
     for (auto &e : this->entries_)
       if (e.light == light) {
         e.touched = serial;
-        return e;
+        return &e;
       }
-    if (this->entries_.size() >= LIGHTS_MAX) {
+    Entry *entry = this->entries_.add();
+    if (entry == nullptr) {
+      if (this->entries_.size() == 0)
+        return nullptr;
       auto oldest = std::min_element(this->entries_.begin(), this->entries_.end(),
                                      [](const Entry &a, const Entry &b) { return a.touched < b.touched; });
-      *oldest = Entry{};
-      oldest->light = light;
-      oldest->touched = serial;
-      return *oldest;
+      entry = &*oldest;
+      *entry = Entry{};
     }
-    this->entries_.push_back(Entry{});
-    this->entries_.back().light = light;
-    this->entries_.back().touched = serial;
-    return this->entries_.back();
+    entry->light = light;
+    entry->touched = serial;
+    return entry;
   }
   static void finish_burst_(Entry &e, uint32_t copies) {
     e.bursts++;
@@ -309,7 +321,7 @@ class LinkStatsTable {
     e.lat_sum += latency;
   }
 
-  std::vector<Entry> entries_;
+  Blocks<Entry, 4, LIGHTS_MAX> entries_;  // 896 bytes each
   uint32_t serial_{0};
 };
 

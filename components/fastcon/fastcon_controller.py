@@ -24,7 +24,7 @@ import esphome.final_validate as fv
 import esphome.config_validation as cv
 from esphome.components import esp32_ble, text_sensor
 from esphome import automation
-from esphome.const import CONF_ID, CONF_NAME, CONF_PLATFORM, CONF_TRIGGER_ID, ENTITY_CATEGORY_DIAGNOSTIC
+from esphome.const import CONF_ID, CONF_NAME, CONF_OTA, CONF_PLATFORM, CONF_TRIGGER_ID, ENTITY_CATEGORY_DIAGNOSTIC
 from esphome.const import __version__ as ESPHOME_VERSION
 from esphome.core import CORE
 
@@ -446,6 +446,10 @@ async def to_code(config):
                                 readback[CONF_POLL_INTERVAL].total_milliseconds))
     if _asks_after_start(config, CORE.config):
         cg.add(var.set_ask_after_start(True))
+        if CONF_OTA in CORE.config:
+            from esphome.components import ota
+
+            ota.request_ota_state_listeners()  # lamps that were silent all along are not asked during an update
         if CONF_NOT_HEARD in config:
             cg.add(var.set_not_heard_sensor(await text_sensor.new_text_sensor(config[CONF_NOT_HEARD])))
     for conf in config.get(CONF_ON_LAMP_REPORT, []):

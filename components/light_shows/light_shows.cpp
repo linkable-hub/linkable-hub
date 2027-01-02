@@ -92,7 +92,7 @@ void LightShows::tell_() {
 }
 
 void LightShows::announce_next_() {
-  if (millis() - this->announced_at_ < ANNOUNCE_GAP_MS)
+  if (millis() - this->announced_at_ < ANNOUNCE_GAP_MS || !this->controller_->event_room(fastcon::EventRoom::SHOW))
     return;
   this->announced_at_ = millis();
   if (static_cast<size_t>(this->announce_) >= this->shows_.size()) {

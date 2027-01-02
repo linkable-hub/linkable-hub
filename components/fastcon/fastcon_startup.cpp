@@ -31,8 +31,24 @@ bool FastconController::startup_waits_() const {
 }
 
 void FastconController::startup_setup_() {
-  if (this->startup_)
-    this->startup_->begin(millis());
+  if (!this->startup_)
+    return;
+  this->startup_->begin(millis());
+#ifdef USE_OTA_STATE_LISTENER
+  ota::get_global_ota_callback()->add_global_state_listener(&this->update_watch_);
+#endif
+}
+
+bool FastconController::updating_() const {
+#ifdef USE_OTA_STATE_LISTENER
+  return this->update_watch_.busy;
+#else
+  return false;
+#endif
+}
+
+uint32_t FastconController::startup_hold() const {
+  return this->startup_ && (!this->startup_done_ || this->startup_->waiting(millis())) ? 3000 : 0;
 }
 
 void FastconController::startup_loop_(uint32_t now) {
@@ -51,7 +67,8 @@ void FastconController::startup_loop_(uint32_t now) {
     this->startup_done_ = true;
     const size_t silent = this->startup_->not_heard().size();
     if (silent > 0)
-      ESP_LOGI(TAG, "%u of %u lamps did not answer since the start; their lights show the state from before it",
+      ESP_LOGI(TAG, "%u of %u lamps did not answer since the start; their lights show the state from before it, and they are "
+                    "asked again every 15 minutes or so",
                (unsigned) silent, (unsigned) this->startup_->size());
     else if (this->startup_->size() > 0)
       ESP_LOGD(TAG, "The state of all %u lamps is known", (unsigned) this->startup_->size());
@@ -61,9 +78,12 @@ void FastconController::startup_loop_(uint32_t now) {
     this->startup_->not_asked(now);  // the link went down before the answers could come: this bridge asks by itself soon
   this->startup_told_ = this->startup_told_ && elsewhere;
   // The linked bridge asks: tell it whom.
-  if (!this->startup_done_ && elsewhere && !this->asking_held() && !this->startup_waits_()) {
+  if (elsewhere && !this->asking_held() && !this->startup_waits_()) {
     uint8_t ids[ASK_MAX];
-    const uint8_t n = this->startup_->next(now, ids, ASK_MAX, [](uint8_t) { return false; });
+    const auto skip = [](uint8_t) { return false; };
+    uint8_t n = this->startup_->next(now, ids, ASK_MAX, skip);
+    if (n == 0 && !this->updating_())
+      n = this->startup_->next_late(now, ids, ASK_MAX, skip);
     if (n > 0) {
       this->ask_elsewhere_(ids, n);
       this->startup_->asked(ids, n, now, ELSEWHERE_WAIT_MS);

@@ -9,6 +9,8 @@ The short version, for the app. Everything, with the bridge firmware: [the full 
 
 **Better**
 - **A bridge that is up to date says so.** "Update" is there only if there is a newer version. "Install from file" is for files of your own.
+- **Bridges with many lights need less memory right after a start.** A plain ESP32 with 23 lights and every option ran out of it. Needs new bridge firmware. Tested in simulation only.
+- **A lamp that gets power hours after its bridge started is found too:** the bridge keeps asking, about every 15 minutes. Needs new bridge firmware. Tested in simulation only.
 
 ## 0.2.0-beta.8
 

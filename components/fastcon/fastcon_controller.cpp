@@ -177,6 +177,7 @@ void FastconController::setup() {
   this->lamps_setup_();
   this->keys_setup_();
   this->report_setup_();
+  this->link_stats_setup_();
   this->startup_setup_();
   if (this->pairing_mode_ != nullptr)
     this->pairing_mode_->begin();
