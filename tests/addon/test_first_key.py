@@ -455,15 +455,16 @@ class Request(Case):
         async def post(data):
             answer = await client.post("/api/bridges/setup", json=data, headers={server.GUARD: "1"})
             return answer.status, await answer.text()
-        for wrong in ({}, {"bridge": NORTH}, {"bridge": 5, "network": None}, {"bridge": NORTH, "network": 5}, {"bridge": NORTH, "network": None, "key": KEY}):
+        good = {"bridge": NORTH, "network": None, "lost": []}
+        for wrong in ({}, {"bridge": NORTH}, {**good, "bridge": 5}, {**good, "network": 5}, {**good, "lost": [0]}, {**good, "lost": None}, {**good, "key": KEY}):
             self.assertEqual((await post(wrong))[0], 400, wrong)
         self.assertEqual(hub.seen, [])
-        status, text = await post({"bridge": NORTH, "network": None})
+        status, text = await post(good)
         self.assertEqual(status, 200)
         made = hub.networks.all()[0]
         self.assertIn(made.id, text)
         self.assertNotIn(made.key.hex(), text)
-        status, text = await post({"bridge": NORTH, "network": None})
+        status, text = await post(good)
         self.assertIn("has a key already", text)
 
 

@@ -89,7 +89,7 @@ class FirstKey(unittest.TestCase):
                 dialog.get_by_role("button", name="New network").click()
                 expect(page).to_have_url(re.compile("#/add-light$"))
                 expect(page.get_by_text("North bridge is ready.")).to_be_visible()
-                self.assertEqual(self.sent("bridges/setup"), [{"bridge": NORTH, "network": None}])
+                self.assertEqual(self.sent("bridges/setup"), [{"bridge": NORTH, "network": None, "lost": []}])
                 expect(page.get_by_role("button", name="Search")).to_be_enabled()
                 self.looks_right(page, f"05-add-light-ready-{look}")
                 page.get_by_role("button", name="Search").click()
@@ -225,6 +225,31 @@ class FirstKey(unittest.TestCase):
                 self.looks_right(page, f"21-offer-full-{width}-{scheme}")
                 self.end(page)
 
+    def test_a_reset_lamp_that_has_its_slot(self):
+        """All slots are in use, and one of them is its own."""
+        def full(raw):
+            for entity, state in (("ring", "active=1 keys=1 lights=00000000"), ("slots", "20/20"), ("offers", "ask|7,2aad00000001,43169,-61,ask,known;")):
+                next(s for s in raw["states"] if s["entity_id"] == f"sensor.north_{entity}")["state"] = state
+
+        def late(route):
+            answer = route.fetch().json()
+            for offer in answer["view"]["offers"]:
+                offer["lamps"][0]["slot"] = True
+            route.fulfill(json=answer)
+        page = self.begin(change=full)
+        page.route("**/api/state*", late)
+        page.reload()
+        page.get_by_role("button", name="Add", exact=True).first.click()
+        for number, shown in (("7", 0), ("8", 1)):
+            page.get_by_label("Lamp number").fill(number)
+            page.get_by_role("button", name="Pair this lamp").click()
+            expect(page.get_by_role("dialog").get_by_text("The BRMesh app loses this lamp.")).to_be_visible()
+            expect(page.get_by_role("dialog").get_by_text("No free lamp slot on the bridge.")).to_have_count(shown)
+            expect(page.locator("dialog [aria-disabled=true]")).to_have_count(0)
+            page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
+            expect(page.get_by_role("dialog")).to_have_count(0)
+        page.unroute_all(behavior="ignoreErrors")
+
     def test_controls_are_off(self):
         def show(raw):
             raw["script_services"] = {"garden_show": {}}
@@ -264,8 +289,17 @@ class FirstKey(unittest.TestCase):
                 page.get_by_role("button", name="Check North bridge").click()
                 expect(page.get_by_role("dialog")).to_have_count(0)
                 expect(page.get_by_text("This bridge has a key already.")).to_be_visible()
-                self.assertEqual(self.sent("bridges/setup"), [{"bridge": NORTH, "network": None}])
+                self.assertEqual(self.sent("bridges/setup"), [{"bridge": NORTH, "network": None, "lost": []}])
                 self.problems.clear()
+                sent = []                                                             # a lamp was paired on the old key meanwhile
+                page.route("**/api/bridges/setup", lambda route: (sent.append(route.request.post_data_json["lost"]), route.fulfill(json={"lost": [5], "from": "Home"} if len(sent) == 1 else {"network": "x"})))
+                page.get_by_role("button", name="Check North bridge").click()
+                expect(page.get_by_role("heading", name="Leave Home?")).to_be_visible()
+                expect(page.get_by_text("North bridge loses lamp 5.")).to_be_visible()
+                expect(page.locator("dialog [aria-disabled=true]")).to_have_count(0)
+                page.get_by_role("dialog").get_by_role("button", name="Leave").click()
+                expect(page.get_by_text("North bridge is ready.")).to_be_visible()
+                self.assertEqual(sent, [[], [5]])
                 page.unroute_all(behavior="ignoreErrors")
                 self.end(page)
 

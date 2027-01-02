@@ -1668,9 +1668,10 @@ class FixtureHub(Hub):
         elif call.service.endswith("_ignore"):
             lamps = [e for e in lamps if e[1] != data["lamp"]]
         else:
+            own = [e[1] for e in lamps if e[0] == str(data["light_id"])] == [data["lamp"]] and self.offers._slot(bridge, data["light_id"])      # it has its light already
             for e in lamps:
                 if e[1] == data["lamp"]:
-                    e[0], e[4], e[5] = str(data["light_id"]), "paired", "no_slot" if self.pairing.full(bridge) else "needs_light"
+                    e[0], e[4], e[5] = str(data["light_id"]), "paired", "" if own else "no_slot" if self.pairing.full(bridge) else "needs_light"
         self._set(sensor, f"{mode}|" + "".join(",".join(e) + ";" for e in lamps))
 
     def _pair(self, call):

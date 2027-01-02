@@ -24,6 +24,13 @@ LOG = logging.getLogger("lampui.first_key")
 SILENT = "No answer yet. Try again in a moment: the key stays the same."
 
 
+class Strays(Exception):
+    """The bridge has the key that it is to lose for lamps that the user has not been asked about. numbers: all that nobody here knows."""
+    def __init__(self, numbers):
+        super().__init__("lamps that nobody here knows")
+        self.numbers = numbers
+
+
 class FirstKey:
     def __init__(self, hub):
         self.hub = hub
@@ -48,6 +55,11 @@ class FirstKey:
     def moves(self, bridge):
         """The ID of the network that the bridge is leaving, if that has not ended yet: until then nobody knows which key a new lamp would get."""
         return self.hub.store["first"][bridge].get("old") if self._begun(bridge) else None
+
+    def leaving(self, bridge):
+        """The name of that network, None if there is none."""
+        network = self.hub.networks.get(self.moves(bridge))
+        return network and network.name
 
     def uses(self, network_id):
         """Whether this network has to stay as it is: a bridge is getting its key right now, or has not yet changed to or from it for sure."""
@@ -137,34 +149,38 @@ class FirstKey:
             store["first"].update({bridge: before} if before else {})
             raise NotSaved("Could not be saved. The bridge got nothing.")
 
-    async def give(self, bridge, network_id):
-        """network_id None: a new one, or the one of a try before. Returns the ID of the network that the bridge has now."""
+    async def give(self, bridge, network_id, lost=()):
+        """network_id None: a new one, or the one of a try before. Returns the ID of the network that the bridge has now. Strays: only if it is leaving one.
+        lost: as in change()."""
         if self.lock.locked():
             raise Problem("A bridge is being set up already.")
         async with self.lock:
-            self._check(bridge)
-            if not self.hub.there().no_key(bridge) and not self._begun(bridge):
-                raise Problem("This bridge has a key already.")
-            begun, network, old = self._begun(bridge), self._network(bridge, network_id), self.moves(bridge)
-            if old and not self.hub.there().no_key(bridge):
-                return await self._move(bridge, network, old)
-            made = self.hub.store["first"].get(bridge, {}).get("made", ())
-            self._note(bridge, network.id, False)
-            self.using = {network.id}
-            try:
-                if self.hub.there().no_key(bridge):
-                    await self._send(bridge, network)
-                await self._prove(bridge, network)
-                if old in made:                  # the bridge was erased while it was leaving that one
-                    self._clear(old)
-            except (NotTaken, Refused):          # nothing was sent, so the user can choose again. A new key stays the one for this bridge
-                if network_id is not None and begun is None:
-                    self.hub.store["first"].pop(bridge, None)
-                    self.hub.store.dirty = True
-                raise
-            finally:
-                self.using = None
-            return network.id
+            return await self._give(bridge, network_id, lost)
+
+    async def _give(self, bridge, network_id, lost):
+        self._check(bridge)
+        if not self.hub.there().no_key(bridge) and not self._begun(bridge):
+            raise Problem("This bridge has a key already.")
+        begun, network, old = self._begun(bridge), self._network(bridge, network_id), self.moves(bridge)
+        if old and not self.hub.there().no_key(bridge):
+            return await self._move(bridge, network, old, lost)
+        made = self.hub.store["first"].get(bridge, {}).get("made", ())
+        self._note(bridge, network.id, False, old)           # old: the bridge was erased while it was leaving that one
+        self.using = {network.id, old}
+        try:
+            if self.hub.there().no_key(bridge):
+                await self._send(bridge, network)
+            await self._prove(bridge, network)
+            if old in made:
+                self._clear(old)
+        except (NotTaken, Refused):              # nothing was sent, so the user can choose again. A new key stays the one for this bridge
+            if network_id is not None and begun is None:
+                self.hub.store["first"].pop(bridge, None)
+                self.hub.store.dirty = True
+            raise
+        finally:
+            self.using = None
+        return network.id
 
     async def _send(self, bridge, network):
         call = Call("esphome", f"{self.hub.there().prefix[bridge]}_{SET_KEY}", {"kvno": FIRST, "key_hex": network.key.hex(), "make_active": True})
@@ -203,6 +219,11 @@ class FirstKey:
         if self.lock.locked():
             raise Problem("A bridge is being set up already.")
         async with self.lock:
+            if self.moves(bridge) == old_id:     # the answer to Strays when the bridge had the new key already
+                try:
+                    return {"network": await self._give(bridge, network_id, lost)}
+                except Strays as more:
+                    return {"lost": more.numbers}
             self._check(bridge)
             old = self._free(bridge)
             if old is None or old.id != old_id or network_id == old_id:
@@ -225,14 +246,16 @@ class FirstKey:
             before, keyed, made = store["first"][bridge], store["keyed"].pop(bridge, None), self.made
             try:
                 self._note(bridge, network.id, False, old.id)
-                return {"network": await self._move(bridge, network, old.id)}
-            except (NotSaved, NotTaken, Refused):
+                return {"network": await self._move(bridge, network, old.id, lost)}
+            except (NotSaved, NotTaken, Refused, Strays) as err:
                 if len(self._ring(bridge)["keys"]) == 1:                             # the bridge got nothing
                     store["first"][bridge] = before
                     store["keyed"].update({bridge: keyed} if keyed else {})
                     store.dirty = True
                     if made:
                         self._clear(network.id)
+                if isinstance(err, Strays):
+                    return {"lost": err.numbers}
                 raise
 
     def _strays(self, bridge, told):
@@ -241,6 +264,18 @@ class FirstKey:
         there, store = self.hub.there(), self.hub.store
         known = {n for b in there.network(bridge) for i, l in there.every.items() if l["device_id"] == b and not removal.in_slot(l) for n in there.numbers(i, store)}
         return sorted(told.lamps - known)
+
+    def _look(self, bridge, old, told):
+        """Before every step: a lamp can be paired on the old key until the bridge has lost it. Raises Strays if there is one that the user has not given up."""
+        if not old or old.key not in told:
+            return
+        store, entry, lamps = self.hub.store, self.hub.store["first"][bridge], told[old.key].lamps
+        if lamps and old.id in entry.get("made", ()):        # so its key stays saved
+            entry = store["first"][bridge] = {**entry, "made": [i for i in entry["made"] if i != old.id]}
+            store.save()
+        strays = self._strays(bridge, told[old.key])
+        if not set(strays) <= set(entry.get("lost", ())):
+            raise Strays(strays)
 
     async def _step(self, bridge, action, good, **data):
         """One step. good: what the bridge's sensor says once it has done that, None if it does not tell."""
@@ -258,9 +293,12 @@ class FirstKey:
             self.hub.rekey._doubt(bridge)
             raise Problem(SILENT)
 
-    async def _move(self, bridge, network, old_id):
+    async def _move(self, bridge, network, old_id, lost):
         """Every step can be done again: what the bridge has done already is left out."""
-        old, self.using = self.hub.networks.get(old_id), {network.id, old_id}
+        old, self.using, store = self.hub.networks.get(old_id), {network.id, old_id}, self.hub.store
+        if lost:                                 # kept, so that the next try does not ask again
+            store["first"][bridge] = {**store["first"][bridge], "lost": sorted({*lost, *store["first"][bridge].get("lost", ())})}
+            store.save()
         try:
             told = await self._told(bridge)
             if network.key not in told:
@@ -268,19 +306,19 @@ class FirstKey:
                     self.hub.store["first"].pop(bridge, None)
                     self.hub.store.dirty = True
                     raise Problem("This bridge has another key by now, and keeps it. See Networks.")
+            self._look(bridge, old, told)
             number = told[network.key].number if network.key in told else max(k.number for k in told.values()) + 1
             if network.key not in told or self._ring(bridge)["active"] != number:
                 await self._step(bridge, SET_KEY, lambda ring: ring["active"] == number, kvno=number, key_hex=network.key.hex(), make_active=True)
                 told = await self._told(bridge)
                 if network.key not in told or told[network.key].number != number:
                     raise Problem(SILENT)
-            store = self.hub.store
+                self._look(bridge, old, told)
             if old and old.key in told:
                 first = told[old.key]
                 if first.lamps:
-                    store["first"][bridge] = {**store["first"][bridge], "made": [i for i in store["first"][bridge].get("made", ()) if i != old_id]}     # so its key stays saved
-                    store.save()
                     await self._step(bridge, SET_LIGHTS, None, light_ids=sorted(first.lamps), kvno=number)
+                    self._look(bridge, old, await self._told(bridge))
                 await self._step(bridge, FORGET, lambda ring: first.number not in ring["keys"], kvno=first.number)
                 told = await self._told(bridge)
                 if network.key not in told or old.key in told:

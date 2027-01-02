@@ -9,7 +9,7 @@ from unittest import mock
 from aiohttp.test_utils import TestClient, TestServer, unused_port
 
 import test_first_key as base
-from lampui import calls, rekey, server
+from lampui import calls, first_key, rekey, server
 from lampui.calls import Call, Refused
 from lampui.networks import Lamp, NotSaved, Removed, Unsure
 from lampui.pairing import Problem
@@ -113,6 +113,17 @@ class Changing(Case):
         await hub.first_key.change(SOUTH, shed, garden, [])
         self.assertIsNotNone(hub.networks.get(shed))
 
+    async def test_a_network_with_a_lamp_stays(self):
+        """Nobody removes a key that a lamp may need."""
+        oak = Lamp(1, "Oak", device_id="2aad00000001", bridge=NORTH)
+        for what in ({"lamps": (oak,)}, {"unsure": {1: Unsure("2aad00000001", NORTH)}}, {"removed": {1: Removed(oak, 5)}}, {}):
+            hub, made, garden = await self.ready()
+            hub.networks._networks[made] = replace(hub.networks.get(made), **what)
+            hub.store["first"].clear()
+            hub.store["keyed"].clear()
+            hub.first_key._clear(made)
+            self.assertEqual(hub.networks.get(made) is None, not what, what)
+
     async def test_lamps_that_nobody_here_knows(self):
         hub, made, garden = await self.ready(lights=(OAK,))
         hub.key_lights[NORTH] = {7: 1, 9: 1}
@@ -175,7 +186,7 @@ class Changing(Case):
 class Trouble(Case):
     async def test_whatever_is_lost(self):
         """Also after a restart of the app. The next try goes on, and there is one key in the end."""
-        ways = [(step, how) for step in ("set_key", "set_light_kvno", "forget_key") for how in ("before", "after", "mute")] + [("get_keys", n) for n in (2, 3, 4)]
+        ways = [(step, how) for step in ("set_key", "set_light_kvno", "forget_key") for how in ("before", "after", "mute")] + [("get_keys", n) for n in (2, 3, 4, 5)]
         for step, how in ways:
             for restart in (False, True):
                 hub, made, garden = await self.ready(lights=(OAK,))
@@ -269,6 +280,103 @@ class Trouble(Case):
             with self.assertRaises(calls.NotTaken):
                 await hub.first_key.change(NORTH, made, garden, [])
             self.assertEqual(hub.store["first"][NORTH]["old"], made)                 # nobody knows, so it has to be checked
+
+    async def test_erased_and_the_key_is_lost_too(self):
+        """It still knows which network it was leaving, also after a restart."""
+        for restart in (False, True):
+            hub, made, garden = await self.ready()
+            hub.trouble = lambda call: "before" if call.service.endswith("set_key") else None
+            with self.assertRaises(Problem):
+                await hub.first_key.change(NORTH, made, garden, [])
+            hub.keys.clear()
+            hub._set(hub.world.sensors[NORTH][RING], EMPTY)
+            with self.assertRaises(Problem):
+                await hub.first_key.give(NORTH, None)
+            self.assertEqual(hub.store["first"][NORTH]["old"], made)
+            hub.keys[NORTH] = {1: KEY}                                               # it came late
+            hub._set(hub.world.sensors[NORTH][RING], "active=1 keys=1 lights=00000000")
+            hub.trouble = lambda call: None
+            if restart:
+                hub = self.again(hub)
+            self.assertEqual(await hub.first_key.give(NORTH, None), garden)
+            self.assertEqual([n.id for n in hub.networks.all()], [garden])
+
+    async def test_a_lamp_is_paired_between_two_tries(self):
+        """Nobody has asked about that one. Nothing more happens before the user gives it up, and that is asked once."""
+        for step in ("set_key", "forget_key"):
+            for restart in (False, True):
+                hub, made, garden = await self.ready()
+                hub.key_lights[NORTH] = {7: 1}
+                hub.trouble = lambda call: "before" if call.service.endswith(step) else None
+                with self.assertRaises(Problem):
+                    await hub.first_key.change(NORTH, made, garden, [7])
+                hub.key_lights[NORTH][5] = 1
+                hub.trouble = lambda call: None
+                if restart:
+                    hub = self.again(hub)
+                del hub.seen[:]
+                all5 = [5, 7] if step == "set_key" else [5]                          # 7 is on the new key by then
+                for given in ((), (7,)):
+                    with self.assertRaises(first_key.Strays) as asked:
+                        await hub.first_key.give(NORTH, None, given)
+                    self.assertEqual((asked.exception.numbers, hub.seen, hub.first_key.leaving(NORTH)), (all5, [], "Home"))
+                hub.trouble = lambda call: "before" if call.service.endswith("forget_key") else None
+                with self.assertRaises(Problem):
+                    await hub.first_key.give(NORTH, None, all5)
+                hub.trouble = lambda call: None
+                self.assertEqual(await hub.first_key.give(NORTH, None), garden)
+                self.assertEqual((hub.keys[NORTH], hub.key_lights[NORTH]), ({2: KEY}, {5: 2, 7: 2}))
+                self.assertIsNotNone(hub.networks.get(made))                         # the key of lamps 5 and 7
+                self.assertNotIn("lost", hub.store["first"][NORTH])
+
+    async def test_a_lamp_is_paired_while_it_changes(self):
+        """It is found before the next step, and the same question is asked as at the start."""
+        for after, done in (("get_keys", []), ("set_key", ["set_key"]), ("set_light_kvno", ["set_key", "set_light_kvno"])):
+            for new in (False, True):
+                hub, made, garden = await self.ready(lights=(OAK,) if after == "set_light_kvno" else ())
+
+                async def ask(call, real=hub._ask_keys):
+                    answer = await real(call)
+                    if after == "get_keys":
+                        hub.key_lights.setdefault(NORTH, {}).setdefault(5, 1)        # right after the first question
+                    return answer
+
+                def paired(call):
+                    if call.service.endswith(after):
+                        hub.key_lights.setdefault(NORTH, {}).setdefault(5, 1)
+                hub._ask_keys, hub.trouble = ask, paired
+                first, count = json.dumps(hub.store["first"]), len(hub.networks.all())
+                self.assertEqual(await hub.first_key.change(NORTH, made, None if new else garden, []), {"lost": [5]}, after)
+                self.assertEqual([s for s, _ in self.steps(hub)], done)
+                if not done:
+                    self.assertEqual((json.dumps(hub.store["first"]), len(hub.networks.all())), (first, count))
+                self.assertEqual(hub.key_lights[NORTH][5], 1)
+                hub.trouble = lambda call: None
+                self.assertEqual(await hub.first_key.change(NORTH, made, None if new else garden, []), {"lost": [5]})
+                end = (await hub.first_key.change(NORTH, made, None if new else garden, [5]))["network"]
+                self.assertEqual((hub.keys[NORTH], hub.key_lights[NORTH][5]), ({2: self.key(hub, end)}, 2))
+                self.assertIsNotNone(hub.networks.get(made))
+
+    async def test_a_step_that_the_bridge_did_not_do(self):
+        """Its sensor says yes, and when it is asked it says no: that counts."""
+        for step in ("set_key", "forget_key"):
+            hub, made, garden = await self.ready()
+            key, real = self.key(hub, made), hub._ask_keys
+            done = []
+
+            async def ask(call):
+                keys = hub.keys[NORTH]
+                if done:
+                    hub.keys[NORTH] = {1: key} if step == "set_key" else {1: key, 2: KEY}
+                try:
+                    return await real(call)
+                finally:
+                    hub.keys[NORTH] = keys
+            hub._ask_keys, hub.trouble = ask, lambda call: done.append(1) if call.service.endswith(step) else None
+            with self.assertRaisesRegex(Problem, "No answer yet"):
+                await hub.first_key.change(NORTH, made, garden, [])
+            self.assertEqual(self.steps(hub)[-1][0], step)
+            self.assertEqual(hub.store["first"][NORTH]["old"], made)
 
     async def test_another_key_meanwhile(self):
         hub, made, garden = await self.ready()
@@ -413,7 +521,9 @@ class Request(Case):
         for network in (made, garden):
             self.assertIn("is getting this key", str(await post("networks/delete", {"network": network, "mark": hub.network_mark(network)})))
         hub.trouble = lambda call: None
-        self.assertEqual(await post("bridges/setup", {"bridge": NORTH, "network": None}), (200, {"network": garden}))
+        hub.key_lights[NORTH][5] = 1
+        self.assertEqual(await post("bridges/setup", {"bridge": NORTH, "network": None, "lost": []}), (200, {"lost": [5], "from": "Home"}))
+        self.assertEqual(await post("bridges/setup", {"bridge": NORTH, "network": None, "lost": [5]}), (200, {"network": garden}))
         self.assertEqual(hub.keys[NORTH], {2: KEY})
 
 
