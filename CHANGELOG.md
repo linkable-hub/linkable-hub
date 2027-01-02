@@ -121,10 +121,10 @@ Experimental features that live on unreleased branches are listed once they reac
 ### Fixed
 - **FastCon: a plain ESP32 with many lights and every option could run out of memory right after a start** ([#60](https://github.com/linkable-hub/linkable-hub/issues/60)). The
   tables for link statistics and lamp reports no longer grow by copying themselves into a piece twice as large, and while little memory is free, light entities, lamp
-  reports, link statistics and the list of shows go to Home Assistant one by one. None is lost, and with enough memory nothing changes. Tested in simulation
+  reports, link statistics and the list of shows go to Home Assistant one by one. With enough memory nothing changes. Tested in simulation
   only, not on a board yet.
 - **FastCon: a lamp that gets power hours after the bridge started stayed unknown.** After the sixth question without an answer it was never asked again. Now it is,
-  about every 15 minutes, up to 8 lamps in one question and at most one question a minute, and never during a light show, pairing or an update. Tested in simulation only.
+  about every 15 minutes, up to 8 lamps in one question and at most one question a minute, and never during a light show, pairing or its own update. Tested in simulation only.
 - **FastCon: lights of lamp slots stopped after a key change, once the bridge was flashed with the new key** (since 0.2.0-beta.1). The key got the number
   of the YAML (1), while the lamps were still on its old number (2), so the bridge blocked their lights: "its key 2 is not stored". Now a key that the bridge
   has already keeps its number. Also, a lamp slot that had not moved yet was sent commands under the new key; now it sends nothing, and neither

@@ -12,6 +12,15 @@
 // malloc() of the lamp records, so that it can be counted and fail.
 #include <cstdint>
 #include <cstdlib>
+#include <new>
+static size_t news = 0;  // what everything else takes
+void *operator new(size_t n) {
+  news++;
+  if (void *p = std::malloc(n)) return p;
+  throw std::bad_alloc();
+}
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete(void *p, size_t) noexcept { std::free(p); }
 static size_t mallocs = 0, largest_malloc = 0, malloc_fails_after = SIZE_MAX;
 static void *test_malloc(size_t n) {
   if (mallocs >= malloc_fails_after) return nullptr;
@@ -160,6 +169,25 @@ static void test_scarce() {
   }
 }
 
+// A heap that hovers around the limit: still one now and then, and never while there is no room.
+static void test_hovering() {
+  for (uint32_t flip : {1000u, 20000u}) {
+    for (const EventRoom::Memory &low : {EventRoom::Memory{5000, 3000}, EventRoom::Memory{60000, 1000}}) {
+      EventRoom e;
+      size_t went = 0;
+      for (uint32_t t = 0; t < 3600000; t += 5) {
+        const bool none = (t / flip) % 2 != 0;
+        memory = none ? low : EventRoom::Memory{5200 + (low.free > 5200 ? 54800u : 0u), low.block < 1024 ? 1100u : 3000u};
+        if (e.take(EventRoom::LINK, 5000 + t, measure)) {
+          went++;
+          CHECK(t >= 30000 && (!none || t % flip < EventRoom::MEASURE_MS));
+        }
+      }
+      CHECK(went >= 80 && went <= 120);
+    }
+  }
+}
+
 // ---- the bridge -----------------------------------------------------------------------------------------------------
 
 struct Rig {
@@ -281,6 +309,28 @@ static void test_a_single_event_is_not_late() {
   CHECK(r.events.size() == 1 && r.events[0].first - t <= 10);
 }
 
+// No room: the lights aren't even described, since that takes memory. Waiting for the turn: each is described twice at most.
+static void test_nothing_is_built_without_room() {
+  Rig r(23);
+  r.c.hold_asking(3600000);
+  size_t described = 0;
+  for (auto &light : r.c.lights_)
+    light = [&described, old = light](LightEntityReport &e) { described++; return old(e); };
+  r.c.lights_.insert(r.c.lights_.begin() + 1, 5, [&described](LightEntityReport &) { described++; return false; });  // internal ones
+  r.run(1000);
+  memory = NONE;
+  r.c.announce();
+  r.run(1000);
+  const size_t before = news;
+  r.run(5000);
+  CHECK(news == before && described == 0 && r.events.empty());
+  memory = LITTLE;
+  r.run(2200);
+  CHECK(r.events.size() >= 4);  // the internal ones take no turn
+  r.run(60000);
+  CHECK(r.all().size() == 46 && described >= 28 && described <= 2 * 23 + 5);
+}
+
 // Without anything that asks by itself no memory is taken for the statistics before it is needed.
 static void test_no_reserve_without_questions() {
   FastconController c;
@@ -297,10 +347,12 @@ int main() {
   test_gap();
   test_room();
   test_scarce();
+  test_hovering();
   test_the_first_minutes();
   test_lamps_keep_their_turn();
   test_asked_again_and_again();
   test_a_single_event_is_not_late();
+  test_nothing_is_built_without_room();
   test_no_reserve_without_questions();
   printf("memory: %d checks, %d failures\n", checks, failures);
   return failures != 0;

@@ -235,10 +235,16 @@ bool FastconController::light_entity_next_(uint32_t now) {
   if (now - this->entity_at_ < LampReports::EVENT_GAP_MS)
     return true;
   this->entity_turn_ %= this->lights_.size();
-  LightEntityReport r;
-  const bool tell = this->lights_[this->entity_turn_](r);
-  if (tell && !this->event_room(EventRoom::LIGHT))
+  // Describing a light takes memory: not while there is no room, and not again and again while it waits for its turn.
+  if ((this->entity_waits_ || this->event_room_.closed(now, this->memory_)) && !this->event_room(EventRoom::LIGHT))
     return false;
+  LightEntityReport r;
+  const bool tell = this->lights_[this->entity_turn_](r);  // false: an internal light, which takes no turn
+  if (tell && !this->entity_waits_ && !this->event_room(EventRoom::LIGHT)) {
+    this->entity_waits_ = true;
+    return false;
+  }
+  this->entity_waits_ = false;
   this->entity_at_ = now;
   this->entity_turn_++;
   this->entity_left_--;
