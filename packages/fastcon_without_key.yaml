@@ -309,20 +309,15 @@ api:
   # encryption key (see the examples).
   # The keys this bridge has, as the answer of the action. Whoever may call the bridge's actions in Home Assistant can
   # read them. Sends nothing to a lamp. {"keys": [{"number": 1, "key": "a1b2c3d4", "active": true, "lamps": [1, 2]}],
-  # "placeholder": false}; placeholder: the mesh key is still 00000000, which is not listed.
+  # "placeholder": false}; placeholder was true in older versions if the mesh key was 00000000. That is no key now.
   # No key yet: "keys": [].
   - action: fastcon_get_keys
     supports_response: only
     then:
     - api.respond:
         data: !lambda |-
-          bool placeholder = false;
           JsonArray keys = root["keys"].to<JsonArray>();
           for (const auto &told : id(fastcon_controller).keys_told()) {
-            if (told.placeholder) {
-              placeholder = true;
-              continue;
-            }
             JsonObject key = keys.add<JsonObject>();
             key["number"] = told.number;
             key["key"] = told.key;
@@ -331,7 +326,7 @@ api:
             for (uint8_t lamp : told.lamps)
               lamps.add(lamp);
           }
-          root["placeholder"] = placeholder;
+          root["placeholder"] = false;
   # Stores a key (8 hex digits) under a number. make_active: new pairings use it. The first key of a bridge without one is
   # always made active. Without a key every action that needs one is refused with "no_key" in the log, and nothing is sent.
   - action: fastcon_set_key

@@ -29,6 +29,8 @@ std::vector<uint8_t> FastconController::diag_body_(uint8_t type, const std::vect
 
 // Long frame: 15 zero bytes, a5 5a, body; whiten (seed 0x25) all of it; keep from offset 15.
 std::vector<uint8_t> FastconController::diag_long_frame_(const std::vector<uint8_t> &body) {
+  if (body.empty())  // frame_body: a key of zeros
+    return {};
   std::vector<uint8_t> buf(15, 0);
   buf.push_back(0xa5);
   buf.push_back(0x5a);
