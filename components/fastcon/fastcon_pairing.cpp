@@ -186,6 +186,11 @@ bool FastconController::pairing_waits() const {
                       [](const PairingLamp &l) { return l.state == PairingLamp::State::OFFERED; }));
 }
 
+void FastconController::restarting() {
+  if (this->pairing_mode_ != nullptr)
+    this->pairing_mode_->restarting();
+}
+
 void FastconController::stop_pairing() {
   if (!this->pairing_)
     return;

@@ -17,6 +17,8 @@ Experimental features that live on unreleased branches are listed once they reac
 - **FastCon: `encryption:` without a key in the YAML, on a bridge that was never added by Home Assistant 2025.8 or newer:** the actions that read or change keys, lamp
   slots or pairing are refused. Only the bridge's log says so; `fastcon_get_keys` also answers with the reason. Put a key in the YAML (`encryption: key:`), or add the bridge
   with Home Assistant 2025.8 or newer.
+- **Only if you tried a beta: automatic pairing ends after 5 minutes.** It can't be without an end any more. A bridge where it was asks first after the update. `mode: auto` in the
+  YAML is refused: use `ask`. The action `fastcon_pairing_mode` has `seconds` in place of `minutes`, so automations need that change, and `on_mode` gives `seconds`. The select has one "Automatic".
 
 ### Added
 - **Ready-made firmware and an install page** for ESP32, ESP32-S3 and ESP32-C3. **Not published yet, and not tried on a board.** Plug the board in, install from Chrome or Edge,
@@ -77,7 +79,7 @@ Experimental features that live on unreleased branches are listed once they reac
   Home Assistant after one automatic restart of the bridge. Actions add, rename, list and remove lamps. Needs ESPHome 2026.10 or
   newer, and doesn't work together with `mqtt:`. See [Lamp slots](docs/protocols/fastcon.md#lamp-slots).
 - **Pairing modes (`pairing_mode:`, off by default). "Ask first" was tried with one real lamp, automatic pairing in simulation only.** The bridge can notice a new lamp that
-  offers itself: it asks you first, or pairs it automatically for a set time. Automatic without an end is experimental. The
+  offers itself: it asks you first, or pairs it automatically for 5 minutes while you add lamps. The
   package is `packages/fastcon_pairing_mode.yaml`; the add-on shows the mode and the new lamps under Bridges. See
   [Pairing modes](docs/protocols/fastcon.md#pairing-modes).
 - **Lamp effects in the light's own effect list.** With `lamp_effects: true` a color lamp's light lists 21 effects the
@@ -150,6 +152,7 @@ Experimental features that live on unreleased branches are listed once they reac
   only. A bridge that already has this needs `fastcon_set_light_kvno` once, see [Where the keys are](addon/DOCS.md#change-the-key).
 - **FastCon pairing modes: a lamp paired by hand stayed in the list of new lamps** for up to 30 minutes ("FastCon pairing offers", seen on a real bridge). Now
   `fastcon_slot_pair` and `fastcon_pair_device` take it off at once. If you reset it later, it is offered again. Tested with host tests only.
+- **FastCon pairing modes: automatic pairing could end a listen that you started,** while commands waited for lamps that don't answer. Tested with host tests only.
 - **Add-on: a wrongly typed key went unnoticed.** "Get the key from …" stays on the Networks page until a bridge has told the same key. If the bridge has
   another one, the page names the network and replaces its key only if you choose that. Keys typed before this version don't count as typed.
 - **Listening is no longer shown as pairing.** With linked bridges, "FastCon pairing" went `on` every minute, and the add-on said that the
