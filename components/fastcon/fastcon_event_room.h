@@ -33,16 +33,22 @@ class EventRoom {
                                                       : 0;
   }
 
-  // May an event of this kind go now? True: it must. `measure()`: the memory now.
-  template<typename Measure> bool take(Kind kind, uint32_t now, const Measure &measure) {
+  // No room now, not even to see whether an event is to be built.
+  template<typename Measure> bool closed(uint32_t now, const Measure &measure) {
     if (!this->measured_ || now - this->measured_at_ >= MEASURE_MS) {
       const uint32_t before = this->gap_;
       this->gap_ = gap(measure());
-      if (this->gap_ == SCARCE_MS && before != SCARCE_MS)
+      if (this->gap_ >= SCARCE_MS && before < SCARCE_MS)  // going to and fro between these two does not start the wait anew
         this->scarce_at_ = now;
       this->measured_ = true;
       this->measured_at_ = now;
     }
+    return this->gap_ == CLOSED;
+  }
+
+  // May an event of this kind go now? True: it must. `measure()`: the memory now.
+  template<typename Measure> bool take(Kind kind, uint32_t now, const Measure &measure) {
+    this->closed(now, measure);
     if (this->gap_ != 0) {
       const uint32_t since = now - this->sent_at_;
       this->waiting_ |= 1u << kind;

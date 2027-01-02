@@ -942,6 +942,7 @@ namespace esphome
             uint32_t tight_told_at_{0};
             bool light_entity_next_(uint32_t now);
             uint32_t entity_at_{0};
+            bool entity_waits_{false};  // the next light is to be told and has no room yet
             const std::vector<uint8_t> *queue_expect_{nullptr};  // see expect_next()
             LampRouter *lamp_router_{nullptr};
             struct StoredSendFrom  // in flash; don't change the layout

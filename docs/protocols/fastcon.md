@@ -1095,8 +1095,9 @@ fastcon:
   simulation only.
 - **What it costs:** one question covers up to 8 lamps and listens for up to 6 seconds. Only status queries are sent,
   nothing that changes a lamp. Later on there is at most one question a minute. With 60 absent lamps that is 8 questions in 15
-  minutes, and under a minute of listening. These questions wait for everything else: commands, pairing, a light show, `readback:` and an
-  update over Wi-Fi.
+  minutes, and under a minute of listening. These questions wait for everything else: commands, pairing, a light show, `readback:` and its own
+  update over Wi-Fi. A Bluetooth proxy on the same board hears less while the bridge listens: with silent lamps that now goes on,
+  `ask_after_start: false` ends it.
 - **Commands, pairing and light shows go first.** A command goes out at once, also while the bridge listens. A lamp that
   got one from its own light or a group light isn't asked here any more, and an older answer doesn't replace the command:
   answers are ignored for `state_reply_hold` after it, here for at least 3 seconds. After an action such as `fastcon_lamp_set`
@@ -1561,8 +1562,11 @@ which says which bridge it was. All fields are text; empty means not known.
 **With little free memory the events come later.** Right after a start, every program that connects is told all entities at the same
 time. Below about 28 KB of free memory, the bridge sends its light entities, lamp reports, link statistics and list of shows one by one, every half
 second, below 14 KB every 5 seconds, below 6 KB every 30 seconds, and below 5 KB none until there is room again. It also waits if the
-largest free piece is small. They keep their turn and none is dropped; a lamp report
+largest free piece is small. They keep their turn; a lamp report
 then has the newest state. The log says so at debug level: "Little memory is free". Tested in simulation only.
+
+These numbers are smaller than what ESPHome's `debug:` shows. On a plain ESP32 its "free" also counts instruction memory that nothing here can use, about
+23 KB in our builds: 28 KB here is about 51 KB there, and "23 KB free" there can mean that nothing is left.
 
 | Field | Meaning |
 |---|---|

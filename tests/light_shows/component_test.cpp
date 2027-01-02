@@ -736,6 +736,16 @@ static void test_list_with_little_memory() {
   b.shows.announce();
   b.run(500);
   CHECK(b.told.size() == 8, "fast again with enough memory (%zu)", b.told.size());
+  // Asked again and again before the list is complete: all of it still comes.
+  b.told.clear();
+  g_memory = {12000, 6000};
+  for (int i = 0; i < 10; i++) {
+    b.shows.announce();
+    b.run(9000);
+  }
+  for (const char *show : {"calm", "fast", "long"})
+    CHECK(std::any_of(b.told.begin(), b.told.end(), [&](const auto &r) { return r.show == show; }), "%s is told", show);
+  CHECK(std::any_of(b.told.begin(), b.told.end(), [](const auto &r) { return r.state == "off"; }), "what runs now is told");
 }
 
 static void test_refused() {
