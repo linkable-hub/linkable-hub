@@ -8,6 +8,9 @@ The short version, for the app. Everything, with the bridge firmware: [the full 
 - **"Set up" finds the bridge's actions by itself,** also if its `friendly_name` and `name` in ESPHome differ. Needs new bridge firmware. With older firmware it asks for the name, right there.
 - **"Set up" and pairing into a lamp slot were tried for real:** one bridge (ESP32-S3), one RGBW lamp, also through a firmware update. Changing the network afterwards was tested in simulation only.
 
+**Fixed**
+- **A lamp that you just paired** no longer shows up as "New lamp found".
+
 ## 0.2.0-beta.10
 
 **New**

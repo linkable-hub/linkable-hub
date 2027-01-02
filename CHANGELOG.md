@@ -16,6 +16,7 @@ Experimental features that live on unreleased branches are listed once they reac
   `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
 
 ### Added
+- **Add-on: a lamp that was just paired is no longer shown as "New lamp found".** The bridge lists its old offer until it restarts, up to 30 minutes. One that is reset later is offered again.
 - **A bridge tells its name in ESPHome,** in a second diagnostic sensor, "LinkaBLE node name" (`linkable_firmware:`, in all packages). Home Assistant shows the `friendly_name`, but the
   bridge's actions begin with the `name:`. So the add-on now finds them by itself when the two differ, and another bridge never gets them. With older firmware it goes by the name as before,
   or "Set up" asks for it. If two such bridges have the same name, it asks for both. A first key goes to a name chosen by hand only if no bridge with a key answers there.
@@ -69,7 +70,7 @@ Experimental features that live on unreleased branches are listed once they reac
   keeps room for up to 32 lamps, 20 in the package `packages/fastcon_lamp_slots.yaml`. Pair a lamp, and its light shows up in
   Home Assistant after one automatic restart of the bridge. Actions add, rename, list and remove lamps. Needs ESPHome 2026.10 or
   newer, and doesn't work together with `mqtt:`. See [Lamp slots](docs/protocols/fastcon.md#lamp-slots).
-- **Pairing modes (`pairing_mode:`, off by default). No new lamp was paired this way yet.** The bridge can notice a new lamp that
+- **Pairing modes (`pairing_mode:`, off by default). "Ask first" was tried with one real lamp, automatic pairing in simulation only.** The bridge can notice a new lamp that
   offers itself: it asks you first, or pairs it automatically for a set time. Automatic without an end is experimental. The
   package is `packages/fastcon_pairing_mode.yaml`; the add-on shows the mode and the new lamps under Bridges. See
   [Pairing modes](docs/protocols/fastcon.md#pairing-modes).

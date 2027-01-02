@@ -578,6 +578,8 @@ class Pairing:
                 self.hub.forget_number(number, bridge, network, freed=True)
         except NotSaved:
             why = "unsaved"
+        if paired:
+            self.hub.offers.paired(session.lamp.device_id)
         session.state = {True: "done", False: "failed", None: "unknown"}[paired]
         if session.stopping and paired is False:
             session.state = "stopped"

@@ -1073,6 +1073,19 @@ class Live(unittest.IsolatedAsyncioTestCase):
             again.assert_called()
         self.assertEqual(hub.store["nodes"], {NORTH: "ble_bridge_north"})
 
+    async def test_an_old_offer_after_a_gap(self):
+        """The bridge can have restarted meanwhile, so the same words can be about a lamp that was reset."""
+        sensor = says_name(self.fake.raw, NORTH, "ask|1,2aad00000001,43169,-61,ask,;", original_name="FastCon pairing offers")
+        hub = await self.hub()
+        await until(lambda: hub.world)
+        self.assertIn(sensor, hub.world.states)
+        hub.offers.paired("2aad00000001")
+        self.assertTrue(hub.offers.old)
+        sockets = self.fake.sockets
+        await self.fake.ws.close()
+        await until(lambda: self.fake.sockets > sockets and hub.world)
+        self.assertEqual(hub.offers.old, {})
+
     async def test_listening_and_pairing_are_told_apart(self):
         hub = await self.hub()
         await until(lambda: hub.world)

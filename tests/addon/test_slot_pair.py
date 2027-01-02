@@ -12,7 +12,7 @@ from lampui import calls, hub as hubs, pairing
 from lampui.calls import NOBODY, PAIR, SLOT_PAIR, Call, Refused
 from lampui.networks import Lamp, Networks
 from lampui.pairing import Problem
-from new_home import NORTH, new_home
+from new_home import NORTH, SOUTH, new_home
 
 ROOT = base.HERE.parent.parent
 CPP = (ROOT / "components/fastcon/fastcon_lamp_slots.cpp").read_text(encoding="utf-8")
@@ -312,6 +312,100 @@ class Offer(Case):
         hub._set("sensor.north_ring", "active=0 keys=0 lights=00000000")
         with self.assertRaisesRegex(Problem, "not waiting"):
             await hub.offers.accept(NORTH, seen["lamps"][0]["handle"], 7, "Elm")
+
+
+class OldOffer(Case):
+    """The bridge goes on listing the offer of a lamp that was paired through the search, until it restarts (fastcon_pairing_mode.cpp, session_())."""
+    OFFERS = "sensor.north_offers"
+
+    def shown(self, hub, bridge=NORTH):
+        return [l["end"] for o in hub.view()["offers"] if o["bridge"] == bridge for l in o["lamps"]]
+
+    async def paired(self, state="ask,", end="done"):
+        """Two lamps offer themselves, and the first one is paired."""
+        hub, home = await self.ready(bridges=(NORTH, SOUTH))
+        device, other = (l["device_id"] for l in hub.offering[:2])
+        offers = f"ask|1,{device},43169,-61,{state};2,{other},43169,-70,ask,;"
+        for sensor in (self.OFFERS, "sensor.south_offers"):
+            hub._set(sensor, offers)
+        handle = hub.view()["offers"][0]["lamps"][0]["handle"]
+        self.assertEqual(self.shown(hub), [device[-4:], other[-4:]])
+        session, _ = await self.found(hub, home, 99)
+        self.join(hub, session, device)
+        self.assertEqual(self.shown(hub), [other[-4:]])                       # while it is being paired, too
+        await until(lambda: session.state != "joining")
+        self.assertEqual(session.state, end)
+        return hub, home, offers, device, other, handle
+
+    async def test_it_is_no_new_lamp(self):
+        for state in ("ask,", "unsure,no_answer", "failed,stopped", "ask,known"):
+            hub, _, offers, device, other, handle = await self.paired(state)
+            hub.offers.handles[NORTH, device] = handle                            # as before any page has asked again
+            with self.assertRaisesRegex(Problem, "not waiting"):
+                await hub.offers.accept(NORTH, handle, 1, "Elm")
+            for bridge in (NORTH, SOUTH):                                         # both have heard it
+                self.assertEqual(self.shown(hub, bridge), [other[-4:]])
+            hub._set(self.OFFERS, offers.replace("-61", "-55").replace("ask|", "timed:ask|"))         # the same offer still
+            hub.see_again()
+            self.assertEqual(self.shown(hub), [other[-4:]])
+            hub.seen.clear()
+            for answer in (hub.offers.accept(NORTH, handle, 1, "Elm"), hub.offers.ignore(NORTH, handle)):    # from a page that is behind
+                with self.assertRaisesRegex(Problem, "not waiting"):
+                    await answer
+            self.assertEqual(hub.seen, [])
+
+    async def test_a_lamp_that_was_reset_later(self):
+        """It is offered anew: after a restart of the bridge, after its old offer has ended, or as something else."""
+        for between, now in (("unavailable", None), ("unknown", None), ("ask|", None), (None, ("ask,", "ask,known")), (None, ("1,", "3,"))):
+            hub, _, offers, device, other, _ = await self.paired()
+            if between:
+                hub._set(self.OFFERS, between)
+            hub._set(self.OFFERS, offers.replace(*now, 1) if now else offers)
+            self.assertEqual(self.shown(hub), [device[-4:], other[-4:]], (between, now))
+
+    async def test_after_a_gap(self):
+        hub, _, _, device, other, _ = await self.paired()
+        hub.offers.missed()
+        self.assertEqual(self.shown(hub), [device[-4:], other[-4:]])
+
+    async def test_a_lamp_that_was_removed(self):
+        hub, home, _, device, other, _ = await self.paired()
+        hub.networks.remove(home, [1])
+        self.assertEqual(self.shown(hub), [device[-4:], other[-4:]])
+
+    async def test_other_lamps_stay(self):
+        """One that is saved and was reset, and one that the bridge itself has paired."""
+        hub, home, offers, device, other, _ = await self.paired()
+        hub._set(self.OFFERS, "ask|")
+        hub._set(self.OFFERS, offers)                                             # the first one was reset, and now the second one is paired
+        hub._set("sensor.south_offers", f"ask|2,{other},43169,-61,paired,;")
+        session, _ = await self.found(hub, home, 99)
+        self.join(hub, session, other, "Elm", 2)
+        await until(lambda: session.state != "joining")
+        self.assertEqual(session.state, "done")
+        self.assertEqual((self.shown(hub), self.shown(hub, SOUTH)), ([device[-4:]], [other[-4:]]))
+
+    async def test_a_saved_lamp_that_was_not_paired_again(self):
+        hub, home, offers, device, other, _ = await self.paired()
+        hub._set(self.OFFERS, "ask|")
+        hub._set(self.OFFERS, offers)
+        session, _ = await self.found(hub, home, 99)
+        self.join(hub, session, device, "Oak", 1, True)
+        await hub.pairing.stop(session.id, session.state)
+        await until(lambda: session.state != "joining")
+        self.assertNotEqual(session.state, "done")
+        self.assertEqual(self.shown(hub), [device[-4:], other[-4:]])
+
+    async def test_it_was_not_paired(self):
+        hub, home = await self.ready()
+        device = hub.offering[0]["device_id"]
+        hub._set(self.OFFERS, f"ask|1,{device},43169,-61,ask,;")
+        session, _ = await self.found(hub, home, 99)
+        self.join(hub, session, device)
+        await hub.pairing.stop(session.id, session.state)
+        await until(lambda: session.state != "joining")
+        self.assertNotEqual(session.state, "done")
+        self.assertEqual(self.shown(hub), [device[-4:]])
 
 
 class AllowList(Case):

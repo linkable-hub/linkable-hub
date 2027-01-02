@@ -275,7 +275,7 @@ Tried with Home Assistant 2026.12.4 and a simulated bridge with made-up lights (
 
 ### Lamp slots
 
-**Tried with one lamp at a time so far,** also pairing into a slot (one RGBW lamp, ESP32-S3, 2027-01-02). The rest was tested with the host tests, an earlier version also with ESPHome's
+**Tried with one lamp at a time so far,** also pairing into a slot (one RGBW lamp, ESP32-S3, 2027-01-02), but not removing one that was paired that way. The rest was tested with the host tests, an earlier version also with ESPHome's
 host build and simulated Bluetooth, read through ESPHome's API: names, numbers and saved states over several restarts. What
 Home Assistant makes of it, as described below, is read from its source code (2026.2.3 and 2026.12.3), not tried with this
 version.
@@ -790,7 +790,8 @@ not counted: they have no checksum-and-shape test that says "a reply on another 
 
 ## Pairing modes
 
-**No new lamp was paired this way yet, only simulated ones in the host tests. Changing the modes works on a real ESP32.**
+**"Ask first" was tried with one RGBW lamp on one ESP32-S3 (2027-01-02):** after a power cycle the lamp was offered, and then paired into a lamp slot through the add-on's search. Automatic
+pairing was tested only with simulated lamps in the host tests. Changing the modes works on a real ESP32.
 
 What the bridge does with a lamp that offers itself for pairing:
 
@@ -854,6 +855,9 @@ A number in use is refused: by a light in the YAML, a lamp slot, or a lamp this 
 | `no_answer` | it was offered its number, but the bridge didn't hear from it afterwards. It may be paired or not; the number stays reserved for it |
 | `stopped`, `refused` | it stopped answering, or the pairing could not start |
 | `needs_light`, `no_slot`, `name` | paired, but it has no light yet, or its light could not get the name |
+
+A lamp that is paired another way (`fastcon_slot_pair`, `fastcon_pair_device`) stays in the list as a waiting offer until the bridge restarts, or for 30 minutes after its
+last answer. The add-on hides it.
 
 The sensor "FastCon pairing offers" has the same as one line, `<mode>|<light id>,<device id>,<type>,<signal>,<state>,<reason>;...`,
 for the add-on. Home Assistant keeps the history of this sensor and records the events, a neighbor's device ID included. To leave them

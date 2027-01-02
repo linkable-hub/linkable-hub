@@ -36,11 +36,37 @@ class Offers:
         self.hub = hub
         self.permit = None       # for the allow-list: (action name prefix, device ID) that may be answered right now
         self.handles = {}        # (bridge, device ID) -> handle
+        self.old = {}            # (bridge, device ID) -> (number, state, reason) of an offer that is older than the pairing of this lamp from here
 
     def able(self, bridge):
         there = self.hub.there()
         prefix = there.prefix.get(bridge)
         return bridge in there.bridges and there.online(bridge) is True and not there.no_key(bridge) and not self.hub.first_key.moves(bridge) and all(f"{prefix}_{a}" in there.services for a in (MODE, ACCEPT, IGNORE))
+
+    def paired(self, device_id):
+        """This lamp was just paired from here (pairing.py). The bridge goes on listing its offer until it restarts or 30 minutes have passed, and so does another
+        bridge that heard it: nothing tells them. Such an offer is no new lamp. One that comes later is: then the lamp was reset."""
+        there = self.hub.world
+        for bridge in there.bridges if there else ():
+            for number, lamp, _, _, state, reason in (report(there, bridge) or {"lamps": ()})["lamps"]:
+                if lamp == device_id and state in WAITING:
+                    self.old[bridge, lamp] = number, state, reason
+
+    def look(self):
+        """With all news: an offer that was gone in between, or is another one now, is a new one. So it is after a time in which the bridge was away."""
+        listed = {(b, l[1]): (l[0], *l[4:]) for b in {b for b, _ in self.old} if b in self.hub.world.bridges for l in (report(self.hub.world, b) or {"lamps": ()})["lamps"]}
+        self.old = {k: offer for k, offer in self.old.items() if listed.get(k) == offer}
+
+    def missed(self):
+        """Home Assistant was away, and with it what the bridges said meanwhile."""
+        self.old.clear()
+
+    def _is_new(self, bridge, device_id):
+        """Not if the lamp is being paired right now, or was. If the user has removed it since then, it may be on its way back."""
+        session = self.hub.pairing.session
+        if session and session.state == "joining" and session.lamp.device_id == device_id:
+            return False
+        return (bridge, device_id) not in self.old or not self.hub.networks.places(device_id)
 
     async def _call(self, bridge, action, **data):
         if self.hub.install.busy(bridge):
@@ -62,7 +88,7 @@ class Offers:
     def _find(self, bridge, handle):
         found = report(self.hub.there(), bridge) if self.able(bridge) else None
         device_id = next((d for (b, d), h in self.handles.items() if b == bridge and h == handle), None)
-        lamp = next((l for l in found["lamps"] if l[1] == device_id and l[4] in WAITING), None) if found else None
+        lamp = next((l for l in found["lamps"] if l[1] == device_id and l[4] in WAITING and self._is_new(bridge, device_id)), None) if found else None
         if lamp is None:
             raise Problem("This lamp is not waiting any more.")
         return lamp
@@ -95,6 +121,8 @@ class Offers:
             found = report(there, b)
             lamps = []
             for number, device_id, kind, signal, state, reason in found["lamps"] if found else []:
+                if not self._is_new(b, device_id):
+                    continue
                 key = (b, device_id)
                 seen.add(key)
                 handle = self.handles.setdefault(key, secrets.token_hex(4))

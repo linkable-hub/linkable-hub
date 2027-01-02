@@ -1430,6 +1430,7 @@ class Hub:
         for bridge in self.world.bridges:
             self.world.look_at_list(bridge)
         self.pairing.notice()
+        self.offers.look()
 
     def _later(self, job):
         async def run():
@@ -1907,6 +1908,7 @@ class LiveHub(Hub):
                 self.loading, self.backlog = False, []
                 self.changes.clear()
                 self.pairing.missed()
+                self.offers.missed()
                 self.told.clear()       # what the bridges told meanwhile was missed
                 waiting, self.waiting = self.waiting, {}
                 for future in waiting.values():

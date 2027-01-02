@@ -9,7 +9,7 @@ Unless it says otherwise, none of this is in the firmware yet, and there are no 
 - **New lamps without reflashing.** Pair a lamp, and it appears in Home Assistant by itself. Built
   ([Lamp slots](protocols/fastcon.md#lamp-slots)), tried on one real lamp so far.
 - **Pairing modes:** never, ask first, or automatic for a set time. Built
-  ([Pairing modes](protocols/fastcon.md#pairing-modes)). Changing the modes works on a real bridge; pairing a new lamp with them is untested.
+  ([Pairing modes](protocols/fastcon.md#pairing-modes)). Changing the modes works on a real bridge, and "ask first" was tried with one lamp; automatic pairing is untested.
 - **The lamps' real state after a restart,** also with one bridge. Built
   ([After a start](protocols/fastcon.md#after-a-start-ask_after_start)), tried on one lamp.
 - **Confirmed commands for the normal light controls,** not only for groups and actions. Built
