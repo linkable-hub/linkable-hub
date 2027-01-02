@@ -11,7 +11,9 @@ To see what the bridge does, read its log: `esphome logs <your file>.yaml`.
 | `esphome: command not found` | ESPHome isn't installed, or its folder isn't active. [Install it](https://esphome.io/install/) (pip tab); `esphome version` must print a number. |
 | An error that names `secrets.yaml` or `!secret` | Copy `examples/secrets.example.yaml` to `secrets.yaml` in the folder of your config and fill it in. |
 | An error that names `../packages/fastcon.yaml` | The examples need the whole repo. Run them inside `examples/` of a clone, or change the path to where `packages/` is. |
-| "Mesh key is the placeholder 00000000" | Put your own network's key into `secrets.yaml` as `fastcon_mesh_key`. The [import](../README.md#first-bridge-step-by-step) does that for you. |
+| "Mesh key is the placeholder 00000000" | Put your own network's key into `secrets.yaml` as `fastcon_mesh_key`. The [import](../README.md#first-bridge-step-by-step) does that for you. No key yet, because your lamps are new? Then use [the example without one](../README.md#new-lamps-no-brmesh). |
+| The log says "refused: no_key", or a light jumps back | The bridge has no mesh key yet: [give it one](../README.md#new-lamps-no-brmesh), step 3. |
+| "mesh_key_kvno is the number of mesh_key" | Without `mesh_key`, take out `mesh_key_kvno` too. |
 | "Mesh key must be exactly 4 bytes (8 hex characters)" or "Mesh key must be a string" | The key is 8 characters, 0-9 and a-f, in quotes: `fastcon_mesh_key: "1234abcd"`. |
 | "link_key is the public example key" | Only for two linked bridges: make your own key ([Bridge link, Setup](BRIDGE_LINK.md#setup)). |
 | The import script says it needs `cryptography` | `pip install cryptography`, in the same Python you run the script with. |

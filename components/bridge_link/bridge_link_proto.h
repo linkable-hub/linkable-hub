@@ -85,6 +85,7 @@ enum AckReason : uint8_t {
   REASON_BUSY = 2,         // the secondary is pairing, or its scanner is in use
   REASON_NO_FASTCON = 3,   // the secondary has no fastcon component
   REASON_ID_REUSED = 4,    // this message ID was used for a different command
+  REASON_NO_KEY = 5,       // the secondary has no mesh key yet; an older primary doesn't know it and hears no answer
 };
 
 struct Status {

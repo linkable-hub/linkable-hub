@@ -52,7 +52,7 @@ static void put(FastconController &c, uint32_t target, const char *frame, bool r
 
 static void test_radio_refuses() {
   FastconController c;
-  c.set_repeats(2);
+  c.set_mesh_key({0x11, 0x22, 0x33, 0x44}); c.set_repeats(2);
   radio_ok = false; attempts = 0; sent.clear();
   put(c, 9, "ap", true); put(c, 9, "a1");
   run(c, 10000);
@@ -110,7 +110,7 @@ static void test_long_refusal() {
     for (int i = 0; i < 100 && !q.is_queue_empty(); i++) run(q, 1000);
     CHECK(sent.size() == 60, "one refusal drops no question"); }
   FastconController busy;
-  busy.set_repeats(1); sent.clear();
+  busy.set_mesh_key({0x11, 0x22, 0x33, 0x44}); busy.set_repeats(1); sent.clear();
   for (int i = 1; i <= 250; i++) put(busy, i, "s1");
   put(busy, 0x5000, "k1");
   while (!busy.is_queue_empty()) run(busy, 1);

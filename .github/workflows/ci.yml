@@ -187,6 +187,7 @@ jobs:
     - run: esphome compile examples/elk-bledom-basic.yaml
     - run: esphome compile examples/with-bluetooth-proxy.yaml
     - run: esphome compile examples/fastcon-basic.yaml
+    - run: esphome compile examples/fastcon-first-bridge.yaml   # no mesh key
     - run: esphome compile examples/fastcon-group.yaml
     - run: esphome compile examples/fastcon-shows.yaml
     - run: esphome compile examples/elk-bledom-fastcon.yaml   # both protocols in one firmware

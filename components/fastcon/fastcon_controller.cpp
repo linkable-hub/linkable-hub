@@ -30,6 +30,7 @@ namespace esphome {
 namespace fastcon {
 
 static const char *const TAG = "fastcon.controller";
+static const uint32_t NO_KEY_LOG_MS = 60000;
 
 void FastconController::queueCommand(uint32_t target, const std::vector<uint8_t> &data, bool required,
                                      uint32_t owner) {
@@ -40,6 +41,14 @@ void FastconController::queueCommand(uint32_t target, const std::vector<uint8_t>
   const auto asks = std::move(this->queue_asks_);
   const std::vector<uint8_t> *const expect = this->queue_expect_;
   this->queue_expect_ = nullptr;
+  // Every action has checked this already. Here it makes sure that no frame is ever made with a key of zeros.
+  if (!this->has_key()) {
+    if (this->no_key_logged_at_ == 0 || millis() - this->no_key_logged_at_ >= NO_KEY_LOG_MS) {
+      this->no_key_logged_at_ = std::max<uint32_t>(millis(), 1);
+      this->no_key_("A command");
+    }
+    return;
+  }
 #ifdef USE_LIGHT_SHOWS
   // The bridge would stop sending to listen for the answer, and the answer would only be the show.
   if (asks != nullptr && this->show_refuses_("A question to the lamps"))
@@ -185,6 +194,8 @@ void FastconController::setup() {
 
 void FastconController::dump_config() {
   ESP_LOGCONFIG(TAG, "FastCon BLE Controller:");
+  if (!this->has_key())
+    ESP_LOGCONFIG(TAG, "  Mesh key: none yet, nothing is sent to lamps (fastcon_set_key)");
   ESP_LOGCONFIG(TAG, "  Advertisement interval: %u-%u (x0.625ms)", adv_interval_min_, adv_interval_max_);
   ESP_LOGCONFIG(TAG, "  Advertisement duration: %ums, gap: %ums", adv_duration_, adv_gap_);
   ESP_LOGCONFIG(TAG, "  Repeats per packet: %u", repeats_);

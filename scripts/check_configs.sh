@@ -17,9 +17,22 @@ config() {  # prints ESPHome's output only when it fails; it can hold keys, but 
   (ulimit -v 16000000; timeout -k 5 300 "$E" config "$1" > "$tmp/out.txt" 2>&1)
 }
 unset LINKABLE_HUB_ALLOW_EXAMPLE_KEY
+echo "== fastcon-first-bridge.yaml: needs no mesh key, and no secret for it"
+mv secrets.yaml all-secrets.txt; grep -v '^fastcon_mesh_key:' all-secrets.txt > secrets.yaml
+config fastcon-first-bridge.yaml || { cat "$tmp/out.txt"; exit 1; }
+if grep -q mesh_key "$tmp/out.txt"; then echo "it has a mesh key" >&2; exit 1; fi
+for s in 'name: FastCon key ring' 'action: fastcon_set_key' 'action: fastcon_get_keys'; do
+  grep -qF "$s" "$tmp/out.txt" || { echo "not in fastcon-first-bridge.yaml: $s" >&2; exit 1; }
+done
+echo "== the number of a mesh key without the key: must be refused"
+sed 's/^fastcon:$/fastcon:\n  mesh_key_kvno: 2/' fastcon-first-bridge.yaml > number.yaml
+if config number.yaml; then echo "not refused" >&2; exit 1; fi
+grep -q 'mesh_key_kvno is the number of mesh_key' "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
+rm number.yaml; mv all-secrets.txt secrets.yaml
 echo "== fastcon-basic.yaml with the placeholder mesh key: must be refused"
 if config fastcon-basic.yaml; then echo "not refused" >&2; exit 1; fi
 grep -q 'Mesh key is the placeholder' "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
+tr -d '\n' < "$tmp/out.txt" | grep -q 'fastcon_without_key' || { cat "$tmp/out.txt"; exit 1; }
 sed -i 's/^fastcon_mesh_key: .*/fastcon_mesh_key: "00000001"/' secrets.yaml  # else only that is reported
 for f in bridge-link-primary.yaml bridge-link-secondary.yaml; do
   echo "== $f with the public example key: must be refused"

@@ -16,7 +16,7 @@ esp_err_t esp_ble_gap_set_scan_params(esp_ble_scan_params_t *) { return 0; }
 esp_err_t esp_ble_gap_start_scanning(uint32_t) { return 0; }
 esp_err_t esp_ble_gap_stop_scanning() { return 0; }
 using esphome::g_now;
-struct Ctl : esphome::fastcon::FastconController {};
+struct Ctl : esphome::fastcon::FastconController { Ctl() { set_mesh_key({0x11, 0x22, 0x33, 0x44}); } };  // without a key nothing is sent
 static std::vector<uint8_t> P(uint8_t t, uint8_t v) { return {t, v}; }
 static void run(Ctl &c, int ms) { for (int i = 0; i < ms; i++) { g_now++; c.loop(); } }
 static std::string fmt() { std::string s; for (auto &p : sent) { s += std::to_string(p[0]) + ":" + std::to_string(p[1]) + " "; } return s; }

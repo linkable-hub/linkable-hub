@@ -107,6 +107,8 @@ void FastconController::start_session_(const std::vector<int32_t> &light_ids, in
     ESP_LOGW(TAG, "Pairing refused: the device list must be 12-digit device IDs");
     return;
   }
+  if (!listen_only && this->no_key_("Pairing"))  // a lamp would be given a key of zeros
+    return;
   auto known = parse_device_ids(known_lamps);
   std::deque<uint16_t> free_ids;
   for (int32_t id : light_ids) {

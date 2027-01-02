@@ -280,7 +280,7 @@ void FastconController::readback_loop_(uint32_t now) {
     this->ask_listen_ = false;
     this->ask_drop_(now);
   }
-  if (this->ask_listen_ || this->asking_held() || this->readback_elsewhere_() || this->any_command_ || this->pairing_ ||
+  if (!this->has_key() || this->ask_listen_ || this->asking_held() || this->readback_elsewhere_() || this->any_command_ || this->pairing_ ||
       this->external_scan_busy_now_() || !this->queue_.empty() || this->adv_failures_ > 0)
     return;
   uint8_t ids[ASK_MAX];

@@ -101,7 +101,8 @@ def validate_hex_bytes(value):
         if value == "00000000" and os.environ.get("LINKABLE_HUB_ALLOW_EXAMPLE_KEY") != "1":
             raise cv.Invalid(
                 "Mesh key is the placeholder 00000000: no lamp would listen. Put in the key of your own BRMesh "
-                "network (README, FastCon / BRMesh)"
+                "network (README, FastCon / BRMesh). If you have no key yet, leave the mesh_key line out: use "
+                "packages/fastcon_without_key.yaml instead of packages/fastcon.yaml"
             )
         return value.lower()
     raise cv.Invalid("Mesh key must be a string")
@@ -259,6 +260,15 @@ def _supported_esphome(config):
     return config
 
 
+def _key_number(config):
+    if CONF_MESH_KEY_KVNO in config and CONF_MESH_KEY not in config:
+        raise cv.Invalid(
+            f"{CONF_MESH_KEY_KVNO} is the number of {CONF_MESH_KEY}: leave it out too if you have no key yet",
+            path=[CONF_MESH_KEY_KVNO],
+        )
+    return config
+
+
 # Masks the key in config dumps. Without it _supported_esphome refuses the config.
 _sensitive = getattr(cv, "sensitive", lambda validator: validator)
 
@@ -267,7 +277,8 @@ CONFIG_SCHEMA = cv.All(_supported_esphome, cv.Schema(
         cv.Optional(CONF_ID, default="fastcon_controller"): cv.declare_id(
             FastconController
         ),
-        cv.Required(CONF_MESH_KEY): _sensitive(validate_hex_bytes),
+        # Left out: no key yet. The bridge sends nothing until it gets one while it runs (fastcon_set_key).
+        cv.Optional(CONF_MESH_KEY): _sensitive(validate_hex_bytes),
         cv.Optional(
             CONF_ADV_INTERVAL_MIN, default=DEFAULT_ADV_INTERVAL_MIN
         ): cv.uint16_t,
@@ -304,7 +315,7 @@ CONFIG_SCHEMA = cv.All(_supported_esphome, cv.Schema(
         ),
         cv.Optional(CONF_STORE_LAMPS, default=False): cv.boolean,
         cv.Optional(CONF_ALLOW_PERSISTENT_COMMANDS, default=False): cv.boolean,
-        cv.Optional(CONF_MESH_KEY_KVNO, default=1): cv.int_range(min=1, max=255),
+        cv.Optional(CONF_MESH_KEY_KVNO): cv.int_range(min=1, max=255),  # 1 if left out; only with mesh_key
         cv.Optional(CONF_KEY_RING): text_sensor.text_sensor_schema(
             icon="mdi:key-chain-variant", entity_category=ENTITY_CATEGORY_DIAGNOSTIC
         ),
@@ -344,7 +355,7 @@ CONFIG_SCHEMA = cv.All(_supported_esphome, cv.Schema(
             {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(LampStateTrigger)}
         ),
     }
-).extend(cv.COMPONENT_SCHEMA))
+).extend(cv.COMPONENT_SCHEMA), _key_number)
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -397,7 +408,7 @@ async def to_code(config):
         mesh_key = int(str(config[CONF_MESH_KEY]), 16)
         key_bytes = [(mesh_key >> (i * 8)) & 0xFF for i in range(3, -1, -1)]
         cg.add(var.set_mesh_key(key_bytes))
-    cg.add(var.set_mesh_key_kvno(config[CONF_MESH_KEY_KVNO]))
+        cg.add(var.set_mesh_key_kvno(config.get(CONF_MESH_KEY_KVNO, 1)))
 
     if config[CONF_ADV_INTERVAL_MAX] < config[CONF_ADV_INTERVAL_MIN]:
         raise cv.Invalid(

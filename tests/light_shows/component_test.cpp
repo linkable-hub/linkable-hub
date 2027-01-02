@@ -756,6 +756,22 @@ static void test_refused() {
   CHECK(b.run_out(4000) && b.as_before(), "and gives back what was there before the first");
 }
 
+static void test_no_key() {
+  auto lamps = new_lamps();
+  Bridge b(lamps, false, 600000, [](FastconController &c) { c.key_ring_.clear(); });  // no mesh key yet
+  b.boot();
+  CHECK(!b.shows.start("calm") && b.status.state == std::string("refused: ") + FastconController::NO_KEY, "'%s'", b.status.state.c_str());
+  CHECK(b.told.empty(), "no show is reported");
+  b.run(5000);
+  CHECK(b.air.empty() && !b.shows.running() && !b.c.show_running(), "nothing was sent");
+  b.c.set_key(1, "11223344", true);
+  CHECK(b.shows.start("calm"), "with a key it plays");
+  b.run(3000);
+  CHECK(!b.air.empty(), "and is sent");
+  b.shows.stop();
+  b.run_out(4000);
+}
+
 static void test_restart() {
   auto lamps = new_lamps();
   {
@@ -1259,6 +1275,7 @@ int main() {
   test_list();
   test_list_with_little_memory();
   test_refused();
+  test_no_key();
   test_restart();
   test_unknown_state();
   test_reports();

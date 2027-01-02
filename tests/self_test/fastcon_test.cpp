@@ -356,6 +356,19 @@ static void test_dimmable() {
 }
 
 static void test_refusals() {
+  {
+    FastconController none;
+    BridgeSelfTest t;
+    text_sensor::TextSensor sum;
+    fresh(none, t, false);
+    none.key_ring_.clear();  // no mesh key yet
+    t.set_summary_sensor(&sum);
+    const size_t before = air.size();
+    t.start_fastcon(L);
+    run(none, t, 5000);
+    CHECK(!t.running() && has(sum.state, "refused: no_key: this bridge has no mesh key yet"), "refused without a mesh key");
+    CHECK(air.size() == before, "nothing sent without a mesh key");
+  }
   FastconController c;
   BridgeSelfTest t;
   text_sensor::TextSensor sum;

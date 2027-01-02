@@ -74,6 +74,8 @@ bool FastconController::send_sdk_(const cmd::Inner &inner) {
              inner.name);
     return false;
   }
+  if (this->no_key_(inner.name))
+    return false;
   if (this->send_key_ == nullptr && inner.high_addr == 0) {
     // Group or whole-mesh command: a lamp only hears frames under the key it is on, so it goes out once under the
     // active key, once under the base key (lamps with no key number are on it) and once under every other stored
@@ -202,6 +204,8 @@ void FastconController::effect(const std::vector<int32_t> &light_ids, const std:
     ESP_LOGW(TAG, "effect refused: needs 1..64 light IDs 1..4095, a known preset or 1..9 step bytes, speed 1..101");
     return;
   }
+  if (this->no_key_("effect"))  // once, not for each light
+    return;
   for (uint16_t id : ids)
     this->send_sdk_(cmd::scene_effect(id, static_cast<uint8_t>(speed), steps, jump));
 }
@@ -209,7 +213,7 @@ void FastconController::effect(const std::vector<int32_t> &light_ids, const std:
 bool FastconController::light_effect(uint8_t light_id, const char *preset, uint8_t speed) {
   std::vector<uint8_t> steps;
   bool jump = false;
-  if (!cmd::preset_steps(preset, steps, jump))
+  if (!cmd::preset_steps(preset, steps, jump) || this->no_key_("effect"))
     return false;
   const cmd::Inner inner = cmd::scene_effect(light_id, speed, steps, jump);
   if (!inner.ok) {
@@ -245,6 +249,8 @@ void FastconController::rgbcw_mode(const std::vector<int32_t> &light_ids, const 
     ESP_LOGW(TAG, "rgbcw_mode refused: 1..64 light IDs, rrggbb colours (v1 up to 4, v2 up to 3), version 1 or 2");
     return;
   }
+  if (this->no_key_("rgbcw_mode"))
+    return;
   std::vector<cmd::Rgb> colors;
   for (size_t i = 0; i < raw.size(); i += 3)
     colors.push_back(cmd::Rgb{raw[i], raw[i + 1], raw[i + 2]});
@@ -291,6 +297,8 @@ bool FastconController::time_sync(const ClockTime &local, int32_t kvno) {
     ESP_LOGW(TAG, "time_sync refused: not a valid date and time (is the bridge's clock set?)");
     return false;
   }
+  if (this->no_key_("time_sync"))
+    return false;
   if (kvno == 0)
     return this->send_sdk_(cmd::time_sync(info));
   const KeySlot *slot = kvno > 0 && kvno <= 255 ? this->key_slot_(static_cast<uint8_t>(kvno)) : nullptr;
@@ -323,6 +331,8 @@ bool FastconController::clock_set_now(int64_t epoch, const ClockTime &local, int
 }
 
 bool FastconController::clock_tick(int64_t epoch, int32_t offset_s, const ClockTime &local) {
+  if (!this->has_key())  // called every few seconds; the first time goes out as soon as there is a key
+    return false;
   if (!this->clock_keep_ || this->adv_failures_ > 0)  // the radio refuses frames: wait, or the time would be old
     return false;
   const auto due = this->clock_keeper_.due(epoch, offset_s);
@@ -358,6 +368,8 @@ void FastconController::alexa_query(const std::vector<int32_t> &light_ids, int32
     ESP_LOGW(TAG, "alexa_query refused: 1..64 light IDs 1..4095");
     return;
   }
+  if (this->no_key_("alexa_query"))
+    return;
   bool sent = false;
   for (uint16_t id : ids)
     sent |= this->send_sdk_(cmd::alexa_query(id));

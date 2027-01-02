@@ -25,7 +25,7 @@ SPDX-FileCopyrightText = "2026 Chris Valentino"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
 [[annotations]]
-path = ["packages/fastcon.yaml", "tests/fastcon/run.sh"]
+path = ["packages/fastcon.yaml", "packages/fastcon_without_key.yaml", "tests/fastcon/run.sh"]
 SPDX-FileCopyrightText = ["2026 Zoft123", "2026 Chris Valentino"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
