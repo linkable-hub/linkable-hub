@@ -17,7 +17,7 @@ Experimental features that live on unreleased branches are listed once they reac
 
 ### Added
 - **Sensors "Free memory" and "Free memory, lowest"** (`packages/free_memory.yaml`), in the examples for a plain ESP32. They count only memory that can hold data;
-  ESPHome's `debug:` shows about 23 KB more there.
+  ESPHome's `debug:` shows more there, about 23 KB in our builds.
 - **Add-on: set up a bridge that has no mesh key. Tested with made-up bridges only.** For new lamps that were never in BRMesh: "Set up" makes a network, "Home", with a random
   key, or takes a saved one, and gives it to the bridge as its first key (`fastcon_set_key`, number 1). The bridge keeps it itself. A retry sends the same key, and a
   key that the bridge has is not replaced by it. A wrong choice can be changed on the bridge's page until the first lamp is paired: the bridge gets the other key with the next number and
