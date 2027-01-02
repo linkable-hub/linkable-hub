@@ -233,7 +233,7 @@ class FirstKey(unittest.TestCase):
 
         def late(route):
             answer = route.fetch().json()
-            for offer in answer["view"]["offers"]:
+            for offer in answer.get("view", {}).get("offers", ()):  # no view: nothing changed since the last answer
                 offer["lamps"][0]["slot"] = True
             route.fulfill(json=answer)
         page = self.begin(change=full)
