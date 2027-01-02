@@ -610,7 +610,7 @@ two RGBW models tried, and the old color stayed.
     next-lowest key (logged).
   - `fastcon_verify_key(light_ids, kvno, listen_seconds)`: query under one key only and listen; a reply proves
     the lamp is on that key. Single queries are intermittent, so no reply proves nothing.
-  - `fastcon_get_keys()`: **answers with the keys** (not tried on hardware yet). It changes nothing and sends nothing to a lamp. In Home Assistant it must be called
+  - `fastcon_get_keys()`: **answers with the keys** (tried on one bridge). It changes nothing and sends nothing to a lamp. In Home Assistant it must be called
     with a response (`response_variable` in a script):
 
     ```json
@@ -757,7 +757,7 @@ not counted: they have no checksum-and-shape test that says "a reply on another 
 
 ## Pairing modes
 
-**Not tried on a real lamp or a real ESP32 yet, only with simulated lamps in the host tests.**
+**No new lamp was paired this way yet, only simulated ones in the host tests. Changing the modes works on a real ESP32.**
 
 What the bridge does with a lamp that offers itself for pairing:
 

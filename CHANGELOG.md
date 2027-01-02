@@ -31,11 +31,11 @@ Experimental features that live on unreleased branches are listed once they reac
   still work. "Reset app" empties the add-on. See [Config](addon/DOCS.md#config).
 - **Add-on: the mesh key is no longer hidden from you.** A network's page shows and copies it on request, and takes a typed one if none is saved. "Lines for
   ESPHome" has the line for `secrets.yaml`, and Export no longer asks twice because of the key. Logs and support bundles still never have it.
-- **Get the key from a bridge. Not tried with a real bridge yet.** The new action `fastcon_get_keys` answers with the mesh keys in the bridge and the lamps on
+- **Get the key from a bridge. Tried on one real bridge so far.** The new action `fastcon_get_keys` answers with the mesh keys in the bridge and the lamps on
   each. The add-on's page Networks uses it: "Get the key from …" saves the key and the lamps it knows as a network, so nobody has to type or
   import what is in the firmware already. It asks only when you tap. The bridge needs new firmware; your YAML stays as it is. Whoever can call ESPHome actions in
   Home Assistant can read the key with it: see [Mesh key and key ring](docs/protocols/fastcon.md#mesh-key-and-key-ring), and use API encryption.
-- **Pause a light show. Not tried on real lamps yet.** The new actions `light_show_pause` and `light_show_resume` hold a show and let it go on.
+- **Pause a light show. Tried with one lamp and one show so far.** The new actions `light_show_pause` and `light_show_resume` hold a show and let it go on.
   The bridge tells Home Assistant what plays and how long it takes, with the event `esphome.light_show`. See
   [Light shows](docs/SHOWS.md#for-apps-and-automations).
 - **Add-on: pause, time and length of a show.** A running show has Pause and Stop in its row, and how far it is; the Stop bar at the bottom is
@@ -49,11 +49,11 @@ Experimental features that live on unreleased branches are listed once they reac
   Device Builder, or installs a firmware file (`firmware.ota.bin`) over Wi-Fi, with encryption or a password. It takes only a file
   that is for this bridge, and says whether the bridge came back with it. Needs no new firmware. See
   [Update a bridge](addon/DOCS.md#update-a-bridge).
-- **New lamps without reflashing (`lamp_slots:`, off by default). Not tried on a real lamp or ESP32 yet.** The firmware
+- **New lamps without reflashing (`lamp_slots:`, off by default). Tried with one real lamp so far.** The firmware
   keeps room for up to 32 lamps, 20 in the package `packages/fastcon_lamp_slots.yaml`. Pair a lamp, and its light shows up in
   Home Assistant after one automatic restart of the bridge. Actions add, rename, list and remove lamps. Needs ESPHome 2026.10 or
   newer, and doesn't work together with `mqtt:`. See [Lamp slots](docs/protocols/fastcon.md#lamp-slots).
-- **Pairing modes (`pairing_mode:`, off by default). Not tried on a real lamp or ESP32 yet.** The bridge can notice a new lamp that
+- **Pairing modes (`pairing_mode:`, off by default). No new lamp was paired this way yet.** The bridge can notice a new lamp that
   offers itself: it asks you first, or pairs it automatically for a set time. Automatic without an end is experimental. The
   package is `packages/fastcon_pairing_mode.yaml`; the add-on shows the mode and the new lamps under Bridges. See
   [Pairing modes](docs/protocols/fastcon.md#pairing-modes).

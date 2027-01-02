@@ -171,7 +171,7 @@ ESP BLE Bridge add-on? There is [an importer](docs/protocols/fastcon.md#importin
   [pair the lamp](docs/protocols/fastcon.md#pairing-one-named-lamp): start the search first, then switch the lamp on. The
   actions for it are in Home Assistant under Developer tools, Actions, as `esphome.<device name>_fastcon_pair_device`. A new
   lamp needs no reset. Lamps are paired one at a time, and each needs a `light:` entry and a new flash, unless you use the
-  new [lamp slots](docs/protocols/fastcon.md#lamp-slots) (not tried on a real lamp yet).
+  new [lamp slots](docs/protocols/fastcon.md#lamp-slots) (tried on one real lamp so far).
 - **No ESP32:** you need one to pair a lamp without the app. The add-on can try the Bluetooth of the computer that runs
   Home Assistant, but only for lamps whose key it already has, and that is
   [not tried with a real lamp yet](addon/DOCS.md#lamps-without-an-esp32).

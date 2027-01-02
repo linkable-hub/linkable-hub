@@ -334,7 +334,7 @@ Only when you [change the key](#change-the-key) does the add-on give a bridge a 
 
 ### Get the key from a bridge
 
-Not tried with a real bridge yet. It needs new firmware on the bridge (see the [changelog](../CHANGELOG.md)).
+Tried on one real bridge so far. It needs new firmware on the bridge (see the [changelog](../CHANGELOG.md)).
 
 If you set up a bridge in ESPHome, its key is in the bridge already. **Get the key from …** on the page Networks reads it and saves it here:
 
@@ -441,7 +441,7 @@ says so and keeps the number for that lamp.
 
 ### When a new lamp offers itself
 
-Not tried with a real lamp yet. If a bridge has the package `fastcon_pairing_mode.yaml`, its page under Bridges shows what it does with "New lamps":
+No new lamp was paired this way yet. If a bridge has the package `fastcon_pairing_mode.yaml`, its page under Bridges shows what it does with "New lamps":
 never look for them, ask first, or pair them automatically for a set time. The pencil changes it. Automatic until you change it is experimental: a
 neighbor's new lamp could be paired too. [All modes and limits](../docs/protocols/fastcon.md#pairing-modes).
 
