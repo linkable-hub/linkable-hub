@@ -50,6 +50,7 @@ select:
   - "Automatic for a set time"   # 10 minutes; fastcon_pairing_mode below takes any time
   set_action:
   - lambda: |-
+      if (!fastcon::allowed("FastCon pairing mode")) return;
       if (x == "Never") id(fastcon_pairing_mode).set_mode("never");
       else if (x == "Ask first") id(fastcon_pairing_mode).set_mode("ask");
       else if (x == "Automatic (experimental)") id(fastcon_pairing_mode).set_mode("auto");
@@ -63,7 +64,7 @@ api:
       mode: string
       minutes: int
     then:
-    - lambda: id(fastcon_pairing_mode).set_mode(mode, minutes);
+    - lambda: if (fastcon::allowed("fastcon_pairing_mode")) id(fastcon_pairing_mode).set_mode(mode, minutes);
   # Pair a lamp that offered itself. light_id 0 = the next free number. Switch the lamp off and on after this if it isn't
   # paired within a few seconds: it answers only for a short time after it was switched on. The bridge tries for 3 minutes.
   - action: fastcon_offer_accept
@@ -72,13 +73,13 @@ api:
       light_id: int
       name: string
     then:
-    - lambda: id(fastcon_pairing_mode).accept(lamp, light_id, name);
+    - lambda: if (fastcon::allowed("fastcon_offer_accept")) id(fastcon_pairing_mode).accept(lamp, light_id, name);
   # Don't report this lamp again, also after a restart.
   - action: fastcon_offer_ignore
     variables:
       lamp: string
     then:
-    - lambda: id(fastcon_pairing_mode).ignore(lamp);
+    - lambda: if (fastcon::allowed("fastcon_offer_ignore")) id(fastcon_pairing_mode).ignore(lamp);
   - action: fastcon_offer_forget_ignored
     then:
-    - lambda: id(fastcon_pairing_mode).forget_ignored();
+    - lambda: if (fastcon::allowed("fastcon_offer_forget_ignored")) id(fastcon_pairing_mode).forget_ignored();

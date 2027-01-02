@@ -22,7 +22,7 @@ wifi:
 captive_portal:
 
 api:
-  reboot_timeout: 0s   # no restarts while Home Assistant is away
+  reboot_timeout: 6h   # the only cure if the Wi-Fi is there but nothing gets through; also restarts while Home Assistant is away
 
 # Nothing listens for firmware: the bridge fetches its updates itself.
 ota:

@@ -624,7 +624,8 @@ two RGBW models tried, and the old color stayed.
     Home Assistant's history. Two exceptions: debug logs (ESPHome's `VERY_VERBOSE`, which shows the other key actions too, or Home Assistant's own), and
     the traces of a script that asks for it.
     **Whoever can call ESPHome actions in Home Assistant can read the mesh key with it.** Without API encryption, so can anyone who listens on your network
-    at that moment. With `encryption:` but no key yet, as in the [ready-made firmware](../INSTALL.md), the bridge refuses.
+    at that moment. With `encryption:` but no key yet, as in the [ready-made firmware](../INSTALL.md), the bridge refuses this, and everything that changes keys,
+    lamp slots or pairing.
 - The ring and each lamp's key number survive reboots (stored in flash). Older builds also stored the key
   active before the latest switch (byte 0 of the light table); it is ignored and written as 0 now. Older builds
   also gave listed lamps a key number at each switch; those numbers are kept and still apply.

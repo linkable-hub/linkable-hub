@@ -26,14 +26,14 @@ Everybody gets the same file, so it can't hold a password or key.
 
 | | Open to | Until |
 |---|---|---|
-| The connection for Home Assistant | anyone in your network: they can use the bridge, or add it before you | Home Assistant has added it. It makes a key at once; without that key nobody gets in, however long your network or Home Assistant is away. |
+| The connection for Home Assistant | anyone in your network: they can use the bridge, or add it before you | Home Assistant has added it. It makes a key at once; without that key nobody gets in, however long your network or Home Assistant is away. The bridge then restarts now and then: after an hour without Wi-Fi, after 6 hours without Home Assistant. |
 | The bridge's own Wi-Fi, "LinkaBLE Hub Setup" | anyone near: they can choose the Wi-Fi, and load other firmware | the bridge is connected to a Wi-Fi. It doesn't come back, not even when that Wi-Fi is away or has a new password. |
 | Both | | at the latest 30 minutes after the start, if Home Assistant hasn't added the bridge |
-| The connection again, after you remove the bridge from Home Assistant | anyone in your network, as at first | Home Assistant has added it again, or 30 minutes. The bridge restarts once for that. It keeps its Wi-Fi, lamps and their key. |
+| The connection again, after you remove the bridge from Home Assistant | anyone in your network, as at first | Home Assistant has added it again, or 30 minutes. The bridge restarts once for that. It keeps its Wi-Fi, lamps and their key. Only from Home Assistant 2025.12 on, and only if it reaches the bridge at that moment: otherwise the old key stays, and the way out is "Home Assistant is gone" above. |
 | Updates | nobody: the bridge takes none from the network, it fetches them from our page over HTTPS | |
 | The USB socket | anyone who holds the bridge | always |
 
-Whoever adds the bridge can read the key of your lamps. Before that, the bridge doesn't tell it. Home Assistant from 2025.8 to 2026.7 sends its new key
+Whoever adds the bridge can read the key of your lamps. Before that, the bridge doesn't tell it, and refuses to pair lamps or change its keys and lamp slots. Home Assistant from 2025.8 to 2026.7 sends its new key
 unencrypted, once: who listens in your network at that moment can read it. From 2026.8 on it is encrypted.
 
 The updates have a checksum but no signature, so who can change our page can change the firmware.

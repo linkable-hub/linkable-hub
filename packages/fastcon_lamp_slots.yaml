@@ -50,7 +50,7 @@ api:
       seconds: int
       force: bool
     then:
-    - lambda: id(fastcon_lamp_slots).pair_lamp(light_id, name, device_id, seconds, force);
+    - lambda: if (fastcon::allowed("fastcon_slot_pair")) id(fastcon_lamp_slots).pair_lamp(light_id, name, device_id, seconds, force);
   # Give a light to a lamp that is on your mesh key already. light_type: rgbcw, rgbw, rgb, cct or dimmable.
   # key_number: 0 unless you use several keys.
   - action: fastcon_slot_add
@@ -60,22 +60,22 @@ api:
       light_type: string
       key_number: int
     then:
-    - lambda: id(fastcon_lamp_slots).add_lamp(light_id, name, light_type, key_number);
+    - lambda: if (fastcon::allowed("fastcon_slot_add")) id(fastcon_lamp_slots).add_lamp(light_id, name, light_type, key_number);
   - action: fastcon_slot_rename
     variables:
       light_id: int
       name: string
     then:
-    - lambda: id(fastcon_lamp_slots).rename_lamp(light_id, name);
+    - lambda: if (fastcon::allowed("fastcon_slot_rename")) id(fastcon_lamp_slots).rename_lamp(light_id, name);
   - action: fastcon_slot_set_type
     variables:
       light_id: int
       light_type: string
     then:
-    - lambda: id(fastcon_lamp_slots).set_lamp_type(light_id, light_type);
+    - lambda: if (fastcon::allowed("fastcon_slot_set_type")) id(fastcon_lamp_slots).set_lamp_type(light_id, light_type);
   # Only the bridge forgets the lamp. Nothing is sent to it: it keeps its light ID and key.
   - action: fastcon_slot_remove
     variables:
       light_id: int
     then:
-    - lambda: id(fastcon_lamp_slots).remove_lamp(light_id);
+    - lambda: if (fastcon::allowed("fastcon_slot_remove")) id(fastcon_lamp_slots).remove_lamp(light_id);

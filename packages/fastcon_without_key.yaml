@@ -298,7 +298,7 @@ api:
       device_id: string
       force: bool
     then:
-    - lambda: id(fastcon_controller).pair_device(light_id, seconds, device_id, force);
+    - lambda: if (fastcon::allowed("fastcon_pair_device")) id(fastcon_controller).pair_device(light_id, seconds, device_id, force);
   - action: fastcon_stop_pairing
     then:
     - lambda: id(fastcon_controller).stop_pairing();
@@ -316,13 +316,7 @@ api:
     then:
     - if:
         condition:
-          lambda: |-
-            // With "encryption:" and no key yet, anybody in the network could ask. Home Assistant sets one before it calls actions.
-            #if defined(USE_API_NOISE) && !defined(USE_API_NOISE_PSK_FROM_YAML)
-            return api::global_api_server->get_noise_ctx().has_psk();
-            #else
-            return true;
-            #endif
+          lambda: return fastcon::allowed("fastcon_get_keys");
         then:
         - api.respond:
             data: !lambda |-
@@ -349,23 +343,23 @@ api:
       key_hex: string
       make_active: bool
     then:
-    - lambda: id(fastcon_controller).set_key(kvno, key_hex, make_active);
+    - lambda: if (fastcon::allowed("fastcon_set_key")) id(fastcon_controller).set_key(kvno, key_hex, make_active);
   - action: fastcon_use_key
     variables:
       kvno: int
     then:
-    - lambda: id(fastcon_controller).use_key(kvno);
+    - lambda: if (fastcon::allowed("fastcon_use_key")) id(fastcon_controller).use_key(kvno);
   - action: fastcon_forget_key
     variables:
       kvno: int
     then:
-    - lambda: id(fastcon_controller).forget_key(kvno);
+    - lambda: if (fastcon::allowed("fastcon_forget_key")) id(fastcon_controller).forget_key(kvno);
   - action: fastcon_set_light_kvno
     variables:
       light_ids: int[]
       kvno: int
     then:
-    - lambda: id(fastcon_controller).set_light_kvno(light_ids, kvno);
+    - lambda: if (fastcon::allowed("fastcon_set_light_kvno")) id(fastcon_controller).set_light_kvno(light_ids, kvno);
   # EXPERIMENTAL: status query under one key only, listening for replies (a reply proves the lamp's key).
   - action: fastcon_verify_key
     variables:
