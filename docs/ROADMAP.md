@@ -25,6 +25,8 @@ Unless it says otherwise, none of this is in the firmware yet, and there are no 
   settings. YAML stays for those who prefer it.
 - **Lamps know what powers them.** Home Assistant can say "power is off" instead of showing a lamp that doesn't answer.
   With a smart switch on the circuit, the bridge could power-cycle it and pair its lamps in one step.
+- **After a power outage** lamps go back to how they were. Or you choose on, or off
+  ([#68](https://github.com/linkable-hub/linkable-hub/issues/68)).
 - **Effects** in the light's own controls.
 - **Timers** stored in the lamps, set from the bridge.
 
