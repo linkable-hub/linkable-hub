@@ -13,7 +13,7 @@ Experimental features that live on unreleased branches are listed once they reac
 ### Breaking changes
 - **Light shows: remove `acknowledge_flashes` from your automations and scripts.** The action `light_show_start` no longer has that
   field, and Home Assistant refuses fields it doesn't know. In a YAML button, `start("chase", false, 0, {1, 2})` is now
-  `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
+  `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field. An old call with `true` or `false` stops the build, with the line to change.
 - **FastCon: `encryption:` without a key in the YAML, on a bridge that was never added by Home Assistant 2025.8 or newer:** the actions that read or change keys, lamp
   slots or pairing are refused. Only the bridge's log says so; `fastcon_get_keys` also answers with the reason. Put a key in the YAML (`encryption: key:`), or add the bridge
   with Home Assistant 2025.8 or newer.
