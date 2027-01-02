@@ -509,9 +509,10 @@ already stay on it. This means:
 - The add-on can't edit `secrets.yaml`, so it reminds you until you say that the bridge is flashed. The line is called `fastcon_mesh_key` as in our examples;
   yours may have another name. `mesh_key_kvno` can stay as it is.
 - **Do lights of lamp slots no longer work after that flash?** That was an error in the firmware up to 0.2.0-beta.6. Its lamp slot sensor then says
-  "light 30: its key 2 is not stored". New firmware prevents it, but can't repair it: the bridge no longer knows which key 2 was. If that lamp had moved to the
-  new key, call the bridge's action `fastcon_set_light_kvno` in Home Assistant with `light_ids: [30]` and `kvno: 1` (your `mesh_key_kvno`). The light and its
-  history stay. Don't do it for a lamp that had not moved. Do it before you change the key again: a new key can get the number 2. This was tested in simulation only.
+  "light 30: its key 2 is not stored". New firmware prevents it, but can't repair it: the bridge no longer knows which key 2 was. With new firmware it can say
+  "its key 1 is not stored": then the bridge was never told that this lamp moved. If that lamp had moved to the new key, call the bridge's action
+  `fastcon_set_light_kvno` in Home Assistant with `light_ids: [30]` and, as `kvno`, the number after `keys=` in the bridge's sensor "FastCon key ring", for
+  example 2 for `active=2 keys=2 lights=…`. The light and its history stay. Don't do it for a lamp that had not moved. Do it before you change the key again: a new key can get the missing number. This was tested in simulation only.
 
 **Home Assistant's history keeps the actions that are sent, and the keys are in them.** A key reaches a bridge through an action, and Home Assistant's
 recorder writes every action into its database and its backups. To keep the keys out, add this to `configuration.yaml` and restart Home Assistant **before**

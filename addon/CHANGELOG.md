@@ -5,7 +5,7 @@ The short version, for the app. Everything, with the bridge firmware: [the full 
 ## Next version
 
 **Better**
-- **Lights of lamp slots keep working when you flash a bridge with its new key.** They stopped after that flash. Needs new bridge firmware. Tested in simulation only. Did it happen to you? See "Where the keys are" in the documentation.
+- **Lights of lamp slots keep working when you flash a bridge with its new key.** They stopped after that flash. A lamp whose bridge was never told that it moved stays off until you assign its key. Needs new bridge firmware. Tested in simulation only. Did it happen to you? See "Where the keys are" in the documentation.
 
 ## 0.2.0-beta.6
 
