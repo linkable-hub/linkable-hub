@@ -3,7 +3,7 @@
 # License: LICENSE (GPL-3.0-or-later). Provenance: CREDITS.md.
 """`pairing_mode:` in the fastcon block: what the bridge does with a lamp that offers itself for pairing.
 
-Never (the default), ask first, or automatic. Without the block nothing of it is compiled in. The packages file
+Never (the default) or ask first, and automatic for 5 minutes when it is turned on while the bridge runs. Without the block nothing of it is compiled in. The packages file
 packages/fastcon_pairing_mode.yaml adds the Home Assistant side. docs/protocols/fastcon.md, "Pairing modes".
 """
 import esphome.codegen as cg
@@ -20,7 +20,7 @@ CONF_OFFERS = "offers"
 CONF_ON_OFFER = "on_offer"
 CONF_ON_MODE = "on_mode"
 
-MODES = {"never": 0, "ask": 1, "auto": 2}
+MODES = {"never": 0, "ask": 1}
 
 fastcon_ns = cg.esphome_ns.namespace("fastcon")
 FastconPairingMode = fastcon_ns.class_("FastconPairingMode")
@@ -34,6 +34,15 @@ PairingModeTrigger = fastcon_ns.class_(
 )
 
 
+def _mode(value):
+    if str(value).lower() == "auto":
+        raise cv.Invalid(
+            "`auto` can't be the mode at the start: automatic pairing ends by itself after 5 minutes. Use `ask` or `never`, "
+            'and turn it on when you add lamps: select "FastCon pairing mode" or action fastcon_pairing_mode'
+        )
+    return cv.one_of(*MODES, lower=True)(value)
+
+
 def _numbers(config):
     if config[CONF_FIRST_NUMBER] > config[CONF_LAST_NUMBER]:
         raise cv.Invalid("first_number must not be above last_number", path=[CONF_FIRST_NUMBER])
@@ -45,8 +54,8 @@ PAIRING_MODE_SCHEMA = cv.All(
         {
             cv.GenerateID(): cv.declare_id(FastconPairingMode),
             # The mode until another one is set while the bridge runs. YAML reads a bare word like `never` as text.
-            cv.Optional(CONF_MODE, default="never"): cv.one_of(*MODES, lower=True),
-            # Lamps paired automatically per run (since the mode was set, or since the start); after that it asks.
+            cv.Optional(CONF_MODE, default="never"): _mode,
+            # Lamps paired automatically per run (since automatic was turned on); after that it asks.
             cv.Optional(CONF_LIMIT, default=10): cv.int_range(min=1, max=100),
             # Weaker lamps are asked about: a neighbor's lamp is usually weaker than your own.
             cv.Optional(CONF_MIN_SIGNAL, default=-80): cv.All(cv.decibel, cv.int_range(min=-100, max=-20)),
@@ -82,4 +91,4 @@ async def pairing_mode_to_code(controller, config):
         await automation.build_automation(trigger, [(PairingOfferReportConstRef, "offer")], conf)
     for conf in config.get(CONF_ON_MODE, []):
         trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
-        await automation.build_automation(trigger, [(cg.std_string, "mode"), (cg.int32, "minutes")], conf)
+        await automation.build_automation(trigger, [(cg.std_string, "mode"), (cg.int32, "seconds")], conf)

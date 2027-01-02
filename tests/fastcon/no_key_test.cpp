@@ -659,6 +659,24 @@ static void test_pairing_mode() {
   CHECK(shown == 1, "%d lights", shown);
 }
 
+// The lamp slots restart the bridge for the new light: the rest of the automatic run goes on after that.
+static void test_automatic_over_the_restart() {
+  wipe();
+  Bridge::Config cfg;
+  cfg.yaml = &K1;
+  cfg.mode = 1;
+  int32_t left;
+  {
+    Bridge b(cfg);
+    b.m.set_mode("auto");
+    for (int i = 0; i < 600 && App.reboots == 0; i++) b.run(100);
+    left = b.m.seconds_left();
+    CHECK(App.reboots == 1 && b.number != 0 && left > 240, "restarted with %d s left", (int) left);
+  }
+  Bridge b(cfg);
+  CHECK(b.m.mode_text() == "timed:ask" && b.m.seconds_left() <= left - 5 && b.m.seconds_left() >= left - 7, "goes on with %d s", (int) b.m.seconds_left());
+}
+
 // A lamp known to have a slot before there is a key: nothing is sent, and its light goes back.
 static void test_slot_without_key() {
   wipe();
@@ -762,6 +780,7 @@ int main() {
   test_yaml_key_comes_and_goes();
   test_damaged_ring();
   test_pairing_mode();
+  test_automatic_over_the_restart();
   test_slot_without_key();
   test_background_work();
   if (failures) printf("%d FAILURE(S)\n", failures);

@@ -800,8 +800,7 @@ What the bridge does with a lamp that offers itself for pairing:
 |---|---|
 | never (the default) | nothing: the bridge doesn't look for new lamps. You pair them yourself, as above |
 | ask first | the bridge reports each lamp once. You accept it or ignore it |
-| automatic for a set time | new lamps are paired by themselves, for example for 10 minutes while you add lamps. Then the mode from before applies again |
-| automatic, until you change it | **experimental.** A neighbor's new lamp could be paired too. Better use the set time |
+| automatic | new lamps are paired by themselves for 5 minutes while you add lamps. Then the mode from before applies again. A neighbor's new lamp could be paired too |
 
 ```yaml
 packages:
@@ -809,7 +808,7 @@ packages:
   fastcon_pairing_mode: !include packages/fastcon_pairing_mode.yaml
 fastcon:
   pairing_mode:
-    mode: ask            # never, ask or auto
+    mode: ask            # never or ask. Automatic is turned on in Home Assistant
     limit: 10            # automatic: at most this many lamps each time you turn it on, then it asks
     min_signal: -80dB    # automatic: weaker lamps are asked about
     first_number: 1      # the lamp numbers (light IDs) the bridge may give by itself
@@ -827,10 +826,11 @@ it. Set `first_number` above them, or two lamps get the same number.
 answers something else, is never touched. A lamp that belongs to a network should not answer that question; the bridge never
 uses `force` and never resets a lamp. A lamp that this bridge has paired before is not paired again without your answer.
 
-**Changing the mode.** The select "FastCon pairing mode" (its set time is 10 minutes), or the action
-`fastcon_pairing_mode` (`mode`: `never`, `ask` or `auto`; `minutes`: 0 = until you change it, with `auto` up to 1440). The mode
-is kept over a restart, until you change `mode:` in the YAML. A set time ends with a restart and the mode from before applies.
-There is one exception: when the bridge restarts itself to give a new lamp its slot, the rest of the time still counts.
+**Changing the mode.** The select "FastCon pairing mode", or the action `fastcon_pairing_mode` (`mode`: `never`, `ask` or `auto`;
+`seconds`: how long `auto` lasts, 0 or more than 300 = 5 minutes; 0 with the other modes). "Never" and "Ask first" are kept over a
+restart, until you change `mode:` in the YAML. Automatic ends after 5 minutes at the latest, and with a restart. There is one
+exception: when the bridge restarts itself to show a new light, the rest of the 5 minutes goes on after that, less 5 seconds for the restart. Turn it on
+again for another 5 minutes. A pairing that is under way at the end may finish; no new one starts.
 
 **Answering.** The event `esphome.fastcon_pairing_offer` comes once per lamp and change, all fields as text: `event` (`offered`,
 `accepted`, `paired`, `unsure`, `failed`, `ignored`, `gone`), `lamp` (its device ID), `light_id` (the suggested number), `type`,
@@ -857,8 +857,7 @@ A number in use is refused: by a light in the YAML, a lamp slot, or a lamp this 
 | `stopped`, `refused` | it stopped answering, or the pairing could not start |
 | `needs_light`, `no_slot`, `name` | paired, but it has no light yet, or its light could not get the name |
 
-A lamp that is paired another way (`fastcon_slot_pair`, `fastcon_pair_device`) stays in the list as a waiting offer until the bridge restarts, or for 30 minutes after its
-last answer. The add-on hides it.
+A lamp that is paired another way (`fastcon_slot_pair`, `fastcon_pair_device`) leaves the list at once.
 
 The sensor "FastCon pairing offers" has the same as one line, `<mode>|<light id>,<device id>,<type>,<signal>,<state>,<reason>;...`,
 for the add-on. Home Assistant keeps the history of this sensor and records the events, a neighbor's device ID included. To leave them
@@ -866,7 +865,7 @@ out, exclude the entity `sensor.*fastcon_pairing_offers` and the event types `es
 `esphome.fastcon_lamp_slot` in the `recorder:` settings ([example](../../addon/DOCS.md#pair-a-lamp)).
 
 **Limits**
-- The bridge asks for 2 seconds every 15 seconds (every 6 during a set time), and not at all in mode never. A lamp seems to answer for
+- The bridge asks for 2 seconds every 15 seconds (every 6 in automatic mode), and not at all in mode never. A lamp seems to answer for
   20 to 30 seconds after it was switched on, so it can be missed: switch it off and on again. During those 2 seconds other
   listening waits, and the bridge doesn't ask during a light show.
 - It handles one lamp at a time and remembers up to 12 offers for 30 minutes.

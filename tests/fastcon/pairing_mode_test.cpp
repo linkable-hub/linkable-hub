@@ -16,6 +16,7 @@
 #include <vector>
 #define private public
 #define protected public
+#include <esp_system.h>
 #include "fastcon_controller.h"
 #include "fastcon_pairing_mode.h"
 #undef private
@@ -251,9 +252,10 @@ static void ignore_lasts() {
 
 static void auto_pairs_two() {
   fresh();
-  Bench b(2);
+  Bench b(1);
   b.lamps = {{A}, {B}};
   b.c.setup();
+  b.m.set_mode("auto");
   b.c.note_known_(1);          // a known lamp
   b.c.add_light_entity(2);     // a light in the configuration
   b.c.light_kvno_[3] = 1;      // a number with a key of its own
@@ -274,21 +276,23 @@ static void auto_pairs_two() {
 static void auto_limits() {
   fresh();
   {
-    Bench b(2);
+    Bench b(1);
     b.m.set_limit(1);
     b.lamps = {{A}, {B}};
     b.c.setup();
+    b.m.set_mode("auto");
     b.run(60000);
     CHECK(b.count("paired") == 1 && b.last("offered") != nullptr && b.last("offered")->reason == "limit", "auto: the limit");
   }
   fresh();
   {
-    Bench b(2);
+    Bench b(1);
     b.m.set_numbers(10, 11);
     b.c.note_known_(10);
     b.c.note_known_(11);
     b.lamps = {{A}};
     b.c.setup();
+    b.m.set_mode("auto");
     b.run(60000);
     CHECK(b.replies == 0 && b.last("offered") != nullptr && b.last("offered")->reason == "full" &&
               b.last("offered")->light_id == 0, "auto: no number is free");
@@ -297,9 +301,10 @@ static void auto_limits() {
   }
   fresh();
   {
-    Bench b(2);
+    Bench b(1);
     b.lamps = {{A, -90}, {B, -50, 1234}};
     b.c.setup();
+    b.m.set_mode("auto");
     b.run(60000);
     CHECK(b.replies == 0 && b.count("offered") == 2, "auto: a weak lamp and an unknown type are asked about");
     for (const auto &e : b.events)
@@ -307,9 +312,10 @@ static void auto_limits() {
   }
   fresh();
   {
-    Bench b(2);
+    Bench b(1);
     for (uint8_t i = 1; i <= 6; i++) b.lamps.push_back({{0xaa, 0, 0, 0, 0, i}});
     b.c.setup();
+    b.m.set_mode("auto");
     b.run(60000);
     CHECK(b.replies == 0 && b.count("offered") == 6 && b.events[0].reason == "many", "auto: many lamps at once are asked about");
   }
@@ -317,8 +323,9 @@ static void auto_limits() {
 
 static void audible_is_no_offer() {
   fresh();
-  Bench b(2);
+  Bench b(1);
   b.c.setup();
+  b.m.set_mode("auto");
   Lamp l{A};
   l.number = 7;
   for (int i = 0; i < 40; i++) {
@@ -331,10 +338,11 @@ static void audible_is_no_offer() {
 
 static void unsure_keeps_number() {
   fresh();
-  Bench b(2);
+  Bench b(1);
   b.lamps = {{A}};
   b.lamps[0].confirms = false;
   b.c.setup();
+  b.m.set_mode("auto");
   b.run(50000);
   CHECK(b.replies > 0 && b.lamps[0].number == 1, "auto: offered number 1");
   b.run(60000);
@@ -349,31 +357,105 @@ static void unsure_keeps_number() {
   CHECK(b.count("paired") == 1 && b.lamps[0].number == 1, "with the same number");
 }
 
-static void timed_run() {
+static void window_ends() {
   fresh();
   {
     Bench b(0);
     b.c.setup();
     CHECK(b.m.set_mode("ask"), "ask");
-    CHECK(!b.m.set_mode("ask", 5) && !b.m.set_mode("auto", -1) && !b.m.set_mode("maybe"), "bad modes refused");
-    CHECK(b.m.set_mode("auto", 5) && b.m.mode_text() == "timed:ask" && b.m.minutes_left() == 5, "automatic for 5 minutes");
-    b.run(4 * 60000);
-    CHECK(b.m.mode() == PairingModeKind::AUTO && b.m.minutes_left() == 1, "still on");
-    b.run(61000);
-    CHECK(b.m.mode_text() == "ask" && b.sensor.state == "ask|", "ends by itself, back to the mode before");
+    CHECK(!b.m.set_mode("ask", 5) && !b.m.set_mode("never", 5) && !b.m.set_mode("auto", -1) && !b.m.set_mode("maybe"), "bad modes refused");
+    CHECK(b.m.mode_text() == "ask", "and change nothing");
+    for (int32_t wish : {0, 300, 301, 600, 86400, INT32_MAX})
+      CHECK(b.m.set_mode("auto", wish) && b.m.mode_text() == "timed:ask" && b.m.seconds_left() == 300, "never longer than 300 s");
+    CHECK(b.m.set_mode("auto", 30) && b.m.seconds_left() == 30, "but shorter");
+    b.m.set_mode("auto");
+    b.run(200000);
+    CHECK(b.m.mode() == PairingModeKind::AUTO && b.m.seconds_left() == 100, "still on");
+    CHECK(b.m.set_mode("auto") && b.m.seconds_left() == 300, "chosen again: from the start");
+    b.run(299990);
+    CHECK(b.m.mode() == PairingModeKind::AUTO, "on until the end");
+    b.run(20);
+    CHECK(b.m.mode_text() == "ask" && b.sensor.state == "ask|" && b.m.seconds_left() == 0, "ends by itself, back to the mode before");
     b.lamps = {{A}};
     b.run(30000);
     CHECK(b.count("offered") == 1 && b.count("paired") == 0, "after it lamps are asked about again");
-    b.m.set_mode("auto", 60);
+    b.m.set_mode("auto");
   }
   {
     Bench b(0);
     b.c.setup();
-    CHECK(b.m.mode_text() == "ask", "a restart ends the timed run; the mode set before it is kept");
+    CHECK(b.m.mode_text() == "ask", "any other restart ends it; the mode set before it is kept");
+    g_now = 0xffffffff - 100000;  // the clock starts again at 0 after 49 days
+    b.m.set_mode("auto");
+    b.run(299990);
+    CHECK(g_now < 250000 && b.m.mode() == PairingModeKind::AUTO && b.m.seconds_left() == 1, "the clock's wrap changes nothing");
+    b.run(20);
+    CHECK(b.m.mode_text() == "ask", "nor does it make it longer");
   }
-  Bench b(2);
+  Bench b(1);
   b.c.setup();
-  CHECK(b.m.mode_text() == "auto", "a changed configuration wins over the stored mode");
+  CHECK(b.m.mode_text() == "ask", "a changed configuration wins over the stored mode");
+}
+
+// A beta before 0.2.0 stored "automatic" without an end, or the minutes of a run.
+static void stored_by_a_beta() {
+  for (const uint8_t yaml : {0, 1}) {
+    fresh();
+    struct Old { uint8_t version, mode, yaml_mode, count; uint16_t minutes, spare; uint8_t lamps[48][8]; } old{1, 2, yaml, 0, 1440, 0, {}};
+    static_assert(sizeof(Old) == sizeof(FastconPairingMode::Stored), "the layout in flash");
+    global_preferences->make_preference<Old>(0x504d4f44).save(&old);
+    global_preferences->sync();
+    Bench b(yaml);
+    b.lamps = {{A}};
+    b.c.setup();
+    CHECK(b.m.mode_text() == "ask", "a stored automatic is ask now");
+    b.run(60000);
+    CHECK(b.count("offered") == 1 && b.replies == 0, "and nothing is paired by itself");
+    b.m.set_mode("auto");
+    b.run(310000);
+    CHECK(b.m.mode_text() == "ask", "nor does it come back");
+  }
+}
+
+static void end_of_the_window() {
+  int began = 0;
+  for (int late = 0; late <= 24000; late += 250) {  // a lamp is switched on shortly before the end
+    fresh();
+    Bench b(1);
+    b.c.setup();
+    b.m.set_mode("auto");
+    b.run(300000 - late);
+    b.lamps = {{A}};
+    b.lamps[0].confirms = false;  // so its session goes on until something else ends it
+    bool was_on = false;
+    for (int i = 0; i < (late + 3000) / 20; i++) {
+      b.run(20);
+      CHECK(was_on || !b.m.session_on_ || b.m.mode() == PairingModeKind::AUTO, "no pairing starts after the end");
+      was_on = b.m.session_on_;
+    }
+    if (!was_on) {
+      b.run(20000);
+      CHECK(b.count("offered") == 1 && b.replies == 0, "too late: asked about");
+      continue;
+    }
+    began++;
+    CHECK(b.m.mode_text() == "ask" && b.c.is_pairing(), "one that began in time goes on");
+    b.lamps[0].confirms = true;
+    b.run(5000);
+    CHECK(b.count("paired") == 1 && !b.c.is_pairing(), "and may finish");
+  }
+  CHECK(began > 10 && began < 87, "both cases were there");
+  for (const uint8_t yaml : {0, 1}) {  // the first try fails after the end: no second one, and it is said
+    fresh();
+    Bench b(yaml);
+    b.c.setup();
+    b.m.set_mode("auto", 20);
+    b.lamps = {{A}};
+    b.lamps[0].confirms = false;
+    b.run(60000);
+    CHECK(b.replies > 0 && b.m.offers_.size() == 1 && b.m.offers_[0].tries == 1, "one try");
+    CHECK(b.count("unsure") == 1 && b.count("paired") == 0, "then it is reported");
+  }
 }
 
 static void slots_and_restart() {
@@ -384,19 +466,20 @@ static void slots_and_restart() {
     Bench b(0);
     b.c.set_slots(&slots, &slots);
     b.c.setup();
-    b.m.set_mode("auto", 10);
+    b.m.set_mode("auto");
     b.lamps = {{A, -50, 43169}};
     b.run(60000);
     CHECK(slots.lamps.size() == 2 && slots.lamps[1].light_id == 2 && slots.added == 0, "a number no slot has; the slots list it themselves");
     CHECK(b.count("paired") == 1 && b.last("paired")->reason.empty(), "nothing left to do");
     CHECK(!b.m.busy() && !b.c.pairing_waits(), "the bridge may restart now");
     CHECK(b.m.memory_list_.empty(), "with slots, only they know the paired lamps");
+    b.c.restarting();  // the lamp slots do that
   }
   {
     Bench b(0);
     b.c.set_slots(&slots, &slots);
     b.c.setup();
-    CHECK(b.m.mode_text() == "timed:never" && b.m.minutes_left() >= 9, "the bridge's own restart for the light keeps the run");
+    CHECK(b.m.mode_text() == "timed:never" && b.m.seconds_left() == 300 - 60 - 5, "the bridge's own restart for the light keeps the run");
     b.lamps = {{B}};
     b.run(10000);
     CHECK(b.c.pairing_waits() || b.count("paired") == 1, "no restart while a lamp waits for its turn");
@@ -415,17 +498,109 @@ static void slots_and_restart() {
   }
   Bench b(0);
   b.c.setup();
-  CHECK(b.m.mode_text() == "ask", "a timed run is not resumed twice");
+  CHECK(b.m.mode_text() == "ask", "a run is not resumed twice");
+}
+
+static std::string after_restart(int32_t *left = nullptr, int *paired = nullptr) {
+  Bench b(1);
+  b.c.setup();
+  if (left != nullptr) *left = b.m.seconds_left();
+  if (paired != nullptr) *paired = b.m.paired_in_run_;
+  return b.m.mode_text();
+}
+
+static void rest_after_a_restart() {
+  const auto run = [](int ms) {  // so long automatic, then the bridge's own restart
+    fresh();
+    Bench b(1);
+    b.c.setup();
+    b.m.set_mode("auto");
+    b.m.paired_in_run_ = 3;
+    b.run(ms);
+    b.c.restarting();
+  };
+  int32_t left;
+  int paired;
+  run(1000);
+  CHECK(after_restart(&left) == "timed:ask" && left == 294, "nearly all of it");
+  run(100000);
+  CHECK(after_restart(&left, &paired) == "timed:ask" && left == 195 && paired == 3, "the rest in seconds, less the restart; its lamps count");
+  CHECK(after_restart() == "ask", "only once");
+  run(100000);
+  g_reset_reason() = ESP_RST_POWERON;
+  CHECK(after_restart() == "ask", "a power cut while it restarts ends the run");
+  g_reset_reason() = ESP_RST_SW;
+  CHECK(after_restart() == "ask", "for good");
+  run(100000);
+  g_sync_fail() = true;
+  CHECK(after_restart() == "ask", "what can't be taken out of the flash isn't used: it would count again and again");
+  g_sync_fail() = false;
+  run(295500);
+  CHECK(after_restart() == "ask", "nothing is left");
+  run(310000);
+  CHECK(after_restart() == "ask", "over before the restart");
+}
+
+// Lamps are switched on one after the other, each a while after the last one has joined, or several at once. Each new light costs a
+// restart as in fastcon_lamp_slots.cpp: 5 s after the last change, not while a lamp waits for its turn, and 5 s until the bridge runs again.
+struct RoomySlots : Slots {
+  uint32_t changed{0};
+  void lamp_paired(uint8_t id, const Did &did, uint16_t) override {
+    LampSlot s;
+    s.light_id = id;
+    s.did = did;
+    lamps.push_back(s);
+    changed = g_now;
+  }
+};
+static int pairs_in_a_window(int at_once, int pause_ms) {
+  RoomySlots slots;
+  fresh();
+  const uint32_t start = g_now;
+  std::vector<Lamp> lamps;
+  uint32_t joined_at = start;
+  bool on = true;
+  for (bool first = true; on; first = false) {
+    Bench b(1);
+    b.c.set_slots(&slots, &slots);
+    b.c.setup();
+    if (first) b.m.set_mode("auto");
+    b.lamps = lamps;
+    const size_t had = slots.lamps.size();
+    do {
+      b.run(50);
+      const bool waiting = std::any_of(b.lamps.begin(), b.lamps.end(), [](const Lamp &l) { return l.offering; });
+      if (waiting) joined_at = g_now;
+      if (!waiting && g_now - joined_at >= static_cast<uint32_t>(pause_ms))
+        for (int i = 0; i < at_once; i++) b.lamps.push_back({{0xaa, 0, 0, 0, 1, static_cast<uint8_t>(b.lamps.size() + 1)}});
+      on = b.m.mode() == PairingModeKind::AUTO;
+    } while (on && (slots.lamps.size() == had || g_now - slots.changed < 5000 || b.c.pairing_waits()));
+    lamps = b.lamps;
+    b.c.restarting();
+    if (on) g_now += 5000;
+  }
+  CHECK(g_now - start <= 300100, "never longer, however often it restarts");
+  return static_cast<int>(slots.lamps.size());
+}
+
+static void many_lamps() {
+  for (int at_once : {1, 2, 4})
+    for (int pause : {0, 10000, 20000}) {
+      const int n = pairs_in_a_window(at_once, pause);
+      printf("%d at once, %d s in between: %d lamps in one window\n", at_once, pause / 1000, n);
+      CHECK(n >= 5 && n <= 10, "5 lamps at least, and never more than the limit");
+    }
 }
 
 // Deliveries to lamps that don't answer keep the bridge listening: a lamp that offers itself still gets its turn.
 static void not_starved() {
   fresh();
-  Bench b(2);
+  Bench b(1);
   b.c.set_delivery(true);
   b.c.set_delivery_timing(4000, 60000, 30000, 600000);
   b.c.set_delivery_listen(6);
   b.c.setup();
+  b.m.set_mode("auto");
   b.c.lamp_set({201, 202, 203, 204}, true, 100, 1, 2, 3, -1, -1);
   b.run(8000);
   CHECK(b.c.delivery_pending() == 4, "four lamps don't answer");
@@ -438,14 +613,15 @@ static void not_starved() {
   b.c.listen(60);  // started by somebody
   const uint32_t until = b.c.pairing_until_;
   b.lamps = {{B}};
-  b.run(20000);
+  b.run(55000);
   CHECK(b.c.pairing_ && b.c.listen_only_ && b.c.pairing_until_ >= until, "a listen somebody started is not ended");
 }
 
 static void others_come_first() {
   fresh();
-  Bench b(2);
+  Bench b(1);
   b.c.setup();
+  b.m.set_mode("auto");
   b.run(6400);  // in the window after the first request
   CHECK(b.m.listening(), "listening");
   // A second bridge asks: its frame as it is on air (whitened).
@@ -460,8 +636,9 @@ static void others_come_first() {
   CHECK(b.count("paired") == 1, "and goes on afterwards");
 
   fresh();
-  Bench u(2);
+  Bench u(1);
   u.c.setup();
+  u.m.set_mode("auto");
   u.c.start_pairing({40}, 60, "");
   u.run(3000);
   CHECK(!u.m.listening() && u.c.is_pairing(), "a session of the user is not disturbed");
@@ -574,8 +751,12 @@ int main() {
   auto_limits();
   audible_is_no_offer();
   unsure_keeps_number();
-  timed_run();
+  window_ends();
+  stored_by_a_beta();
+  end_of_the_window();
   slots_and_restart();
+  rest_after_a_restart();
+  many_lamps();
   not_starved();
   others_come_first();
   by_hand_ends_the_offer(false);
