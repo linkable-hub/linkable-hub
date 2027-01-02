@@ -96,6 +96,11 @@ class Site(Case):
         for f in ("index.html", "page.js", "style.css", "icon.svg", "LICENSE", "esp-web-tools/install-button.js", "esp-web-tools/LICENSE", "esp-web-tools/THIRD_PARTY_NOTICES.txt"):
             self.assertTrue((site / f).is_file(), f)
 
+    def test_only_a_beta(self):
+        self.manifests("b", "1.3.0-beta.1", esp32=images(0, 0x1000))
+        self.assertEqual(self.site(f"beta={self.tmp}/b").returncode, 0)
+        self.assertEqual([p.name for p in (self.tmp / "site/firmware").iterdir()], ["beta"])
+
     def test_a_changed_image_is_refused(self):
         self.manifests("r", esp32=images(0, 0x1000))
         (self.tmp / "r/esp32.ota.bin").write_bytes(b"\xe9 something else")
@@ -126,6 +131,14 @@ class Source(unittest.TestCase):
     def test_the_page_knows_the_project(self):
         project = re.search(r"project:\n    name: (\S+)", (ROOT / "firmware/factory.yaml").read_text())[1]
         self.assertIn(f'"{project}"', (PAGE / "page.js").read_text())
+
+    def test_the_page_says_beta(self):
+        page, script = (PAGE / "index.html").read_text(), (PAGE / "page.js").read_text()
+        for name in ("beta", "help"):
+            self.assertIn(f'id="{name}"', page)
+            self.assertIn(f'getElementById("{name}")', script)
+        self.assertIn('id="beta" hidden', page)
+        self.assertIn('version.includes("-beta")', script)
 
     def test_esp_web_tools_is_unchanged(self):   # check_secrets.py doesn't look into it
         folder = PAGE / "esp-web-tools"

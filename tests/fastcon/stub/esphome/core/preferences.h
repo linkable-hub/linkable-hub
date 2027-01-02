@@ -16,12 +16,14 @@ inline bool &g_flash_fail() { static bool f = false; return f; }
 inline bool &g_sync_fail() { static bool f = false; return f; }
 inline bool &g_sync_other_fails() { static bool f = false; return f; }  // sync() writes, but says another write failed
 inline int &g_flash_saves() { static int n = 0; return n; }
+inline std::map<uint32_t, int> &g_flash_saves_of() { static std::map<uint32_t, int> n; return n; }  // the same for each key
 class ESPPreferenceObject {
  public:
   ESPPreferenceObject() = default;
   ESPPreferenceObject(uint32_t key, size_t size) : key_(key), size_(size) {}
   template<typename T> bool save(const T *src) {
     g_flash_saves()++;
+    g_flash_saves_of()[key_]++;
     if (size_ != sizeof(T) || g_flash_fail()) return false;
     auto &v = g_flash_pending()[key_]; v.assign(reinterpret_cast<const uint8_t *>(src), reinterpret_cast<const uint8_t *>(src) + sizeof(T));
     return true;

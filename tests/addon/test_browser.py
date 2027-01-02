@@ -157,9 +157,11 @@ class Browser(unittest.TestCase):
 
         def leave():
             """A test that answers the page's requests itself may be in the middle of one. Its error would end in the next test."""
-            for page in context.pages:
-                page.unroute_all(behavior="ignoreErrors")
-            close()
+            try:
+                for some in (*context.pages, *(context,) * bool(context.pages)):          # without pages it is closed already
+                    some.unroute_all(behavior="ignoreErrors")
+            finally:
+                close()
         context.close = leave
         self.addCleanup(context.close)
         page = context.new_page()
@@ -543,6 +545,8 @@ class Browser(unittest.TestCase):
         raw["states"].append({**raw["states"][0], "entity_id": "sensor.offers", "state": text, "attributes": {"friendly_name": "FastCon pairing offers"}})
         for action in ("pairing_mode", "offer_accept", "offer_ignore"):
             raw["esphome_services"][f"ble_bridge_north_fastcon_{action}"] = {"fields": {}}
+        older = text.startswith(("auto", "timed:auto"))
+        raw["esphome_services"]["ble_bridge_north_fastcon_pairing_mode"]["fields"] = {"mode": {}, "minutes" if older else "seconds": {}}
         path = self.newer.parent / "offers.json"
         path.write_text(json.dumps(raw), encoding="utf-8")
         self.serve(path)
@@ -907,7 +911,50 @@ class Browser(unittest.TestCase):
         page.get_by_role("button", name="Set new lamps").click()
         page.get_by_role("dialog", name="Pair new lamps").get_by_role("button", name="Never").click()
         expect(page.locator(".settings")).to_contain_text("Never")
-        self.assertEqual(self.sent("offer/mode"), [{"bridge": "dev-north", "mode": "never", "minutes": 0}])
+        self.assertEqual(self.sent("offer/mode"), [{"bridge": "dev-north", "mode": "never"}])
+
+    def test_automatic_pairing_of_new_lamps(self):
+        self.offers("never|")
+        page = self.open("#/bridge/dev-north", width=360)
+        row = page.locator(".settings .rows > div", has_text="New lamps")
+        page.get_by_role("button", name="Set new lamps").click()
+        options = page.get_by_role("dialog", name="Pair new lamps").locator(".option")
+        expect(options).to_have_text(["Never", "Ask first", "AutomaticFor 5 minutes"])
+        options.nth(2).click()
+        expect(row).to_contain_text("Automatic5 min left, then “Never”")
+        page.reload()
+        expect(row).to_contain_text("5 min left, then “Never”")                         # the add-on knows when it was
+        self.assertEqual(page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+        if os.environ.get("SHOTS"):
+            page.screenshot(path=pathlib.Path(os.environ["SHOTS"]) / "offers-automatic.png")
+        row.get_by_role("button", name="Start again").click()
+        expect(row).to_contain_text("5 min left")
+        row.get_by_role("button", name="Stop").click()
+        expect(row.locator("dd")).to_have_text("Never")
+        self.assertEqual([s["mode"] for s in self.sent("offer/mode")], ["auto", "auto", "never"])
+
+    def test_stop_goes_back_to_what_comes_after_it(self):
+        """Also if that is automatic without an end, of older firmware: then it asks first."""
+        for says in ("timed:ask|", "timed:auto|"):
+            with self.subTest(says):
+                self.offers(says)
+                page = self.open("#/bridge/dev-north")
+                page.get_by_role("button", name="Stop", exact=True).click()
+                expect(page.locator(".settings .rows > div", has_text="New lamps").locator("dd")).to_have_text("Ask first")
+                self.assertEqual(self.sent("offer/mode")[-1]["mode"], "ask")
+
+    def test_automatic_pairing_that_was_not_started_here(self):
+        self.offers("timed:ask|")
+        page = self.open("#/bridge/dev-north")
+        expect(page.locator(".settings")).to_contain_text("Automatic5 min at most, then “Ask first”")
+        self.offers("auto|")                                                            # older firmware, without an end
+        page = self.open("#/bridge/dev-north")
+        row = page.locator(".settings .rows > div", has_text="New lamps")
+        expect(row.locator("dd")).to_have_text("Automatic, no end")
+        page.get_by_role("button", name="Set new lamps").click()
+        expect(page.locator(".option[aria-pressed=true]")).to_have_count(0)
+        page.locator(".option", has_text="Automatic").click()
+        expect(row).to_contain_text("5 min left, then “Ask first”")
 
     def test_the_bluetooth_of_the_computer(self):
         page = self.open("#/bridge/dev-north")

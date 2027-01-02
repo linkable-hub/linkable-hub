@@ -1,10 +1,10 @@
 # Install from a web page
 
-**Not published yet, and not tried on a board.** Until then: [quick start](../README.md#quick-start).
+**This is a beta and can have faults.** Prefer your own YAML? [Quick start](../README.md#quick-start).
 
 For BRMesh / FastCon lamps. MELK lamps need their address in a YAML. Needs Home Assistant 2025.8 or newer, better 2026.8 (see [below](#what-is-open-and-until-when)).
 
-1. Plug an ESP32, ESP32-S3 or ESP32-C3 (4 MB of flash or more) into a computer and open the page in Chrome or Edge.
+1. Plug an ESP32, ESP32-S3 or ESP32-C3 (4 MB of flash or more) into a computer and open **[install.linkablehub.com](https://install.linkablehub.com)** in Chrome or Edge.
 2. **Install**, then choose your Wi-Fi (2.4 GHz).
 3. Home Assistant finds **LinkaBLE Hub**: add it within 30 minutes. Too late? Unplug the board, plug it in again.
 4. In the [add-on](../addon/DOCS.md#set-up-a-bridge-without-a-key): **Set up**, then pair your lamps.

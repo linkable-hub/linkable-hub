@@ -96,7 +96,8 @@ PAIR = "fastcon_pair_device"
 SLOT_PAIR, SLOT_REMOVE, SLOT_ADD, SLOT_LIST = "fastcon_slot_pair", "fastcon_slot_remove", "fastcon_slot_add", "fastcon_slot_list"
 SLOT_TYPES = ("rgbcw", "rgbw", "rgb", "cct", "dimmable")
 SLOT_NAME_MAX = 40           # bytes
-MINUTES_MAX = 1440           # an automatic run of a bridge
+PAIRING_MODE = "fastcon_pairing_mode"
+AUTO_S = 300                 # automatic pairing, at most
 OFFER_NAME_MAX = 64
 BRIDGE_NAME_MAX = 64
 # What a bridge refuses in the name of a lamp slot (UNSEEN in components/fastcon/fastcon_lamp_slots.cpp), and isprintable() lets through.
@@ -142,7 +143,7 @@ BRIDGE_ACTIONS = {
     "fastcon_stop_pairing": {},
     "fastcon_clear_pairing": {},
     # The pairing mode. These two about a lamp need Allowed.offer too: only the lamp that the user has just answered.
-    "fastcon_pairing_mode": {"mode": lambda v: type(v) is str and v in ("never", "ask", "auto"), "minutes": _int(0, MINUTES_MAX)},
+    PAIRING_MODE: {"mode": lambda v: type(v) is str and v in ("never", "ask", "auto"), "seconds": _int(0, AUTO_S)},
     "fastcon_offer_accept": {"lamp": _device_id, "light_id": _int(1, 255), "name": lambda v: type(v) is str and len(v) <= OFFER_NAME_MAX},
     "fastcon_offer_ignore": {"lamp": _device_id},
     # The bridge forgets a lamp in a lamp slot, and restarts. Sends nothing to the lamp. Needs Allowed.slot too.
@@ -153,6 +154,8 @@ BRIDGE_ACTIONS = {
     SLOT_PAIR: {"light_id": _int(1, 255), "name": slot_name, "seconds": _int(10, 120), "device_id": _device_id, "force": lambda v: type(v) is bool},
     SLOT_LIST: {},               # the bridge tells what its lamp slots hold. Sends nothing to a lamp
 }
+# The pairing mode of bridges with a beta before 0.2.0. There 0 minutes is automatic without an end: refused.
+PAIRING_MODE_OLD = {"mode": BRIDGE_ACTIONS[PAIRING_MODE]["mode"], "minutes": _int(0, AUTO_S // 60)}
 # The same for the bridge's keys. These need Allowed.key too, or Allowed.first for the first key of a bridge, or Allowed.other to put another one in its place.
 SET_KEY, FIRST = "fastcon_set_key", 1        # the number of a bridge's first key
 SET_LIGHTS, FORGET = "fastcon_set_light_kvno", "fastcon_forget_key"
@@ -260,8 +263,12 @@ def _check_bridge(call, allowed):
         action = call.service.removeprefix(prefix + "_") if call.service.startswith(prefix + "_") else None
         fields = {**BRIDGE_ACTIONS, **KEY_ACTIONS}.get(action)
         if fields is not None:
+            if action == PAIRING_MODE and "minutes" in call.data:
+                fields = PAIRING_MODE_OLD
             if set(call.data) != set(fields) or not all(ok(call.data[name]) for name, ok in fields.items()):
                 raise Refused("action fields")
+            if action == PAIRING_MODE and (call.data["mode"] == "auto") != any(v for k, v in call.data.items() if k != "mode"):
+                raise Refused("only automatic has a time, and never none")
             if action in (PAIR, SLOT_PAIR) and (prefix, call.data["light_id"], call.data["device_id"]) != allowed.pair:
                 raise Refused("not the lamp the user has confirmed")
             if action == SLOT_PAIR and (call.data["device_id"] == NOBODY or call.data["name"] != allowed.pair_name):

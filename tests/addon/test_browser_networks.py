@@ -221,7 +221,7 @@ class Networks(test_browser.Browser):
             self.look(page, "export")
         with page.expect_download() as download:
             page.get_by_role("button", name="Export", exact=True).click()
-        self.assertRegex(download.value.suggested_filename, r"^linkable-hub-config-\d{4}-\d\d-\d\d\.json$" if keys else r"^linkable-hub-networks-\d{4}-\d\d-\d\d-no-keys\.json$")
+        self.assertRegex(download.value.suggested_filename, r"^linkable-hub-config-\d+\.\d+\.\d+[0-9a-z.-]*-\d{4}-\d\d-\d\d\.json$" if keys else r"^linkable-hub-networks-\d{4}-\d\d-\d\d-no-keys\.json$")
         return pathlib.Path(download.value.path()).read_text()
 
     def test_the_key_on_request(self):

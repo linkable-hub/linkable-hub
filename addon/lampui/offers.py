@@ -5,22 +5,24 @@
 The bridge decides and pairs (components/fastcon/fastcon_pairing_mode.cpp); this shows it and passes on what the user says. As in
 pairing.py the page gets handles and the last four characters of a device ID, never the whole one.
 """
+import math
 import re
 import secrets
 import time
 
-from .calls import Call
+from .calls import AUTO_S, PAIRING_MODE, Call
 from .pairing import APART, Problem, kind_text
 from .removal import in_slot
 
 SENSOR = "FastCon pairing offers"
-MODE, ACCEPT, IGNORE = "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore"
+MODE, ACCEPT, IGNORE = PAIRING_MODE, "fastcon_offer_accept", "fastcon_offer_ignore"
 WAITING = ("ask", "unsure", "failed")
+ENDS_S = 15              # the bridge starts its time after ours, and its word that it is over takes a moment
 OLD_S = 31 * 60          # a bridge forgets an offer 30 minutes after the last answer of the lamp (OFFER_KEEP_MS), and a paired lamp gives none
 
 
 def report(there, bridge):
-    """{"mode", "after": the mode that follows a timed run or None, "lamps": [(number, device ID, type, signal, state, reason)]} or None."""
+    """{"mode", "after": the mode that follows automatic pairing or None (older firmware: also "auto", without an end), "lamps": [(number, device ID, type, signal, state, reason)]} or None."""
     mode, bar, rest = (there._sensor(bridge, SENSOR)[0] or "").partition("|")
     found = re.fullmatch(r"(?:(timed):)?(never|ask|auto)", mode)
     if not bar or not found:
@@ -39,6 +41,7 @@ class Offers:
         self.permit = None       # for the allow-list: (action name prefix, device ID) that may be answered right now
         self.handles = {}        # (bridge, device ID) -> handle
         self.old = {}            # (bridge, device ID) -> ((number, state, reason), when it was paired) of an offer that is older than the pairing of this lamp from here
+        self.runs = {}           # bridge -> [when automatic pairing was started from here, whether the bridge has said so since]
 
     def able(self, bridge):
         there = self.hub.there()
@@ -59,10 +62,22 @@ class Offers:
         """With all news: an offer that was gone in between, or is another one now, is a new one. So it is after a time in which the bridge was away."""
         listed = {(b, l[1]): (l[0], *l[4:]) for b in {b for b, _ in self.old} if b in self.hub.world.bridges for l in (report(self.hub.world, b) or {"lamps": ()})["lamps"]}
         self.old = {k: (offer, at) for k, (offer, at) in self.old.items() if listed.get(k) == offer}
+        for bridge, run in list(self.runs.items()):
+            found = report(self.hub.world, bridge) if bridge in self.hub.world.bridges else None
+            if found and found["mode"] == "timed":
+                run[1] = True
+            elif found and run[1]:
+                del self.runs[bridge]          # it is over. Another one is not from here
 
     def missed(self):
         """Home Assistant was away, and with it what the bridges said meanwhile."""
         self.old.clear()
+        self.runs.clear()
+
+    def left(self, bridge):
+        """Minutes, rounded up, that automatic pairing goes on. None: not known, for example if it was started in Home Assistant."""
+        seconds = AUTO_S - (time.monotonic() - self.runs[bridge][0]) if bridge in self.runs else -ENDS_S
+        return max(1, math.ceil(seconds / 60)) if seconds > -ENDS_S else None
 
     def _is_new(self, bridge, device_id):
         """Not if the lamp is being paired right now, or was. If the user has removed it since then, it may be on its way back."""
@@ -82,12 +97,31 @@ class Offers:
         finally:
             self.permit = None
 
-    async def set_mode(self, bridge, mode, minutes):
-        if not self.able(bridge) or report(self.hub.there(), bridge) is None:
+    async def set_mode(self, bridge, mode):
+        """Automatic is always for AUTO_S, from now on."""
+        found = report(self.hub.there(), bridge) if self.able(bridge) else None
+        if found is None:
             raise Problem("This bridge can't pair, or is offline.")
-        if mode not in ("never", "ask", "auto") or minutes and mode != "auto":
+        if mode not in ("never", "ask", "auto"):
             raise Problem("Choose a pairing mode.")
-        await self._call(bridge, MODE, mode=mode, minutes=minutes)
+        there = self.hub.there()
+        older = f"{there.prefix[bridge]}_{MODE}" in there.in_minutes
+
+        def how(m):
+            return {"mode": m, "minutes" if older else "seconds": (AUTO_S // 60 if older else AUTO_S) if m == "auto" else 0}
+
+        if mode != "auto":
+            await self._call(bridge, MODE, **how(mode))
+            self.runs.pop(bridge, None)
+            return
+        if "auto" in (found["mode"], found["after"]):
+            await self._call(bridge, MODE, **how("ask"))         # else older firmware goes back to automatic without an end
+        self.runs[bridge] = [time.monotonic(), False]
+        try:
+            await self._call(bridge, MODE, **how(mode))
+        except BaseException:
+            self.runs.pop(bridge, None)
+            raise
 
     def _find(self, bridge, handle):
         found = report(self.hub.there(), bridge) if self.able(bridge) else None
@@ -117,7 +151,7 @@ class Offers:
         await self._call(bridge, IGNORE, lamp=self._find(bridge, handle)[1])
 
     def view(self):
-        """[{"bridge", "name", "able", "mode", "after", "lamps": [...]}] of the bridges that have pairing modes."""
+        """[{"bridge", "name", "able", "mode", "after", "left", "lamps": [...]}] of the bridges that have pairing modes."""
         there, out, seen = self.hub.there(), [], set()
         for b in there.bridges:
             if there.own_radio(b) or SENSOR not in there.sensors[b]:
@@ -132,7 +166,7 @@ class Offers:
                 handle = self.handles.setdefault(key, secrets.token_hex(4))
                 lamps.append({"handle": handle, "end": device_id[-4:], "type": kind, "typeText": kind_text(kind), "number": number or None,
                               "signal": signal, "state": state, "reason": reason, "waits": state in WAITING, "slot": self._slot(b, number)})
-            out.append({"bridge": b, "name": there.bridge_name(b), "able": self.able(b), "mode": found and found["mode"], "after": found and found["after"],
+            out.append({"bridge": b, "name": there.bridge_name(b), "able": self.able(b), "mode": found and found["mode"], "after": found and found["after"], "left": self.left(b) if found and found["mode"] == "timed" else None,
                         "full": self.hub.pairing.full(b), "used": sorted(self.hub.pairing.used_at(b)), "lamps": lamps})
         self.handles = {k: h for k, h in self.handles.items() if k in seen}
         return out

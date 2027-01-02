@@ -630,6 +630,7 @@ void FastconLampSlots::loop() {
     return;
   this->restart_ = false;
   ESP_LOGI(TAG, "Restarting so that Home Assistant reads the changed lights");
+  this->controller_->restarting();
   App.safe_reboot();
 }
 

@@ -1,5 +1,5 @@
 # FastCon / BRMesh: the bridge notices a new lamp that offers itself and asks you before it pairs it.
-# "ask" was tried with one real lamp, "auto" not yet. The modes and their limits: docs/protocols/fastcon.md, "Pairing modes".
+# Tried with one real lamp, "ask" and automatic. The modes and their limits: docs/protocols/fastcon.md, "Pairing modes".
 # Put your mesh key in secrets.yaml as fastcon_mesh_key (8 hex digits); never in this file.
 esphome:
   name: ble-bridge-pairing-modes
@@ -42,7 +42,7 @@ packages:
 
 fastcon:
   pairing_mode:
-    mode: ask   # never (the default), ask or auto
+    mode: ask   # or never (the default). Automatic: turn it on in Home Assistant, it ends after 5 minutes
 
 # The lamp slots give a paired lamp its light by itself. Without that package, list your lamps here and flash the bridge
 # after each new lamp.

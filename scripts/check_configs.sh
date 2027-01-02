@@ -28,6 +28,10 @@ echo "== the number of a mesh key without the key: must be refused"
 sed 's/^fastcon:$/fastcon:\n  mesh_key_kvno: 2/' fastcon-first-bridge.yaml > number.yaml
 if config number.yaml; then echo "not refused" >&2; exit 1; fi
 grep -q 'mesh_key_kvno is the number of mesh_key' "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
+echo "== automatic pairing from the start: must be refused"
+sed 's/^    mode: ask .*/    mode: auto/' fastcon-first-bridge.yaml > number.yaml
+if config number.yaml; then echo "not refused" >&2; exit 1; fi
+grep -q 'ends by itself after 5 minutes' "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
 rm number.yaml; mv all-secrets.txt secrets.yaml
 echo "== fastcon-basic.yaml with the placeholder mesh key: must be refused"
 if config fastcon-basic.yaml; then echo "not refused" >&2; exit 1; fi

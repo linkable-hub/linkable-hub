@@ -8,8 +8,10 @@ Unless it says otherwise, none of this is in the firmware yet, and there are no 
 **0.2.0: less setup**
 - **New lamps without reflashing.** Pair a lamp, and it appears in Home Assistant by itself. Built
   ([Lamp slots](protocols/fastcon.md#lamp-slots)), tried on one real lamp so far.
-- **Pairing modes:** never, ask first, or automatic for a set time. Built
-  ([Pairing modes](protocols/fastcon.md#pairing-modes)). Changing the modes works on a real bridge, and "ask first" was tried with one lamp; automatic pairing is untested.
+- **Install from a web page:** [install.linkablehub.com](https://install.linkablehub.com) puts ready-made firmware on an ESP32, without
+  ESPHome and without YAML. Published as a beta ([details](INSTALL.md)).
+- **Pairing modes:** never, ask first, or automatic for 5 minutes. Built
+  ([Pairing modes](protocols/fastcon.md#pairing-modes)). "Ask first" and automatic were tried with one lamp.
 - **The lamps' real state after a restart,** also with one bridge. Built
   ([After a start](protocols/fastcon.md#after-a-start-ask_after_start)), tried on one lamp.
 - **Confirmed commands for the normal light controls,** not only for groups and actions. Built
@@ -18,13 +20,12 @@ Unless it says otherwise, none of this is in the firmware yet, and there are no 
   ([Two bridges](BRIDGE_LINK.md#lights-that-send-from-the-second-bridge)), tried on five lamps.
 
 **0.3.0: easier to install, plus power, effects and timers**
-- **Install from a web page.** Plug the ESP32 into a computer, open a page in the browser and flash ready-made firmware, the way
-  WLED does it. No ESPHome setup and no YAML needed. It builds on the lamps without reflashing from 0.2.0. Built, not published and not
-  tried on a board ([details](INSTALL.md)).
 - **A settings page on the bridge itself.** Open the bridge's address in a browser to set up Wi-Fi, add and name lamps and change
   settings. YAML stays for those who prefer it.
 - **Lamps know what powers them.** Home Assistant can say "power is off" instead of showing a lamp that doesn't answer.
   With a smart switch on the circuit, the bridge could power-cycle it and pair its lamps in one step.
+- **When power comes back** lamps are on. Or you choose their last state, or off
+  ([#68](https://github.com/linkable-hub/linkable-hub/issues/68)).
 - **Effects** in the light's own controls.
 - **Timers** stored in the lamps, set from the bridge.
 

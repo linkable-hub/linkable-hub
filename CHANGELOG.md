@@ -13,13 +13,15 @@ Experimental features that live on unreleased branches are listed once they reac
 ### Breaking changes
 - **Light shows: remove `acknowledge_flashes` from your automations and scripts.** The action `light_show_start` no longer has that
   field, and Home Assistant refuses fields it doesn't know. In a YAML button, `start("chase", false, 0, {1, 2})` is now
-  `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
+  `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field. An old call with `true` or `false` stops the build, with the line to change.
 - **FastCon: `encryption:` without a key in the YAML, on a bridge that was never added by Home Assistant 2025.8 or newer:** the actions that read or change keys, lamp
   slots or pairing are refused. Only the bridge's log says so; `fastcon_get_keys` also answers with the reason. Put a key in the YAML (`encryption: key:`), or add the bridge
   with Home Assistant 2025.8 or newer.
+- **Only if you tried a beta: automatic pairing ends after 5 minutes.** It can't be without an end any more. A bridge where it was asks first after the update. `mode: auto` in the
+  YAML is refused: use `ask`. The action `fastcon_pairing_mode` has `seconds` in place of `minutes`, so automations need that change, and `on_mode` gives `seconds`. The select has one "Automatic".
 
 ### Added
-- **Ready-made firmware and an install page** for ESP32, ESP32-S3 and ESP32-C3. **Not published yet, and not tried on a board.** Plug the board in, install from Chrome or Edge,
+- **Ready-made firmware and an install page** for ESP32, ESP32-S3 and ESP32-C3: [install.linkablehub.com](https://install.linkablehub.com). **New, can have faults.** Plug the board in, install from Chrome or Edge,
   choose the Wi-Fi: no ESPHome, no YAML. Updates show up in Home Assistant. See [Install from a web page](docs/INSTALL.md).
 - **Add-on: a lamp that was just paired is no longer shown as "New lamp found".** The bridge lists its old offer until it restarts, up to 30 minutes. One that is reset later is offered again.
 - **A bridge tells its name in ESPHome,** in a second diagnostic sensor, "LinkaBLE node name" (`linkable_firmware:`, in all packages). Home Assistant shows the `friendly_name`, but the
@@ -41,13 +43,13 @@ Experimental features that live on unreleased branches are listed once they reac
   instead of a description. A bridge takes one line, with bars for Wi-Fi and the link. The details are on the page of a light or bridge.
   Gone from the lists: signal, last heard, "Confirmed" and the like, sorting and filters by them, and asking several lamps at once.
 - **Examples: the Wi-Fi signal of the bridge** (`wifi_signal`) **and a restart button**, which the add-on uses. Add them to your own YAML too: see [Bridges](addon/DOCS.md#what-it-does).
-- **Add-on: add and remove lights. Removing from a lamp slot was tested with made-up bridges only.** + on the Lights page pairs or imports; "Remove light"
+- **Add-on: add and remove lights. Removing from a lamp slot was tried with one real lamp, adding it back with made-up bridges only.** + on the Lights page pairs or imports; "Remove light"
   is on a light's page. A lamp in a bridge's lamp slot is removed there (`fastcon_slot_remove`): the bridge restarts, nothing is sent to the lamp, and its
   number stays taken. "Add" under "Removed lights" gives it back to the bridge (`fastcon_slot_add`) without a reset, as a new light in Home Assistant. A light of the ESPHome configuration only leaves the add-on. All lights of one lamp go together.
 - **Add-on: import and export the config,** instead of "Backup and start over" and the import and export on the Networks page. One file, one import page for
   every kind of file, and an import adds its bridges, also those that appear later and those that have new IDs because
   Home Assistant was installed again. The file has a new list of bridges, with their hardware addresses; the format version stays 1, and older files
-  still work. "Reset app" empties the add-on. See [Config](addon/DOCS.md#config).
+  still work. A network that is saved here stays as it is, and the page names those that are different in the file. The file name has the version, and the import page shows it. "Reset app" empties the add-on. See [Config](addon/DOCS.md#config).
 - **Add-on: the mesh key is no longer hidden from you.** A network's page shows and copies it on request, and takes a typed one if none is saved. "Lines for
   ESPHome" has the line for `secrets.yaml`, and Export no longer asks twice because of the key. Logs and support bundles still never have it.
 - **A bridge without a mesh key. Tried on one real bridge (ESP32-S3) so far.** For new lamps that never were in the BRMesh app: `mesh_key` can be left out. Until the
@@ -76,9 +78,9 @@ Experimental features that live on unreleased branches are listed once they reac
   keeps room for up to 32 lamps, 20 in the package `packages/fastcon_lamp_slots.yaml`. Pair a lamp, and its light shows up in
   Home Assistant after one automatic restart of the bridge. Actions add, rename, list and remove lamps. Needs ESPHome 2026.10 or
   newer, and doesn't work together with `mqtt:`. See [Lamp slots](docs/protocols/fastcon.md#lamp-slots).
-- **Pairing modes (`pairing_mode:`, off by default). "Ask first" was tried with one real lamp, automatic pairing in simulation only.** The bridge can notice a new lamp that
-  offers itself: it asks you first, or pairs it automatically for a set time. Automatic without an end is experimental. The
-  package is `packages/fastcon_pairing_mode.yaml`; the add-on shows the mode and the new lamps under Bridges. See
+- **Pairing modes (`pairing_mode:`, off by default). "Ask first" and automatic pairing were tried with one real lamp.** The bridge can notice a new lamp that
+  offers itself: it asks you first, or pairs it automatically for 5 minutes while you add lamps. The
+  package is `packages/fastcon_pairing_mode.yaml`; the add-on shows the mode and the new lamps under Bridges, with "Stop" and "Start again" while it is automatic. See
   [Pairing modes](docs/protocols/fastcon.md#pairing-modes).
 - **Lamp effects in the light's own effect list.** With `lamp_effects: true` a color lamp's light lists 21 effects the
   lamp runs by itself, such as Rainbow. Single ones, with their own name and speed, go under `effects:` as `fastcon:`.
@@ -101,7 +103,7 @@ Experimental features that live on unreleased branches are listed once they reac
   [the documentation](docs/BRIDGE_LINK.md#lights-that-send-from-the-second-bridge).
 - **Choose the sending bridge in the add-on.** With two linked bridges you pick for each lamp which one sends, without changing the YAML or
   flashing again. The bridge remembers it. For your own automations there is the action `fastcon_send_from`. Update the primary bridge first.
-  Tested with made-up lamps only, not on real bridges yet. See [the documentation](docs/BRIDGE_LINK.md#change-it-without-a-new-build).
+  Tried with two pairs of real bridges. See [the documentation](docs/BRIDGE_LINK.md#change-it-without-a-new-build).
 - **FastCon: confirmed commands for the light of a single lamp (`confirm: true`, needs `delivery:`).** The bridge asks the
   lamp whether it shows the last change and sends it again if not, as it already does for groups and `fastcon_lamp_set`. For
   lamps that miss a lot there is a new setting, `fast_max_gap`, for more tries. Also with `delivery:`: silent lamps take
@@ -150,6 +152,7 @@ Experimental features that live on unreleased branches are listed once they reac
   only. A bridge that already has this needs `fastcon_set_light_kvno` once, see [Where the keys are](addon/DOCS.md#change-the-key).
 - **FastCon pairing modes: a lamp paired by hand stayed in the list of new lamps** for up to 30 minutes ("FastCon pairing offers", seen on a real bridge). Now
   `fastcon_slot_pair` and `fastcon_pair_device` take it off at once. If you reset it later, it is offered again. Tested with host tests only.
+- **FastCon pairing modes: automatic pairing could end a listen that you started,** while commands waited for lamps that don't answer. Tested with host tests only.
 - **Add-on: a wrongly typed key went unnoticed.** "Get the key from …" stays on the Networks page until a bridge has told the same key. If the bridge has
   another one, the page names the network and replaces its key only if you choose that. Keys typed before this version don't count as typed.
 - **Listening is no longer shown as pairing.** With linked bridges, "FastCon pairing" went `on` every minute, and the add-on said that the
