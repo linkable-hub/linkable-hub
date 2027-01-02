@@ -8,7 +8,7 @@ Use it when one bridge can't reach all your lamps, for example with lamps indoor
 charge: Home Assistant talks to the primary, and the secondary tells it what the lamps in its area report.
 
 **Status: experimental.** Linking, reading lamps back through the secondary and setting a lamp through it all work
-on my own two bridges, the only pair tried so far. Not tested enough yet: running for weeks, and running without Wi-Fi.
+on my own two bridges; Zoft123 uses a second pair. Not tested enough yet: running for weeks, and running without Wi-Fi.
 
 What to expect:
 
@@ -162,7 +162,7 @@ bridge_link:
 A lamp that only the secondary reaches can still have its normal light in Home Assistant. The light stays in the
 primary's YAML and gets `send_from`. Tried on two ESP32-S3 bridges and five RGBW lamps, at a link signal
 of about -77 dBm: the secondary confirmed all 60 commands as sent, typically after 0.2 seconds and at most 0.4. That says nothing
-about whether the lamps heard them. Group lights and a link that drops are tried in host tests only.
+about whether the lamps heard them. A group light and a dropped link worked in a small test, with one lamp on each bridge.
 
 ```yaml
 light:

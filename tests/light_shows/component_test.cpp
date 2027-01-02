@@ -746,6 +746,12 @@ static void test_list_with_little_memory() {
   for (const char *show : {"calm", "fast", "long"})
     CHECK(std::any_of(b.told.begin(), b.told.end(), [&](const auto &r) { return r.show == show; }), "%s is told", show);
   CHECK(std::any_of(b.told.begin(), b.told.end(), [](const auto &r) { return r.state == "off"; }), "what runs now is told");
+  b.run(60000);
+  g_memory = {100000, 50000};
+  b.told.clear();
+  b.shows.announce();
+  b.run(1000);
+  CHECK(b.told.size() == 4 && b.told[0].show == "calm" && b.told[3].state == "off", "in order again the next time");
 }
 
 static void test_refused() {

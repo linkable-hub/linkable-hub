@@ -70,7 +70,11 @@ class LightShows : public Component, public fastcon::ShowSource {
   bool paused() const { return this->player_.paused(); }
   // Tells every show this bridge has ("listed"), one at a time, then what runs now.
   // Asked again before the list is complete: it goes on and makes one more round, or the last ones would never be told.
-  void announce() { this->announce_left_ = this->shows_.size() + 1; }
+  void announce() {
+    if (this->announce_left_ == 0)
+      this->announce_ = 0;
+    this->announce_left_ = this->shows_.size() + 1;
+  }
 
   // fastcon::ShowSource
   bool next_frame(uint32_t now, std::vector<uint8_t> &frame) override;
