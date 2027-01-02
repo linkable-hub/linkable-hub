@@ -3,7 +3,6 @@
 // Every sentence about what is known, in one place.
 import {hueOf} from "./util.js";
 
-
 export function age(at, now) {
   if (!at) return null;
   const min = Math.floor((now - at) / 60000);

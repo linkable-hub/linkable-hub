@@ -640,6 +640,7 @@ class Browser(unittest.TestCase):
             self.assertTrue(all("gradient" in v for v in show.locator(".film > span").evaluate_all("all => all.map(n => getComputedStyle(n).backgroundImage)")))
         expect(page.locator(".show p").filter(has_text=re.compile(r"(\S+\s+){3}"))).to_have_count(0)     # no sentences
         self.altered(page, lambda view: view["shows"].append({**view["shows"][0], "id": "script.mine", "key": "constructor", "name": "Mine"}))
+        expect(page.locator(".show", has_text="Mine")).to_be_visible()
         expect(page.locator(".show", has_text="Mine").locator(".film")).to_have_count(0)      # one that the app does not know
 
     def test_shows(self):

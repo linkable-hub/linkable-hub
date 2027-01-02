@@ -171,7 +171,7 @@ or by a saved network, the page says which one and asks first.
 A lamp that several bridges reach has a number at each of them. You see and change each one under "bridges reach this lamp".
 
 Signal, last heard and "Confirmed" come from the bridge too (the event `esphome.fastcon_lamp_report`, or older counters). They are on
-the lamp's page, and for all lamps in the table below the [network map](#network-map).
+the lamp's page. Signal and last heard of all lamps are also in the table below the [network map](#network-map).
 
 A lamp's answer is only heard if the bridge listens for it. **A bridge that is not set to listen (`query_listen` is 0, the default) can't hear answers,
 so its silence says nothing about the lamp:** it may work well. The page says "Asked, not known" then. "No answer" is there only if a bridge says that it

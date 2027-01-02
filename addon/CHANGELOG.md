@@ -5,7 +5,7 @@ The short version, for the app. Everything, with the bridge firmware: [the full 
 ## 0.2.0-beta.8
 
 **Better**
-- **Lights and Groups are plain lists:** name, state and area, and a warning only if something is wrong. How sure a state is, signals and when a lamp was heard are on the light's page, and for all lamps below the network map. Sorting by signal and last heard, the filters for them and "Ask" for several lamps are gone.
+- **Lights and Groups are plain lists:** name, state and area, and a warning only if something is wrong. How sure a state is, signals and when a lamp was heard are on the light's page; the table below the network map has signal and last heard of all lamps. Sorting by signal and last heard, the filters for them and "Ask" for several lamps are gone.
 - **Shows have pictures instead of sentences:** a film strip of what each one looks like.
 - **Bridges take less room:** one line each, with bars for Wi-Fi and the link. The numbers are behind the arrow. Wi-Fi said "Not known yet" on bridges without that sensor: now it is left out, and the documentation says how to add it.
 - Titles stay on one line, also with large text on a phone.
