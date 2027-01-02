@@ -1109,8 +1109,14 @@ class Fresh(unittest.IsolatedAsyncioTestCase):
         hub.networks._networks = {**mine._networks, shed.id: networks.replace(shed, key=b"\1\2\3\4")}
         hub.start_over.restore(found)
         self.assertEqual(keys(hub), {"40": 1, "41": 1})
+        plum = networks.Network("b" * 8, "Plums", b"\5\6\7\x09", (Lamp(6, "Plum"),))                 # imported from BRMesh: it can be at this bridge
+        hub = house(networks=copy.copy(mine))
+        hub.networks._networks = {**mine._networks, plum.id: networks.replace(plum, key=b"\1\2\3\4")}
+        hub.start_over.restore(networks.replace(found, networks=[network, plum]))
+        self.assertEqual(keys(hub), {"40": None, "41": None})
         found.networks[0] = networks.replace(network, lamps=(), removed={})                        # nobody knows which network the lamp was in
-        hub = house(networks=hub.networks)
+        hub = house(networks=copy.copy(mine))
+        hub.networks._networks = {**mine._networks, shed.id: networks.replace(shed, key=b"\1\2\3\4")}
         hub.start_over.restore(found)
         self.assertEqual(keys(hub), {"40": None, "41": None})
         hub = house(NEW, OTHER)                                                                    # a new Home Assistant: the key is the one of the file
