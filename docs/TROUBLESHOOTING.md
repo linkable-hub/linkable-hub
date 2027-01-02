@@ -52,6 +52,7 @@ To get a report you can post, run the [self-test](SELF_TEST.md) on one lamp.
 | White and color together don't work | An `rgbw` lamp shows color or white, not both. That is the lamp. |
 | Fades stutter, or lamps react late | Each step of a fade is one Bluetooth command. Keep `default_transition_length: 0s`. |
 | Colors look wrong, or a white part is missing | Check `light_type`. Only `rgbw` is verified; please [report](ADD_YOUR_LAMP.md#send-it-back) other types. |
+| The bridge restarts or goes offline soon after a start, with many lights and every option on a plain ESP32 | It can run out of memory while Home Assistant and other programs connect. Flash the newest firmware, which needs less at that moment (not tried on a board yet). If it still happens: leave out packages you don't use, connect fewer programs to the bridge, or use an ESP32-S3 board, which has more memory. |
 | A light show misbehaves | Single colors and groups are stable. Scenes with animations (light shows) are experimental: [SHOWS.md](SHOWS.md). |
 | A MELK lamp doesn't connect | Close the phone app. The lamp takes one connection at a time. Check the address in your config. |
 

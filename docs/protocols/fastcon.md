@@ -1089,10 +1089,14 @@ fastcon:
   the bridge is also a Bluetooth proxy (`esp32_ble_tracker:`), because listening for answers disturbs its scan. `true` or
   `false` decides it yourself. Without a light with `state_from_replies` nothing changes.
 - **When:** first after 10 seconds. A lamp that didn't answer is asked again after 20 seconds, then 1, 3, 5 and 10 minutes.
-  After the sixth question, about 20 minutes after the start, the bridge gives up on it. Lamps often miss a
-  question, so one round isn't enough. A lamp that has answered is not asked again.
+  After the sixth question, about 20 minutes after the start, it is asked about every 15 minutes, for as long as the
+  bridge runs. So a lamp that gets power hours later is found too. Lamps often miss a
+  question, so one round isn't enough. A lamp that has answered is not asked again. The later questions were tested in
+  simulation only.
 - **What it costs:** one question covers up to 8 lamps and listens for up to 6 seconds. Only status queries are sent,
-  nothing that changes a lamp.
+  nothing that changes a lamp. Later on there is at most one question a minute. With 60 absent lamps that is 8 questions in 15
+  minutes, and under a minute of listening. These questions wait for everything else: commands, pairing, a light show, `readback:` and an
+  update over Wi-Fi.
 - **Commands, pairing and light shows go first.** A command goes out at once, also while the bridge listens. A lamp that
   got one from its own light or a group light isn't asked here any more, and an older answer doesn't replace the command:
   answers are ignored for `state_reply_hold` after it, here for at least 3 seconds. After an action such as `fastcon_lamp_set`
@@ -1243,7 +1247,8 @@ lamp's BRMesh group). Comparing the two shows on hardware
 whether a lamp's reply echoes or derives from the query's sequence number, which would allow matching replies to
 commands one by one (not verified yet). Header byte 2 is never logged, since it is a mesh key byte.
 
-At most 64 lights are tracked; when a 65th appears the least recently updated one is dropped. Everything runs
+At most 64 lights are tracked; when a 65th appears the least recently updated one is dropped. The memory for the lamps known at the start
+is set aside then; more lamps take it in small pieces. Everything runs
 in the main loop. `fastcon_link_stats` (light IDs, empty = every tracked light) queues the lights and the loop
 reports one per pass (a light already waiting is not queued twice), one line per light,
 
@@ -1552,6 +1557,12 @@ One event when something changed: the verdict, what the lamp says, or what it wa
 count as one. An event waits until 1 second after the last command or answer (30 seconds at most), a lamp gets at most one
 every 2 seconds, and a new answer that says the same is reported at most every 5 minutes. Home Assistant adds `device_id`,
 which says which bridge it was. All fields are text; empty means not known.
+
+**With little free memory the events come later.** Right after a start, every program that connects is told all entities at the same
+time. Below about 28 KB of free memory, the bridge sends its light entities, lamp reports, link statistics and list of shows one by one, every half
+second, below 14 KB every 5 seconds, below 6 KB every 30 seconds, and below 5 KB none until there is room again. It also waits if the
+largest free piece is small. They keep their turn and none is dropped; a lamp report
+then has the newest state. The log says so at debug level: "Little memory is free". Tested in simulation only.
 
 | Field | Meaning |
 |---|---|

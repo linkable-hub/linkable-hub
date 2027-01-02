@@ -23,6 +23,7 @@
 #include "protocol.h"
 #include "utils.h"
 #include "esphome/core/log.h"
+#include "esphome/components/ota/ota_backend.h"
 
 namespace esphome { uint32_t g_now = 0; }
 using namespace esphome;
@@ -95,6 +96,7 @@ struct Rig {
     radio_refuses = false;
     air.clear();
     g_log().clear();
+    ota::get_global_ota_callback()->listeners.clear();
     c.set_mesh_key(KEY);
     c.set_repeats(1);
     c.set_ask_after_start(true);
@@ -252,6 +254,79 @@ static void test_clock_wrap() {
   CHECK(s.next(0xffffff00u + 10000, ids, 8, [](uint8_t) { return false; }) == 1);
 }
 
+// Silent in every round: every 15 minutes, never more often than one question a minute, across the clock's wrap too.
+static void test_plan_late() {
+  for (uint32_t start : {1000u, 0xffffffffu - 1000000u, 0xffffffffu - 2500000u, 0x7fffffffu - 2000000u}) {
+    for (int lamps : {1, 8, 23, 60}) {
+      StartupAsk s;
+      for (int id = 1; id <= lamps; id++) s.add(id, start);
+      s.begin(start);
+      uint8_t ids[8];
+      const auto none = [](uint8_t) { return false; };
+      std::map<uint8_t, std::vector<uint32_t>> late;
+      int questions = 0;
+      uint32_t last = 0;
+      for (uint32_t t = 0; t < 5 * 3600000u; t += 100) {
+        const uint32_t now = start + t;
+        uint8_t n = s.next(now, ids, 8, none);
+        if (n == 0 && (n = s.next_late(now, ids, 8, none)) > 0) {
+          CHECK(s.finished(now) && !s.idle(now));
+          CHECK(questions == 0 || t - last >= 60000);
+          last = t;
+          questions++;
+          for (int i = 0; i < n; i++) late[ids[i]].push_back(t);
+        }
+        if (n > 0) s.asked(ids, n, now, 6500);
+      }
+      CHECK(late.size() == static_cast<size_t>(lamps));
+      for (auto &l : late) {
+        CHECK(l.second.size() >= 17);
+        for (size_t i = 1; i < l.second.size(); i++)
+          CHECK(l.second[i] - l.second[i - 1] >= 900000 && l.second[i] - l.second[i - 1] < 970000);
+      }
+      CHECK(questions <= 19 * ((lamps + 7) / 8));
+    }
+  }
+  // Not sent, or nobody listened: soon again, but not before the minute is over, and it stays a late one.
+  StartupAsk s;
+  s.add(5, 0);
+  s.begin(0);
+  uint8_t ids[8];
+  const auto none = [](uint8_t) { return false; };
+  uint32_t t = 0;
+  for (; s.next_late(t, ids, 8, none) == 0; t += 100)
+    if (s.next(t, ids, 8, none) > 0) s.asked(ids, 1, t, 6500);
+  for (int i = 0; i < 20; i++) {
+    s.asked(ids, 1, t, 6500);
+    CHECK(s.waiting(t + 1));
+    s.not_asked(t + 10);
+    const uint32_t from = t;
+    for (; s.next_late(t, ids, 8, none) == 0; t += 100) CHECK(s.next(t, ids, 8, none) == 0);
+    CHECK(t - from >= 60000 && t - from <= 60100);
+  }
+  s.shown(5);
+  CHECK(s.next_late(t, ids, 8, none) == 0 && s.idle(t));
+}
+
+// IDs so far apart that each needs its own question: more than fit in 15 minutes, and still everyone has a turn.
+static void test_plan_late_in_turn() {
+  StartupAsk s;
+  s.begin(0);
+  for (int id = 1; id <= 40; id++) s.add(id, 0);
+  uint8_t ids[1];
+  const auto none = [](uint8_t) { return false; };
+  std::map<uint8_t, int> late;
+  for (uint32_t t = 0; t < 6 * 3600000u; t += 500) {
+    uint8_t n = s.next(t, ids, 1, none);
+    if (n == 0 && (n = s.next_late(t, ids, 1, none)) > 0) late[ids[0]]++;
+    if (n > 0) s.asked(ids, 1, t, 6500);
+  }
+  CHECK(late.size() == 40);
+  int least = 1000, most = 0;
+  for (auto &l : late) least = std::min(least, l.second), most = std::max(most, l.second);
+  CHECK(most - least <= 1);
+}
+
 // ---- the bridge -----------------------------------------------------------------------------------------------------
 
 static void test_lights_show_what_the_lamps_say() {
@@ -300,7 +375,7 @@ static void test_lamps_that_miss_questions() {
   CHECK(queries <= rigs * 5 * 18);
 }
 
-static void test_a_silent_lamp_is_left_alone_in_the_end() {
+static void test_a_silent_lamp_is_asked_now_and_then() {
   Rig r;
   r.lamp(7);
   r.lamp(8);
@@ -310,11 +385,145 @@ static void test_a_silent_lamp_is_left_alone_in_the_end() {
   CHECK(asked_times(7) == 6 * 3 && asked_times(8) == 1);  // each question has 2 repeats
   const size_t mark = air.size();
   r.run(5 * 3600000);
-  CHECK(air.size() == mark);
+  CHECK((sent(mark).ids == Bytes{7}) && sent(mark).commands == 0);  // never the one that answered
+  CHECK(sent(mark).queries >= 19 * 3 && sent(mark).queries <= 20 * 3);  // every 15 minutes, with 2 repeats each
   CHECK(!r.c.state_known(7) && !r.on(0) && r.on(1));
   r.c.lamp_report({7});
   r.run(1000);
   CHECK(r.reports.back().light_id == "7" && r.reports.back().known == "false" && r.reports.back().on.empty());
+}
+
+// A wall switch that is turned on hours after the bridge started.
+static void test_power_hours_later() {
+  Rig r;
+  text_sensor::TextSensor sensor;
+  r.c.set_not_heard_sensor(&sensor);
+  for (int id = 1; id <= 4; id++) r.lamp(id);
+  r.boot();
+  r.lamps = [](uint8_t id) { return id == 1 ? OFF_SAID : Bytes{}; };
+  r.run(6 * 3600000);
+  CHECK(sensor.state == "2, 3, 4" && !r.on(1));
+  r.lamps = [](uint8_t id) { return id == 4 ? Bytes{} : RED100_SAID; };
+  r.run(17 * 60000);
+  CHECK(sensor.state == "4" && r.on(1) && r.on(2) && !r.on(0) && !r.on(3));
+  const size_t mark = air.size();
+  r.run(2 * 3600000);
+  CHECK((sent(mark).ids == Bytes{4}) && sent(mark).commands == 0);
+  r.press(3, true);  // its light sends a command: known, and the asking ends for good
+  const size_t later = air.size();
+  r.run(2 * 3600000);
+  CHECK(sent(later).queries == 0 && sensor.state == "none");
+}
+
+// 60 lamps without power cost at most one question for 8 of them per minute: the bridge listens 48 s in 15 minutes.
+static void test_many_absent_lamps() {
+  Rig r(false, 0xffffffffu - 2 * 3600000u, false);  // the clock wraps on the way
+  for (int id = 1; id <= 60; id++) r.lamp(id);
+  r.boot();
+  r.run(60 * 60000);
+  const size_t mark = air.size();
+  uint32_t listening = 0, longest = 0, since = 0;
+  for (uint32_t t = 0; t < 2 * 3600000u; t += 100) {
+    for (int i = 0; i < 10; i++) { g_now += 10; r.c.loop(); }
+    listening += r.c.pairing_ ? 100 : 0;
+    since = r.c.pairing_ ? since + 100 : 0;
+    longest = std::max(longest, since);
+  }
+  const Sent s = sent(mark);
+  CHECK(s.ids.size() == 60 && s.commands == 0);
+  CHECK(s.queries >= 7 * 8 * 3 && s.queries <= 8 * 8 * 3);
+  CHECK(listening <= 8 * 8 * 7000u && longest <= 7000);
+}
+
+// Readback and a late question are due at the same moment: readback first, it follows a command of the user.
+static void test_readback_before_a_late_question() {
+  Rig r;
+  r.lamp(7);
+  r.lamp(40);
+  r.c.set_readback(5000, 0);
+  r.lamps = [](uint8_t id) { return id == 40 ? OFF_SAID : Bytes(); };
+  r.boot();
+  r.run(25 * 60000);
+  r.c.hold_asking(1000000);
+  r.run(980000);
+  r.press(1, true);
+  const size_t mark = air.size();
+  r.run(21000);
+  std::vector<Bytes> asked;
+  for (size_t i = mark; i < air.size(); i++) {
+    bool q;
+    const Bytes ids = asked_by(air[i].rf, q);
+    if (q) asked.push_back(ids);
+  }
+  CHECK(!asked.empty() && asked[0] == Bytes{40});
+}
+
+// A hold (a show, a stream), pairing, a waiting pairing offer, an update and readback go before a late question.
+static void test_late_questions_come_last() {
+  for (int what = 0; what < 5; what++) {
+    Rig r;
+    r.lamp(7);
+    bool busy = false;
+    r.c.add_startup_wait([&]() { return busy; });
+    r.boot();
+    r.run(25 * 60000);
+    const size_t mark = air.size();
+    const auto ota = [](ota::OTAState s) { ota::get_global_ota_callback()->notify_ota_state(s); };
+    for (int i = 0; i < 20; i++) {
+      if (what == 0) r.c.hold_asking(200000);
+      if (what == 1) { r.c.pairing_ = true; r.c.listen_only_ = false; r.c.pairing_until_ = g_now + 200000; }
+      if (what == 2) busy = true;
+      if (what == 3) ota(i == 0 ? ota::OTA_STARTED : ota::OTA_IN_PROGRESS);
+      if (what == 4) r.c.external_scan_busy_ = []() { return true; };
+      r.run(180000);
+      CHECK(sent(mark).queries == 0);
+    }
+    if (what == 1) r.c.stop_pairing();
+    busy = false;
+    if (what == 3) ota(ota::OTA_ABORT);
+    if (what == 4) r.c.external_scan_busy_ = nullptr;
+    r.run(90000);
+    CHECK(sent(mark).queries > 0);
+  }
+  // A command that comes while the bridge listens goes out at once, and an answer from before it changes nothing.
+  Rig r;
+  r.lamp(7);
+  r.lights[0]->set_state_reply_hold(0);
+  r.boot();
+  r.run(25 * 60000);
+  CHECK(r.c.startup_hold() == 0);
+  const size_t mark = air.size();
+  while (air.size() == mark) r.run(1);
+  CHECK(r.c.startup_hold() == 3000);
+  r.run(1000);
+  r.press(0, true);
+  const uint32_t t = g_now;
+  while (sent(mark).commands == 0 && g_now - t < 5000) r.run(1);
+  CHECK(g_now - t <= 60);
+  r.run(300);
+  r.hear(7, OFF_SAID);
+  r.run(10);
+  CHECK(r.on(0));
+  const size_t later = air.size();
+  r.run(3600000);
+  CHECK(sent(later).queries == 0);
+}
+
+static void test_late_questions_over_the_link() {
+  Rig a;
+  for (int id = 1; id <= 3; id++) a.lamp(id);
+  std::vector<Bytes> told;
+  bool linked = true;
+  a.c.set_readback_elsewhere([&]() { return linked; }, nullptr);
+  a.c.set_ask_elsewhere([&](const uint8_t *ids, size_t n) { told.push_back(Bytes(ids, ids + n)); });
+  a.boot();
+  a.run(25 * 60000);
+  CHECK(told.size() == 6);
+  a.run(3600000);
+  CHECK(told.size() == 10 && (told.back() == Bytes{1, 2, 3}) && air.empty());
+  ota::get_global_ota_callback()->notify_ota_state(ota::OTA_STARTED);
+  a.run(3600000);
+  CHECK(told.size() == 10);
 }
 
 // Whenever the user presses, that command goes out at once, wins over any answer, and the lamp is not asked any more.
@@ -375,7 +584,7 @@ static void test_an_action_is_not_the_lights_own_command() {
     r.run(25 * 60000);
     CHECK(sent(mark).queries == 0 && r.on(0));  // it answered: not asked again
   }
-  // One that never answers is left alone in the end, like any other.
+  // One that never answers is asked now and then, like any other: its light still shows something else.
   Rig s;
   s.lamp(7);
   s.boot();
@@ -384,7 +593,7 @@ static void test_an_action_is_not_the_lights_own_command() {
   const size_t mark = air.size();
   CHECK(sent().queries > 0);
   s.run(3600000);
-  CHECK(air.size() == mark && s.c.state_known(7) && !s.on(0));
+  CHECK(sent(mark).queries == 4 * 3 && sent(mark).commands == 0 && s.c.state_known(7) && !s.on(0));
 }
 
 static void test_pairing_and_holds_come_first() {
@@ -547,9 +756,16 @@ int main() {
   test_plan();
   test_plan_commanded_and_shown();
   test_clock_wrap();
+  test_plan_late();
+  test_plan_late_in_turn();
   test_lights_show_what_the_lamps_say();
   test_lamps_that_miss_questions();
-  test_a_silent_lamp_is_left_alone_in_the_end();
+  test_a_silent_lamp_is_asked_now_and_then();
+  test_power_hours_later();
+  test_many_absent_lamps();
+  test_late_questions_come_last();
+  test_readback_before_a_late_question();
+  test_late_questions_over_the_link();
   test_the_user_comes_first();
   test_a_command_from_every_light_ends_it();
   test_an_action_is_not_the_lights_own_command();

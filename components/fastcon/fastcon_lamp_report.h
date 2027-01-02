@@ -11,6 +11,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "fastcon_blocks.h"
 #include "fastcon_delivery.h"
 #include "fastcon_state.h"
 
@@ -234,10 +235,13 @@ class LampReports {
         this->turn_next_ = (i + 1) % n;
       }
     }
+    this->turn_before_ = this->turn_;
     if (out != 0)
       this->turn_ = this->turn_next_;
     return out;
   }
+  // The one next() just named can't go yet: it is the first again.
+  void not_now() { this->turn_ = this->turn_before_; }
   LampReport take(uint8_t id, bool pending, uint32_t now) {
     Lamp &l = *this->find_(id);
     const Verdict v = this->verdict(l, pending);
@@ -290,22 +294,24 @@ class LampReports {
   // Time since `t`. A moment ahead of `now` counts as 0: one pass of the main loop reads the clock more than once.
   static uint32_t since_(uint32_t now, uint32_t t) { return now - t > 0xffff0000u ? 0 : now - t; }
   Lamp *find_(uint8_t id) { return const_cast<Lamp *>(this->find(id)); }
-  // The lamp's record; in a full table the one used longest ago, not in a light entity, makes room.
+  // The lamp's record; in a full table, or without memory for another one, the one used longest ago
+  // that is not in a light entity makes room.
   Lamp *touch_(uint8_t id, uint32_t now) {
     Lamp *l = this->find_(id);
-    if (l == nullptr && this->lamps_.size() < LAMPS_MAX) {
-      this->lamps_.emplace_back();
-      l = &this->lamps_.back();
-      l->id = id;
-    } else if (l == nullptr) {
+    if (l != nullptr) {
+      l->used_at = now;
+      return l;
+    }
+    l = this->lamps_.add();
+    if (l == nullptr) {
       for (auto &o : this->lamps_)
         if (!o.keep && (l == nullptr || since_(now, o.used_at) > since_(now, l->used_at)))
           l = &o;
       if (l == nullptr)
         return nullptr;
       *l = Lamp{};
-      l->id = id;
     }
+    l->id = id;
     l->used_at = now;
     return l;
   }
@@ -433,10 +439,10 @@ class LampReports {
     return r;
   }
 
-  std::vector<Lamp> lamps_;
+  Blocks<Lamp, 8, LAMPS_MAX> lamps_;
   std::function<bool(uint8_t)> white_readable_;
   std::function<uint8_t(uint8_t)> listed_key_;
-  size_t turn_{0}, turn_next_{0};
+  size_t turn_{0}, turn_next_{0}, turn_before_{0};
   uint32_t event_at_{0};
   bool any_event_{false};
 };
