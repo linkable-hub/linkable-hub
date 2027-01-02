@@ -51,8 +51,19 @@ places (0.1.0 doesn't have it) and any option that only the beta knows, and flas
 
 Run only one of the two at a time. Your lights in Home Assistant come from the bridges, so they don't change with the add-on.
 
-**Back to the release:** if you paired lamps or changed a key in the beta, export the networks there first and import them
-in the normal add-on: the old one doesn't know the new key. Then stop and uninstall the beta, remove the address with `#beta`, and start the normal add-on.
+**When 0.2.0 is released,** the normal add-on gets it as an update, but it doesn't know what you did in the beta. To take it along:
+
+1. In the beta: **Bridges**, **Export**. Keep the file private: it has your mesh keys. Then stop the beta.
+2. Update the normal add-on to 0.2.0 and start it.
+3. Does it still have networks from before the beta? It would keep them as they are, also an old key. So export its config too, then press **Reset app**
+   and take away the tick at "Keep networks and keys". With the option `bluetooth` that isn't possible: uninstall the normal add-on and install it again instead.
+4. **Bridges**, **Import**: the file from step 1. Look at your networks and lamps.
+5. Uninstall the beta and remove the address with `#beta`. In your bridges' YAML, change `@beta` to `@v0.2.0` and remove `refresh: 0s`.
+
+The file doesn't have the add-on's options (on its Configuration tab), the events for the support bundle and the length of your shows. A bridge that you removed can be back.
+
+**Back to 0.1.0:** stop the beta, uninstall it, remove the address with `#beta`, and start the normal add-on. It has what it had before the beta. **0.1.0 can't read the
+file that the beta exports.** If you changed a key or paired lamps in the beta, stay there until 0.2.0 is released, or you lose the new key and these lamps in the add-on.
 
 ## Tell us
 

@@ -41,7 +41,7 @@ Experimental features that live on unreleased branches are listed once they reac
   instead of a description. A bridge takes one line, with bars for Wi-Fi and the link. The details are on the page of a light or bridge.
   Gone from the lists: signal, last heard, "Confirmed" and the like, sorting and filters by them, and asking several lamps at once.
 - **Examples: the Wi-Fi signal of the bridge** (`wifi_signal`) **and a restart button**, which the add-on uses. Add them to your own YAML too: see [Bridges](addon/DOCS.md#what-it-does).
-- **Add-on: add and remove lights. Removing from a lamp slot was tested with made-up bridges only.** + on the Lights page pairs or imports; "Remove light"
+- **Add-on: add and remove lights. Removing from a lamp slot was tried with one real lamp, adding it back with made-up bridges only.** + on the Lights page pairs or imports; "Remove light"
   is on a light's page. A lamp in a bridge's lamp slot is removed there (`fastcon_slot_remove`): the bridge restarts, nothing is sent to the lamp, and its
   number stays taken. "Add" under "Removed lights" gives it back to the bridge (`fastcon_slot_add`) without a reset, as a new light in Home Assistant. A light of the ESPHome configuration only leaves the add-on. All lights of one lamp go together.
 - **Add-on: import and export the config,** instead of "Backup and start over" and the import and export on the Networks page. One file, one import page for
@@ -101,7 +101,7 @@ Experimental features that live on unreleased branches are listed once they reac
   [the documentation](docs/BRIDGE_LINK.md#lights-that-send-from-the-second-bridge).
 - **Choose the sending bridge in the add-on.** With two linked bridges you pick for each lamp which one sends, without changing the YAML or
   flashing again. The bridge remembers it. For your own automations there is the action `fastcon_send_from`. Update the primary bridge first.
-  Tested with made-up lamps only, not on real bridges yet. See [the documentation](docs/BRIDGE_LINK.md#change-it-without-a-new-build).
+  Tried with two pairs of real bridges. See [the documentation](docs/BRIDGE_LINK.md#change-it-without-a-new-build).
 - **FastCon: confirmed commands for the light of a single lamp (`confirm: true`, needs `delivery:`).** The bridge asks the
   lamp whether it shows the last change and sends it again if not, as it already does for groups and `fastcon_lamp_set`. For
   lamps that miss a lot there is a new setting, `fast_max_gap`, for more tries. Also with `delivery:`: silent lamps take

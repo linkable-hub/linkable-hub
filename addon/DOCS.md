@@ -88,7 +88,7 @@ The page shows and commands only the bridges you added, and their lamps.
   Assistant gets a new light: it may have another entity ID, and its area is gone. Its number stays taken until then, or until you press "Free number". Add
   is refused if the number is another light's by now, all lamp slots are in use or the bridge no longer has that key, for example after you changed it.
   Then reset the lamp and pair it. Removing and adding don't work while the bridge is offline, runs a show, searches, pairs, is updated or a key is
-  changed, or with firmware that lacks the action for it (`fastcon_slot_remove`, `fastcon_slot_add`). Tested with made-up bridges only.
+  changed, or with firmware that lacks the action for it (`fastcon_slot_remove`, `fastcon_slot_add`). Removing was tried with one real lamp, adding it back with made-up bridges only.
 - **The light is in the bridge's configuration:** it only leaves the add-on, also its groups, effects and map. Home Assistant keeps it. Add brings it back as it was. To
   remove it for good, delete it in the configuration and flash the bridge. The lamp still has its number, so that stays taken until you press "Free number".
 - **The light is made from a saved network** (this computer's Bluetooth): it leaves the network's list and Home Assistant. Add brings it back.
@@ -225,7 +225,7 @@ or on the network map. The primary remembers it, also after a restart, and it co
 - If the lamp has a light at both bridges, your choice sets both: which light the add-on uses, and who sends for the primary's light. "Automatic" takes both back: the add-on
   chooses its light again, and the primary's light sends as its YAML says. If the primary is offline, only the add-on's part is set, and the page tells you to choose again when the primary is back.
   If it needs newer firmware, only the add-on's part is set too.
-- Tested with made-up lamps only, not yet with real ones. See [Lights that send from the second bridge](../docs/BRIDGE_LINK.md#lights-that-send-from-the-second-bridge).
+- Tried with two pairs of real bridges. See [Lights that send from the second bridge](../docs/BRIDGE_LINK.md#lights-that-send-from-the-second-bridge).
 
 ### More about one lamp at several bridges
 
@@ -396,7 +396,10 @@ router's settings. Set an [API encryption key](https://esphome.io/components/api
 
 ### Older versions
 
-Going back to an older version: one that knows networks leaves a newer file alone and says so. Versions from before networks do not know the file at all and
+**From 0.2.0 back to 0.1.0:** your networks, lamp numbers and order stay. 0.1.0 doesn't know the rest, and loses it as soon as it saves: the places on the map, removed lights
+and bridges (they are all back), and the map service. It can't read an exported config either. So make a backup in Home Assistant before you update.
+
+Other versions: one that knows networks leaves a newer file alone and says so. Versions from before networks do not know the file at all and
 show nothing of it; it stays where it is. To be safe, make a backup before you update, and restore that one to go back.
 
 ## Remove a lamp or a network
@@ -436,7 +439,7 @@ importer from Zoft123's add-on is there.
 
 ## Pair a lamp
 
-Not tried with a real lamp yet. It needs a bridge with the FastCon pairing actions and firmware that lists the lamps a search hears
+Tried with one RGBW lamp on one real bridge. It needs a bridge with the FastCon pairing actions and firmware that lists the lamps a search hears
 (see the [changelog](../CHANGELOG.md)). With older firmware the page can only say that something answered.
 
 1. Reset the lamp: delete it in the BRMesh app, then turn its power off and leave it off. A new lamp needs no reset. Close the app.
