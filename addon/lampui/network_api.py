@@ -28,7 +28,7 @@ def _saved(request, network_id):
     session = hub.pairing.session
     if session and session.state in ACTIVE and session.network == network_id:
         raise BadRequest("A lamp is being searched or paired here. Try again after that.")
-    if hub.first_key.using == network_id:
+    if hub.first_key.uses(network_id):
         raise BadRequest("A bridge is getting this key. Try again after that.")
     hub.networks.settle()
     return hub.networks

@@ -70,7 +70,7 @@ class Home(hubs.FixtureHub):
 
 class Case(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        for module, name, value in ((rekey, "READ_S", 0.05), (pairing, "START_S", 0.1), (pairing, "SPARE_S", 0.1 - pairing.JOIN_S), (pairing, "GONE_S", 0.1)):
+        for module, name, value in ((rekey, "READ_S", 0.05), (pairing, "START_S", 0.1), (pairing, "SPARE_S", 0.1 - pairing.JOIN_S), (pairing, "GONE_S", 0.1), (pairing, "LIGHT_S", 0.3)):
             patch = mock.patch.object(module, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -83,9 +83,9 @@ class Case(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(hub.stop)
         return hub
 
-    def again(self, old):
+    def again(self, old, **how):
         """The add-on starts again, from its files. The bridges go on as they are."""
-        store, raw = Store(self.folder / "settings.json"), new_home(test_addon.FIXTURE, tuple(old.world.sensors))
+        store, raw = Store(self.folder / "settings.json"), new_home(test_addon.FIXTURE, tuple(old.world.sensors), **how)
         raw["settings"] = copy.deepcopy(store.data)                          # a fixture brings its own
         hub = Home(Networks(self.folder / "networks.json"), raw, store)
         self.addAsyncCleanup(hub.stop)
@@ -119,7 +119,7 @@ class Giving(Case):
         key = self.key(hub, made)
         self.assertRegex(key, r"^(?!0{8})[0-9a-f]{8}$")
         self.assertEqual([c.data for c in hub.sent if "set_key" in c.service], [{"kvno": 1, "key_hex": key, "make_active": True}])
-        self.assertEqual(([n.key.hex() for n in saved[0][0]], saved[0][1]), ([key], {NORTH: {"network": made, "has": False}}))      # saved before it was sent
+        self.assertEqual(([n.key.hex() for n in saved[0][0]], saved[0][1]), ([key], {NORTH: {"network": made, "has": False, "made": [made]}}))      # saved before it was sent
         self.assertEqual([n.name for n in hub.networks.all()], ["Home"])
         self.assertEqual(hub.view()["setups"], {})
         self.assertFalse(hub.view()["bridges"][0]["noKey"])

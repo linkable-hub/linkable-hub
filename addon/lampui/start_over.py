@@ -100,7 +100,13 @@ class StartOver:
             raise NotSaved("This bridge is searching or pairing. Stop that first.")
         if self.hub.first_key.using:
             raise NotSaved(SETS_UP)
-        self._decide([bridge], REMOVED)
+        first = self.hub.store["first"]
+        before = first.pop(bridge) if self.hub.first_key.has(bridge) else None       # a try that has not ended stays, or its key would be lost
+        try:
+            self._decide([bridge], REMOVED)
+        except NotSaved:
+            first.update({bridge: before} if before else {})
+            raise
 
     def _changing(self):
         network = next((n for n in self.hub.networks.all() if n.change), None)

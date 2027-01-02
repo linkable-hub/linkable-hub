@@ -39,7 +39,7 @@ class Offers:
     def able(self, bridge):
         there = self.hub.there()
         prefix = there.prefix.get(bridge)
-        return bridge in there.bridges and there.online(bridge) is True and not there.no_key(bridge) and all(f"{prefix}_{a}" in there.services for a in (MODE, ACCEPT, IGNORE))
+        return bridge in there.bridges and there.online(bridge) is True and not there.no_key(bridge) and not self.hub.first_key.moves(bridge) and all(f"{prefix}_{a}" in there.services for a in (MODE, ACCEPT, IGNORE))
 
     async def _call(self, bridge, action, **data):
         if self.hub.install.busy(bridge):
@@ -72,6 +72,9 @@ class Offers:
             raise Problem(APART)
         if number != own and number in self.hub.pairing.used_at(bridge):
             raise Problem(f"Number {number} is in use on this bridge. Choose another.")
+        name = name.strip()
+        if self.hub.pairing._makes_light(bridge, number):        # else nothing gets this name. The bridge would pair the lamp, and call it "Lamp N"
+            self.hub.pairing.check_name(bridge, device_id, name)
         await self._call(bridge, ACCEPT, lamp=device_id, light_id=number, name=name)
 
     async def ignore(self, bridge, handle):
@@ -92,6 +95,6 @@ class Offers:
                 lamps.append({"handle": handle, "end": device_id[-4:], "type": kind, "typeText": kind_text(kind), "number": number or None,
                               "signal": signal, "state": state, "reason": reason, "waits": state in WAITING})
             out.append({"bridge": b, "name": there.bridge_name(b), "able": self.able(b), "mode": found and found["mode"], "after": found and found["after"],
-                        "used": sorted(self.hub.pairing.used_at(b)), "lamps": lamps})
+                        "full": self.hub.pairing.full(b), "used": sorted(self.hub.pairing.used_at(b)), "lamps": lamps})
         self.handles = {k: h for k, h in self.handles.items() if k in seen}
         return out

@@ -405,7 +405,7 @@ class Hub:
 
     async def call(self, call):
         """The only way out."""
-        check(call, replace(self.there().allowed(), pair=self.pairing.permit, pair_name=self.pairing.permit_name, force=self.pairing.force, offer=self.offers.permit, slot=self.removal.permit, again=self.removal.again, key=self.rekey.permit, first=self.first_key.permitted(), restart=self.restarting))
+        check(call, replace(self.there().allowed(), pair=self.pairing.permit, pair_name=self.pairing.permit_name, force=self.pairing.force, offer=self.offers.permit, slot=self.removal.permit, again=self.removal.again, key=self.rekey.permit, first=self.first_key.permitted(), other=self.first_key.permitted_other(), restart=self.restarting))
         LOG.info("call %s.%s", call.domain, call.service)
         await self.history.sending(self.world, call, self._send(call))
 
@@ -1289,7 +1289,7 @@ class Hub:
             return {"ready": self.world is not None, "preview": self.preview, "now": now, "networks": self._networks_view(), "steps": self.steps, "install": self.install.view(),
                     "map": {**netmap.view(self.world, self.store, now, changes), "picture": self.picture.about, "satellite": self._satellite()} if self.world else None,
                     "networksProblem": self.networks.locked and {"text": self.networks.locked, "startOver": self.networks.damaged},
-                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), **self._shows_view(now), "startOver": self.start_over.view(), "setups": self.first_key.view(), "installs": self.install.bridges(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges(), "askKeys": self.bridge_keys.view()} if self.world else {})}
+                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), **self._shows_view(now), "startOver": self.start_over.view(), "setups": self.first_key.view(), "setNetworks": self.first_key.networks(), "installs": self.install.bridges(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges(), "askKeys": self.bridge_keys.view()} if self.world else {})}
         finally:
             self.looking = False
 
@@ -1581,7 +1581,9 @@ class FixtureHub(Hub):
         self.sent.append(call)
         bridge = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_{GET_KEYS}")
         if bridge in self.first:                 # it had no key at the start, and has what it got here
-            keys, lights = self.keys.get(bridge, {}), self.key_lights.get(bridge, {})
+            keys, lights = self.keys.get(bridge, {}), dict(self.key_lights.get(bridge, {}))
+            for number in (n for i, l in self.world.every.items() if l["device_id"] == bridge and keys for n in self.world.numbers(i, self.store)):
+                lights.setdefault(number, min(keys))                         # a light without a key number of its own is on the lowest key
             return {"keys": [{"number": n, "key": k, "lamps": sorted(l for l, on in lights.items() if on == n)} for n, k in sorted(keys.items())], "placeholder": False}
         if bridge not in self.answers:
             raise NotTaken
@@ -1668,7 +1670,7 @@ class FixtureHub(Hub):
         else:
             for e in lamps:
                 if e[1] == data["lamp"]:
-                    e[0], e[4], e[5] = str(data["light_id"]), "paired", "needs_light"
+                    e[0], e[4], e[5] = str(data["light_id"]), "paired", "no_slot" if self.pairing.full(bridge) else "needs_light"
         self._set(sensor, f"{mode}|" + "".join(",".join(e) + ";" for e in lamps))
 
     def _pair(self, call):

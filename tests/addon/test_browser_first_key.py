@@ -141,6 +141,90 @@ class FirstKey(unittest.TestCase):
         expect(page).to_have_url(re.compile("#/import$"))
         self.assertEqual(self.sent("bridges/setup"), [])
 
+    def test_the_wrong_network(self):
+        """It can be another one until the first lamp is paired: the pencil on the bridge's page."""
+        def ask_once(route):                                                           # the bridge has the key for a lamp that nobody here knows
+            route.fulfill(json={"lost": [7]})
+        for width, scheme in LOOKS:
+            with self.subTest(width=width, scheme=scheme):
+                page, look = self.begin(width=width, scheme=scheme, bridges=(NORTH, SOUTH)), f"{width}-{scheme}"
+                for name in ("North", "South"):
+                    page.evaluate("location.hash = '#/bridges'")
+                    page.get_by_role("button", name=re.compile(f"Set up .*{name}")).click()
+                    page.get_by_role("dialog").get_by_role("button", name="New network").click()
+                    expect(page.get_by_text(re.compile(f"{name}.* is ready"))).to_be_visible()
+                page.evaluate("where => location.hash = where", f"#/bridge/{NORTH}")
+                row, pencil, dialog = page.locator("dl.rows > div", has_text="Network"), page.get_by_role("button", name="Set network"), page.get_by_role("dialog")
+                expect(row.locator("dd")).to_have_text("Home")
+                self.one_line(page, "h1, .settings dl > div:nth-child(3) > *")
+                self.looks_right(page, f"17-network-{look}")
+                pencil.click()
+                expect(dialog.get_by_role("heading", name="Network")).to_be_visible()
+                self.assertEqual(dialog.locator(".option").evaluate_all("all => all.map(n => n.children[1].firstChild.textContent)"), ["Home 2", "New network", "I have BRMesh lamps"])      # not the one it has
+                self.looks_right(page, f"18-other-network-{look}")
+                page.route("**/api/bridges/network", ask_once, times=1)
+                dialog.get_by_role("button", name="Home 2").click()
+                expect(dialog.get_by_role("heading", name="Leave Home?")).to_be_visible()
+                expect(dialog.get_by_text("North bridge loses lamp 7.")).to_be_visible()
+                expect(page.locator("dialog [aria-disabled=true]")).to_have_count(0)
+                self.looks_right(page, f"19-leave-{look}")
+                dialog.get_by_role("button", name="Cancel").click()
+                expect(row.locator("dd")).to_have_text("Home")
+                pencil.click()
+                dialog.get_by_role("button", name="Home 2").click()
+                expect(row.locator("dd")).to_have_text("Home 2")
+                self.looks_right(page, f"20-changed-{look}")
+                self.assertEqual(page.evaluate("fetch('api/state').then(r => r.json()).then(s => s.view.networks.map(n => n.name))"), ["Home 2"])
+                self.end(page)
+
+    def test_lamps_the_user_gives_up(self):
+        page, asked = self.begin(), []
+        page.get_by_role("button", name="Set up North bridge").click()
+        page.get_by_role("dialog").get_by_role("button", name="New network").click()
+        expect(page).to_have_url(re.compile("#/add-light$"))
+        page.route("**/api/bridges/network", lambda route: (asked.append(route.request.post_data_json), route.fulfill(json={"network": "x"} if len(asked) > 1 else {"lost": [7, 9]})))
+        page.evaluate("where => location.hash = where", f"#/bridge/{NORTH}")
+        page.get_by_role("button", name="Set network").click()
+        page.get_by_role("dialog").get_by_role("button", name="New network").click()
+        expect(page.get_by_text("North bridge loses lamps 7, 9.")).to_be_visible()
+        expect(page.locator("dialog [aria-disabled=true]")).to_have_count(0)
+        page.get_by_role("dialog").get_by_role("button", name="Leave").click()
+        expect(page.get_by_text("Saved.")).to_be_visible()
+        self.assertEqual([(a["bridge"], a["network"], a["lost"]) for a in asked], [(NORTH, None, []), (NORTH, None, [7, 9])])
+
+    def test_a_lamp_without_a_light(self):
+        """The bridge paired the lamp and then could not make a light for it: no promise of one."""
+        def late(route):
+            answer = route.fetch().json()
+            if answer["view"]["pair"]["session"]:
+                answer["view"]["pair"]["session"].update(state="done", light=None, name="Oak", why=None)
+            route.fulfill(json=answer)
+        page = self.begin()
+        page.get_by_role("button", name="Set up North bridge").click()
+        page.get_by_role("dialog").get_by_role("button", name="New network").click()
+        page.get_by_role("button", name="Search").click()
+        page.locator("button.found").first.wait_for()
+        page.route("**/api/state*", late)
+        page.reload()
+        expect(page.get_by_text("One step is left")).to_be_visible()
+        expect(page.get_by_text("The bridge restarts")).to_have_count(0)
+        page.unroute_all(behavior="ignoreErrors")
+
+    def test_an_offer_without_a_free_slot(self):
+        """The bridge pairs such a lamp too, so the page says before that it gets no light. And it says when the name was not taken."""
+        def full(raw):
+            for entity, state in (("ring", "active=1 keys=1 lights=00000000"), ("slots", "20/20"), ("offers", "ask|7,2aad00000001,43169,-61,ask,;8,2aad00000002,43050,-70,paired,name;")):
+                next(s for s in raw["states"] if s["entity_id"] == f"sensor.north_{entity}")["state"] = state
+        for width, scheme in LOOKS:
+            with self.subTest(width=width, scheme=scheme):
+                page = self.begin(width=width, scheme=scheme, change=full)
+                expect(page.get_by_text("The bridge did not take the name.")).to_be_visible()
+                page.get_by_role("button", name="Add", exact=True).first.click()
+                page.get_by_role("button", name="Pair this lamp").click()
+                expect(page.get_by_role("dialog").get_by_text("No free lamp slot on the bridge.")).to_be_visible()
+                self.looks_right(page, f"21-offer-full-{width}-{scheme}")
+                self.end(page)
+
     def test_controls_are_off(self):
         def show(raw):
             raw["script_services"] = {"garden_show": {}}

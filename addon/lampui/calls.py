@@ -6,7 +6,8 @@ What is not described here cannot be sent: no raw frames, no stored lamp setting
 Pairing is there for one lamp at a time: the one the user has confirmed (Allowed.pair), never "any lamp". With force only for a lamp that
 gets the new key of its network and keeps its number (Allowed.force).
 Keys of a bridge change only while the user changes the key of a network: each such call must be the one that rekey.py is making (Allowed.key).
-One more: a bridge that says it has no key gets its first one when the user sets it up (Allowed.first): fastcon_set_key, as number 1, and nothing else.
+Two more: a bridge that says it has no key gets its first one when the user sets it up (Allowed.first): fastcon_set_key, as number 1, and nothing else.
+And while none of its lamps is paired, the user can choose another network: then it gets that key, and loses the first one (Allowed.other).
 A button is pressed only to restart a bridge, and only the one that the user is restarting right now (Allowed.restart).
 No call gets an answer, but one: GET_KEYS, which goes through check_ask() and only for the bridge that the user is asking right now (Allowed.ask).
 """
@@ -58,6 +59,7 @@ class Allowed:
     devices: frozenset = frozenset()     # (light, its own device) for every light whose area Home Assistant keeps at that device; never a bridge
     key: Call | None = field(default=None, repr=False)      # the one call about keys that may be made right now
     first: Call | None = field(default=None, repr=False)    # the one call that may give a bridge without any key its first one right now
+    other: Call | None = field(default=None, repr=False)    # the one step that a bridge without lamps may make right now to another network
     bridges: frozenset = frozenset()     # devices of the bridges that the user has added
     named: frozenset = frozenset()       # those of them that may get another name: not this computer's own Bluetooth
     restart: str | None = None           # the restart button that may be pressed right now
@@ -151,16 +153,17 @@ BRIDGE_ACTIONS = {
     SLOT_PAIR: {"light_id": _int(1, 255), "name": slot_name, "seconds": _int(10, 120), "device_id": _device_id, "force": lambda v: type(v) is bool},
     SLOT_LIST: {},               # the bridge tells what its lamp slots hold. Sends nothing to a lamp
 }
-# The same for the bridge's keys. These need Allowed.key too, or Allowed.first for the first key of a bridge.
+# The same for the bridge's keys. These need Allowed.key too, or Allowed.first for the first key of a bridge, or Allowed.other to put another one in its place.
 SET_KEY, FIRST = "fastcon_set_key", 1        # the number of a bridge's first key
+SET_LIGHTS, FORGET = "fastcon_set_light_kvno", "fastcon_forget_key"
 KEY_ACTIONS = {
     SET_KEY: {"kvno": _int(1, 255), "key_hex": lambda v: type(v) is str and re.fullmatch(r"(?!0{8})[0-9a-f]{8}", v) is not None,
                         "make_active": lambda v: type(v) is bool},
     "fastcon_use_key": {"kvno": _int(1, 255)},
     # Sends nothing to a lamp, so here all lamps of a network at once are fine.
-    "fastcon_set_light_kvno": {"light_ids": lambda v: type(v) is list and 1 <= len(v) <= 255 and len(set(map(str, v))) == len(v) and all(_int(1, 255)(i) for i in v),
+    SET_LIGHTS: {"light_ids": lambda v: type(v) is list and 1 <= len(v) <= 255 and len(set(map(str, v))) == len(v) and all(_int(1, 255)(i) for i in v),
                                "kvno": _int(1, 255)},
-    "fastcon_forget_key": {"kvno": _int(1, 255)},
+    FORGET: {"kvno": _int(1, 255)},
     "fastcon_verify_key": {"light_ids": _light_ids, "kvno": _int(1, 255), "listen_seconds": _int(1, 30)},
 }
 GET_KEYS = "fastcon_get_keys"        # the only action that answers. Not in the lists above: check() refuses it
@@ -272,7 +275,8 @@ def _check_bridge(call, allowed):
             if action == SLOT_ADD and call != allowed.again:
                 raise Refused("not the lamp the user brings back")
             first = action == SET_KEY and call == allowed.first and call.data["kvno"] == FIRST and call.data["make_active"]
-            if action in KEY_ACTIONS and call != allowed.key and not first:
+            other = call == allowed.other and (action in (SET_LIGHTS, FORGET) or action == SET_KEY and call.data["kvno"] > FIRST and call.data["make_active"])
+            if action in KEY_ACTIONS and call != allowed.key and not first and not other:
                 raise Refused("not a step of a key change")
             return
     raise Refused("action")

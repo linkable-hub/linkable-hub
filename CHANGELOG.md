@@ -18,7 +18,8 @@ Experimental features that live on unreleased branches are listed once they reac
 ### Added
 - **Add-on: set up a bridge that has no mesh key. Tested with made-up bridges only.** For new lamps that were never in BRMesh: "Set up" makes a network, "Home", with a random
   key, or takes a saved one, and gives it to the bridge as its first key (`fastcon_set_key`, number 1). The bridge keeps it itself. A retry sends the same key, and a
-  key that the bridge has is never replaced. Until then its lights, groups and shows are off. It needs firmware that reports `keys=0`. See [Set up a bridge without a key](addon/DOCS.md#set-up-a-bridge-without-a-key).
+  key that the bridge has is not replaced by it. A wrong choice can be changed on the bridge's page until the first lamp is paired: the bridge gets the other key with the next number and
+  forgets the first one. Until it has a key, its lights, groups and shows are off. It needs firmware that reports `keys=0`. See [Set up a bridge without a key](addon/DOCS.md#set-up-a-bridge-without-a-key).
 - **Add-on: no "add it in ESPHome" after pairing on a bridge with a free lamp slot.** The add-on pairs the lamp with
   `fastcon_slot_pair`, so its light has the name you typed. Without a free slot or that action it uses `fastcon_pair_device` as before. Tested with made-up bridges only.
 - **Add-on: a page for each bridge**, in place of the details that unfolded: rename it, set its area (both in Home Assistant), choose what it does with new lamps,

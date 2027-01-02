@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Chris Valentino
 // The first setup of a bridge that has no key yet. The add-on makes and sends the key: the page never sees it.
-import {h, choose, icon, toast} from "./util.js";
+import {h, choose, confirmFirst, icon, iconButton, toast} from "./util.js";
 import {count} from "./text.js";
 import {startWith} from "./pair.js";
 
@@ -22,13 +22,31 @@ async function give(b, {view, act, render}, network) {
   render();                              // it can be that page already
 }
 
+// done gets null for a new network. but: the ID of one to leave out.
+const pick = (title, view, but, done) => choose(title, [...view.networks.filter(n => n.key && !n.change && n.id !== but).map(n => [n.id, n.name, count(n.lamps.length, "lamp")]),
+  [NEW, "New network", "For new lamps"], [IMPORT, "I have BRMesh lamps", "Import them"]], undefined, what => { if (what === IMPORT) location.hash = "#/import"; else done(what === NEW ? null : what); });
+
 // A try that got no clear answer goes on with the same key, so there is nothing to choose.
 function setUp(b, ctx) {
   const {view} = ctx;
   if (view.setups[b.id].again) return give(b, ctx, null);
-  const saved = view.networks.filter(n => n.key && !n.change);
-  return choose("Set up", [...saved.map(n => [n.id, n.name, count(n.lamps.length, "lamp")]), [NEW, "New network", "For new lamps"], [IMPORT, "I have BRMesh lamps", "Import them"]], undefined,
-    what => { if (what === IMPORT) location.hash = "#/import"; else give(b, ctx, what === NEW ? null : what); });
+  return pick("Set up", view, null, network => give(b, ctx, network));
+}
+
+// lost: lamp numbers that the bridge still has the old key for, and that the user gives up.
+async function change(b, {act}, from, network, lost = []) {
+  if (busy) return;
+  busy = true;
+  toast("Changing…");
+  const answer = await act.step("bridges/network", {bridge: b.id, from: from.id, network, lost}).finally(() => { busy = false; });
+  if (answer?.lost) confirmFirst(`Leave ${from.name}?`, [`${b.name} loses ${answer.lost.length === 1 ? "lamp" : "lamps"} ${answer.lost.join(", ")}.`], "Leave", () => change(b, {act}, from, network, answer.lost));
+  else if (answer) toast("Saved.");
+}
+
+// The network of a bridge that was set up here. It can be another one until the first lamp is paired.
+export function networkRow(b, ctx) {
+  const has = ctx.view.setNetworks?.[b.id];
+  return has && ["Network", has.name, has.free && iconButton("edit", "Set network", () => pick("Network", ctx.view, has.id, network => change(b, ctx, has, network)))];
 }
 
 // What a bridge without a key shows: one line and one button. name: where more than one bridge can be meant.

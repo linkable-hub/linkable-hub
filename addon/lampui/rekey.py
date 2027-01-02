@@ -86,7 +86,7 @@ class Rekey:
             return "cannot"
         if there.online(bridge) is not True:
             return "offline"
-        return "nokey" if there.no_key(bridge) else None if there.key_ring(bridge) else "silent"
+        return "nokey" if there.no_key(bridge) or self.hub.first_key.moves(bridge) else None if there.key_ring(bridge) else "silent"
 
     def _check_bridge(self, bridge):
         if self.hub.install.busy(bridge):

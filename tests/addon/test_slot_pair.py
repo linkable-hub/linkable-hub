@@ -171,7 +171,47 @@ class Refusals(Case):
             _, session, others, _ = await self.refuse(why)
             self.assertEqual((session.why, others), ("refused", [NOBODY]), why)
 
+    async def test_it_pairs_while_its_sensor_has_the_old_words(self):
+        """Its states are late. So it is stopped, and what it did counts, not what it refused once."""
+        for late, entries, end, why in ((True, "", "failed", "quiet"), ("all", "", "failed", "quiet"), (True, "1,{},43169,wait;", "unknown", "wait"), (True, "1,{},43169,ok;", "done", None), (False, "", "failed", "name")):
+            hub, home = await self.ready(f"0/20; Pairing refused: {'all 20 lamp slots are in use' if late == 'all' else 'another lamp has this name'}")
+            hub._slot_pair = lambda *_: False                          # no news of its lamp slots
+            session, device = await self.found(hub, home)
+            stops = len(self.told(hub, "fastcon_stop_pairing"))
+
+            def news(call):
+                if late and call.service.endswith("stop_pairing") and len(self.told(hub, "fastcon_stop_pairing")) == stops:
+                    asyncio.get_running_loop().call_later(0.03, hub._set, "sensor.north_pairing", f"on|{entries.format(device)}heard=9/3/1/0/0/0/0/0/0/0;")
+                return None
+            hub.trouble = news
+            self.join(hub, session, device)
+            await until(lambda: session.state not in ("searching", "found", "joining"))
+            self.assertEqual((session.state, session.why, len(self.told(hub, PAIR))), (end, why, 1))
+            self.assertGreater(len(self.told(hub, "fastcon_stop_pairing")), stops)
+
+    async def test_paired_and_no_light(self):
+        """The bridge finds out only after the pairing that it can't make a light: the page tells of the step in ESPHome."""
+        for words in ("A slot light for the paired lamp refused: light 1: it is in a group light with another light_type", "A slot light for the paired lamp refused: light 1: all 20 lamp slots are in use",
+                      "A slot light for the paired lamp refused: light 1: a light in the bridge's YAML has this light ID", "light 1 has no slot light: it is in a group light with another light_type",
+                      '"Elm" is now light 1, a light in the YAML; remove light 4'):
+            for named in (True, False):
+                for wait in (0, 0.05):
+                    hub, home = await self.ready()
+                    if not named:
+                        hub.world.services = frozenset(s for s in hub.world.services if not s.endswith(SLOT_PAIR))
+
+                    def refuses(*_, words=words, wait=wait, hub=hub):
+                        asyncio.get_running_loop().call_later(wait, hub._set, SENSOR, f"0/20; {words}")
+                    hub._slot_paired = refuses
+                    session, _ = await self.pair(hub, home)
+                    self.assertEqual((session.light, hub.view()["pair"]["session"]["light"]), (None, None), (words, named, wait))
+        hub, home = await self.ready("0/20; A slot light for the paired lamp refused: light 11: all 20 lamp slots are in use")
+        self.assertEqual((await self.pair(hub, home))[0].light, "Oak")   # that was another lamp
+
     async def test_the_words_of_the_firmware(self):
+        for text in ('*const WHAT = "A slot light for the paired lamp"', 'this->refuse_(WHAT, light + ": " + why)', '" has no slot light: "', '"\\" is now " + light + ", a light in the YAML; remove light "',
+                     "it is in a group light with another light_type", "a light in the bridge's YAML has this light ID"):
+            self.assertIn(text, CPP)
         for text in ("another lamp has this name", "the name has characters that can't be seen", "the name is longer than 40 bytes", "the name is empty",
                      " lamp slots are in use", "a light in the bridge's YAML has light ID ", "; remove it first", "the bridge is already pairing", "see the bridge's log", '"pairing light "', '"paired "'):
             self.assertIn(text, CPP)
@@ -201,6 +241,40 @@ class Refusals(Case):
             hub.pairing.resume()
             await until(lambda: hub.pairing.session.state == "done")
             self.assertEqual(hub.pairing.session.light, light, said)
+
+
+class Offer(Case):
+    """A lamp that offers itself (fastcon_offer_accept). The bridge pairs it also with a name it does not take, and without a free lamp slot."""
+    async def offer(self, said="0/20"):
+        hub, home = await self.ready(said)
+        hub._set("sensor.north_offers", "ask|7,2aad00000001,43169,-61,ask,;")
+        return hub, hub.offers.view()[0]
+
+    async def test_the_name_is_checked_before(self):
+        hub, seen = await self.offer()
+        await hub._new_slot(NORTH, 5, "2aad00000002", "Oak", None)
+        lamp = seen["lamps"][0]["handle"]
+        for name, text in (("\u00fc" * 21, "too long"), ("Heart \u2764\ufe0f", "can't take"), ("oak light", "has this name")):
+            with self.assertRaisesRegex(Problem, text):
+                await hub.offers.accept(NORTH, lamp, 7, name)
+        self.assertEqual(hub.seen, [])
+        await hub.offers.accept(NORTH, lamp, 7, " Elm ")
+        self.assertEqual(self.told(hub, "fastcon_offer_accept"), [{"lamp": "2aad00000001", "light_id": 7, "name": "Elm"}])
+
+    async def test_no_free_slot(self):
+        """The page says so before, and the name does not matter."""
+        for said, full in (("20/20; saved", True), ("19/20", False), ("unknown", False)):
+            hub, seen = await self.offer(said)
+            self.assertIs(seen["full"], full, said)
+        hub, seen = await self.offer("20/20")
+        await hub.offers.accept(NORTH, seen["lamps"][0]["handle"], 7, "\u00fc" * 21)
+        self.assertEqual([(l["state"], l["reason"]) for l in hub.offers.view()[0]["lamps"]], [("paired", "no_slot")])
+
+    async def test_not_without_a_key(self):
+        hub, seen = await self.offer()
+        hub._set("sensor.north_ring", "active=0 keys=0 lights=00000000")
+        with self.assertRaisesRegex(Problem, "not waiting"):
+            await hub.offers.accept(NORTH, seen["lamps"][0]["handle"], 7, "Elm")
 
 
 class AllowList(Case):
