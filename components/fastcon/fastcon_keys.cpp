@@ -160,7 +160,7 @@ std::vector<FastconController::KeyTold> FastconController::keys_told() const {
   for (const auto &slot : this->key_ring_) {
     char hex[9];
     snprintf(hex, sizeof(hex), "%02x%02x%02x%02x", slot.key[0], slot.key[1], slot.key[2], slot.key[3]);
-    told.push_back(KeyTold{slot.kvno, slot.kvno == this->active_kvno_, slot.key == std::array<uint8_t, 4>{}, hex, {}});
+    told.push_back(KeyTold{slot.kvno, slot.kvno == this->active_kvno_, false, hex, {}});
   }
   for (size_t id = 1; id < this->light_kvno_.size(); id++) {
     if (this->light_kvno_[id] == 0 && !this->light_known_(static_cast<uint8_t>(id)))
@@ -200,7 +200,7 @@ std::vector<std::pair<uint8_t, std::vector<uint8_t>>> FastconController::ids_by_
 }
 
 void FastconController::set_mesh_key_kvno(uint8_t kvno) {
-  if (kvno == 0)
+  if (kvno == 0 || this->yaml_kvno_ == 0)
     return;
   this->yaml_kvno_ = kvno;
   // Re-label the YAML key (stored under the old active number) with its real version.
@@ -472,8 +472,6 @@ void FastconController::keys_setup_() {
     if (slot.kvno == st.active)
       active = &slot;
   ok = ok && active != nullptr;
-  if (ok && !yaml && active->key == std::array<uint8_t, 4>{})
-    ok = false;  // the placeholder of an example that was built as it is
   for (size_t id = 0; ok && id < 256; id++) {
     const uint8_t v = id == 0 ? 0 : st.light_kvno[id];
     if (v != 0 && std::none_of(ring.begin(), ring.end(), [&](const KeySlot &s) { return s.kvno == v; }))
@@ -485,9 +483,11 @@ void FastconController::keys_setup_() {
     this->publish_key_ring_();
     return;
   }
+  const std::array<uint8_t, 4> yaml_key{st.yaml_key[0], st.yaml_key[1], st.yaml_key[2], st.yaml_key[3]};
+  if (yaml_key == std::array<uint8_t, 4>{})
+    st.yaml_kvno = 0;  // an older build of an example with the placeholder: it had no key
   if (!yaml && st.yaml_kvno != 0)
     this->keys_dirty_ = true;  // the YAML's key is gone from it: one that comes back later is compared with the whole ring
-  const std::array<uint8_t, 4> yaml_key{st.yaml_key[0], st.yaml_key[1], st.yaml_key[2], st.yaml_key[3]};
   // Without a key in YAML nothing there can contradict the ring, also one from a build that had a key in YAML.
   bool differs = yaml && (st.yaml_kvno != this->yaml_kvno_ || yaml_key != this->yaml_key_);
   if (differs && st.yaml_kvno == 0) {
@@ -508,9 +508,12 @@ void FastconController::keys_setup_() {
     this->publish_key_ring_();
     return;
   }
+  if (!this->drop_zero_key_(ring, st.active, st.light_kvno)) {
+    this->publish_key_ring_();
+    return;
+  }
   this->key_ring_ = ring;
-  this->active_kvno_ = st.active;
-  this->mesh_key_ = active->key;
+  this->switch_active_(st.active);
   this->light_kvno_.fill(0);
   for (size_t id = 1; id < 256; id++)
     this->light_kvno_[id] = st.light_kvno[id];
@@ -521,6 +524,35 @@ void FastconController::keys_setup_() {
     ESP_LOGW(TAG, "Stored key %u is numbered below mesh_key_kvno %u: light IDs with no key number use key %u",
              (unsigned) this->base_kvno_(), (unsigned) this->yaml_kvno_, (unsigned) this->base_kvno_());
   this->publish_key_ring_();
+}
+
+// Older builds stored 00000000 as any other key. It goes, and the other keys stay. Light IDs that had its number have none
+// after that, so they are on the base key like every light without a number; a lamp in a lamp slot sends nothing until its
+// number is stored again (dropped_kvno). If it was the active key, the base key is active now. False: no key is left.
+bool FastconController::drop_zero_key_(std::vector<KeySlot> &ring, uint8_t &active, uint8_t *light_kvno) {
+  const auto zero = std::find_if(ring.begin(), ring.end(), [](const KeySlot &s) { return s.key == std::array<uint8_t, 4>{}; });
+  if (zero == ring.end())
+    return true;
+  const uint8_t gone = zero->kvno;
+  uint8_t base_before = gone, base = 0;
+  ring.erase(zero);
+  for (const auto &slot : ring) {
+    base_before = std::min(base_before, slot.kvno);
+    base = base == 0 ? slot.kvno : std::min(base, slot.kvno);
+  }
+  this->dropped_kvno_.assign(256, 0);
+  this->dropped_kvno_[0] = base_before == gone ? gone : 0;
+  for (size_t id = 1; id < 256; id++)
+    if (light_kvno[id] == gone) {
+      this->dropped_kvno_[id] = gone;
+      light_kvno[id] = 0;
+    }
+  ESP_LOGW(TAG, "Stored key %u is 00000000, which is no key: dropped. Lights on it use key %u now (0: there is no other)",
+           (unsigned) gone, (unsigned) (base != 0 ? base : this->base_kvno_()));
+  if (active == gone)
+    active = base;
+  this->keys_dirty_ = !ring.empty() || this->has_key();
+  return !ring.empty();
 }
 
 // The new YAML key was in the stored ring already, as number `was`: the end of a key change. The lamps on it stay on it,

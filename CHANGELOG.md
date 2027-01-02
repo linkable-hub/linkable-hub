@@ -34,7 +34,7 @@ Experimental features that live on unreleased branches are listed once they reac
 - **A bridge without a mesh key. Tested in simulation only.** For new lamps that never were in the BRMesh app: `mesh_key` can be left out. Until the
   bridge has a key it sends nothing, and refuses whatever needs one with `no_key`. The first `fastcon_set_key` makes it work: the key is active at once, and
   stays in flash. With the new example `fastcon-first-bridge.yaml` you flash once and add lamps from Home Assistant. Configurations with a key
-  stay as they are. See [New lamps, no BRMesh](README.md#new-lamps-no-brmesh) and [A bridge without a key](docs/protocols/fastcon.md#a-bridge-without-a-key).
+  stay as they are. `00000000` is no key anywhere now: one that older firmware stored is dropped, the other keys stay. See [New lamps, no BRMesh](README.md#new-lamps-no-brmesh) and [A bridge without a key](docs/protocols/fastcon.md#a-bridge-without-a-key).
 - **Get the key from a bridge. Tried on one real bridge so far.** The new action `fastcon_get_keys` answers with the mesh keys in the bridge and the lamps on
   each. The add-on's page Networks uses it: "Get the key from …" saves the key and the lamps it knows as a network, so nobody has to type or
   import what is in the firmware already. It asks only when you tap. The bridge needs new firmware; your YAML stays as it is. Whoever can call ESPHome actions in

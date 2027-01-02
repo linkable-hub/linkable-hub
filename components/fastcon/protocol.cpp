@@ -12,6 +12,8 @@ namespace esphome
         std::vector<uint8_t> frame_body(const FrameHeader &header, const std::array<uint8_t, 4> &key,
                                         const std::vector<uint8_t> &payload)
         {
+            if (key == std::array<uint8_t, 4>{})
+                return {};  // zeros encrypt nothing: no such frame is ever made (queueCommand refuses it)
             const uint8_t first = (header.forward ? 0x80 : 0x00) | ((header.type & 0x07) << 4) | (header.high & 0x0f);
             uint8_t sum = first + header.sequence + header.key_check;
             for (uint8_t byte : payload)
@@ -31,6 +33,8 @@ namespace esphome
             // Whitening starts 15 bytes before the first byte on air, so 15 zero bytes go through it first.
             static const size_t SKIP = 15;
             static const uint8_t MARKER[3] = {0x71, 0x0f, 0x55};
+            if (data.empty())
+                return {};
 
             std::vector<uint8_t> frame(SKIP, 0);
             frame.reserve(SKIP + sizeof(MARKER) + addr.size() + data.size() + 2);

@@ -208,8 +208,11 @@ namespace esphome
             // Home Assistant holds the truth and resends the ring and assignments (see key_ring_signature()).
             // Without set_mesh_key (no mesh_key in YAML) the ring is empty and both numbers are 0 until the first set_key(),
             // or until one stored earlier is read from flash. Until then nothing is sent: see no_key_().
+            // 00000000 (an example built for a check, LINKABLE_HUB_ALLOW_EXAMPLE_KEY) counts as no mesh_key.
             void set_mesh_key(std::array<uint8_t, 4> key)
             {
+                if (key == std::array<uint8_t, 4>{})
+                    return;
                 if (active_kvno_ == 0)
                     active_kvno_ = yaml_kvno_ = 1;
                 mesh_key_ = key;
@@ -236,7 +239,7 @@ namespace esphome
             {
                 uint8_t number;
                 bool active;
-                bool placeholder;            // 00000000: no real mesh key was set
+                bool placeholder;            // never true: 00000000 is not kept (older versions told it with this)
                 std::string key;             // 8 hex digits
                 std::vector<uint8_t> lamps;  // the light IDs this bridge knows that are on this key
             };
@@ -417,7 +420,8 @@ namespace esphome
             static constexpr const char *NO_KEY = "no_key: this bridge has no mesh key yet, give it one with fastcon_set_key";
             // The key number that lamps without a number of their own are on.
             uint8_t base_kvno() const { return base_kvno_(); }
-            // Only in the start that replaced the ring for a new YAML key, where that key was in the ring already: the number
+            // Only in the start that replaced the ring for a new YAML key, where that key was in the ring already, or that
+            // dropped a stored 00000000: the number
             // this light ID had, if its key is gone now, else 0. ID 0: the same for lamps without a number of their own.
             uint8_t dropped_kvno(uint8_t id) const { return dropped_kvno_.empty() ? 0 : dropped_kvno_[id]; }
             // The lamp slots could not save which lamps were on a dropped key. Until they have, the stored ring stays as it is: with
@@ -1291,6 +1295,7 @@ namespace esphome
             uint32_t keys_saved_at_{0};
             bool keys_ever_saved_{false};
             std::vector<uint8_t> dropped_kvno_;  // see dropped_kvno(); empty in every other start
+            bool drop_zero_key_(std::vector<KeySlot> &ring, uint8_t &active, uint8_t *light_kvno);
             void keep_yaml_key_(const std::vector<KeySlot> &ring, const uint8_t *light_kvno, uint8_t was, bool renumbered);
             // What YAML configured (mesh_key + mesh_key_kvno): if the YAML key changed, a stored ring keeps only that key.
             std::array<uint8_t, 4> yaml_key_{};

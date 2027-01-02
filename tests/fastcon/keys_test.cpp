@@ -1392,7 +1392,7 @@ static void test_keys_told() {
   p.set_mesh_key(Key{});
   p.setup();
   told = p.keys_told();
-  CHECK(told.size() == 1 && told[0].placeholder, "told: 00000000 is the placeholder");
+  CHECK(told.empty() && !p.has_key(), "told: 00000000 is no key");
 }
 
 int main() {

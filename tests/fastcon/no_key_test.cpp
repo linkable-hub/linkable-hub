@@ -522,11 +522,106 @@ static void test_damaged_ring() {
   }
   Bridge b;
   CHECK(b.numbers() == "active=1 keys=1", "the key given again: %s", b.ring.state.c_str());
-  // An example built with the placeholder (only the config check's own switch allows that), then without the line.
+}
+
+// The ring as older firmware stored it, which took 00000000 for a key like any other.
+static void store_ring(std::vector<FastconController::KeySlot> ring, uint8_t active, const Key *yaml,
+                       const std::vector<std::pair<uint8_t, uint8_t>> &pins = {}) {
   wipe();
-  { Bridge z(with_yaml(ZERO)); z.c.set_light_kvno({30}, 1); z.run(20000); }
-  Bridge n;
-  CHECK(!n.c.has_key(), "zeros in flash are no key");
+  FastconController c;
+  c.keys_setup_();
+  c.key_ring_ = ring;
+  c.active_kvno_ = active;
+  for (const auto &p : pins) c.light_kvno_[p.first] = p.second;
+  if (yaml != nullptr) { c.yaml_kvno_ = 1; c.yaml_key_ = *yaml; }
+  CHECK(c.keys_save_() && global_preferences->sync(), "stored");
+  g_log().clear();
+}
+
+static void test_zero_key_in_flash() {
+  // An example built with the placeholder (only the config check's own switch allows that): it has no key.
+  wipe();
+  {
+    Bridge z(with_yaml(ZERO));
+    z.c.lamp_set({5}, true, 200, 255, 0, 0, -1, -1);
+    z.run(3000);
+    CHECK(!z.c.has_key() && z.numbers() == "active=0 keys=0" && air.empty(), "an example's placeholder: %s", z.ring.state.c_str());
+    CHECK(z.c.yaml_kvno_ == 0 && z.c.active_kvno_ == 0, "its mesh_key_kvno numbers nothing");
+  }
+  store_ring({{1, ZERO}}, 1, &ZERO, {{30, 1}});
+  { Bridge n; n.run(7000); CHECK(!n.c.has_key() && in_log("is 00000000, which is no key"), "only zeros in flash are no key"); }
+  { Bridge y(with_yaml(K1)); CHECK(y.numbers() == "active=1 keys=1" && y.c.mesh_key_ == K1, "and the YAML's key wins: %s", y.ring.state.c_str()); }
+
+  // Built with zeros, key 2 added and active, then mesh_key taken out.
+  for (const bool pinned : {false, true}) {
+    store_ring({{1, ZERO}, {2, K2}}, 2, &ZERO, pinned ? std::vector<std::pair<uint8_t, uint8_t>>{{5, 1}} : std::vector<std::pair<uint8_t, uint8_t>>{});
+    for (int start = 0; start < 2; start++) {
+      Bridge b;
+      CHECK(b.numbers() == "active=2 keys=2", "the other key stays, start %d: %s", start, b.ring.state.c_str());
+      air.clear();
+      b.c.lamp_set({5}, true, 200, 255, 0, 0, -1, -1);
+      b.c.lamp_set({5, 6, 7}, true, 200, 0, 255, 0, -1, -1);
+      b.c.query_state({0}, 0);
+      b.c.room_scene_run(3);
+      b.run(7000);
+      CHECK(!air.empty() && frames_under(ZERO) == 0 && frames_under(K2) == static_cast<int>(air.size()), "all %zu frames are under key 2", air.size());
+      CHECK(in_log("is 00000000, which is no key") == (start == 0), "said once, then it is gone from flash too");
+      g_log().clear();
+    }
+    Bridge y(with_yaml(K2));
+    CHECK(y.numbers() == "active=2 keys=2", "its key in the YAML later changes nothing: %s", y.ring.state.c_str());
+  }
+
+  store_ring({{1, ZERO}, {2, K2}, {3, K1}}, 2, &ZERO);
+  { Bridge y(with_yaml(K2)); CHECK(y.numbers() == "active=2 keys=2,3", "straight from zeros to a key of the ring: %s", y.ring.state.c_str()); }
+
+  // The zeros are the newest key, with and without a key in the YAML.
+  for (const Key *yaml : {static_cast<const Key *>(nullptr), &K1}) {
+    store_ring({{1, K1}, {2, K2}, {3, ZERO}}, 3, yaml, {{5, 3}, {6, 2}});
+    Bridge b(yaml != nullptr ? with_yaml(*yaml) : KEYLESS);
+    CHECK(b.numbers() == "active=1 keys=1,2" && b.c.mesh_key_ == K1, "the base key is active: %s", b.ring.state.c_str());
+    CHECK(b.c.light_kvno(5) == 1 && b.c.light_kvno_[5] == 0 && b.c.light_kvno(6) == 2, "and has the lights that were on zeros; others stay");
+  }
+  // The YAML's own key was forgotten for it.
+  store_ring({{2, ZERO}}, 2, &K1);
+  { Bridge b(with_yaml(K1)); b.run(7000); CHECK(b.numbers() == "active=1 keys=1" && b.c.mesh_key_ == K1, "the YAML's key: %s", b.ring.state.c_str()); }
+  { g_log().clear(); Bridge b(with_yaml(K1)); CHECK(b.numbers() == "active=1 keys=1" && !in_log("00000000"), "and stored so"); }
+
+  // A lamp in a lamp slot stays off the air, whether it had the number or was on the base key.
+  for (const int way : {0, 1, 2}) {  // 2: only the ring had its number
+    const uint8_t number = way == 1 ? 1 : 0;
+    wipe();
+    {
+      Bridge b(with_yaml(K1));
+      CHECK(b.slots.add_lamp(5, "Porch", "rgb", number), "a lamp for a slot");
+      b.run(8000);
+    }
+    const auto slots = g_flash();
+    if (way == 2) store_ring({{1, K1}, {2, ZERO}}, 1, &K1, {{5, 2}});
+    else store_ring({{1, ZERO}, {2, K2}}, 2, &ZERO);
+    for (const auto &rec : slots) g_flash().insert(rec);  // the ring above stays
+    for (int start = 0; start < 2; start++) {
+      Bridge b(way == 2 ? with_yaml(K1) : KEYLESS);
+      b.run(7000);
+      CHECK(b.slot_status.state.find(way == 2 ? "its key 2 is not stored" : "its key 1 is not stored") != std::string::npos, "slot, way %d: '%s'", way, b.slot_status.state.c_str());
+      CHECK(b.outs[0]->blocked_ != nullptr && b.c.light_kvno_[5] == 0, "slot, way %d: blocked", way);
+    }
+  }
+
+  // Whatever would still come with zeros: not a frame, and not on air.
+  wipe();
+  Bridge b(with_yaml(K1));
+  b.run(1000);
+  g_log().clear();
+  {
+    FastconController::SendKeyScope scope(&b.c, &ZERO);
+    b.c.queueCommand(5, b.c.lamp_frame(5, {0xff}), true);
+    b.c.queueCommand(5, b.c.diag_long_frame_(b.c.diag_body_(5, Bytes(18, 0))), true);
+  }
+  CHECK(b.c.is_queue_empty() && log_count("A command refused: its key is 00000000") == 1, "the last check looks at the frame's own key");
+  CHECK(b.c.start_advertising_({}), "dropped, not tried again");
+  b.run(1000);
+  CHECK(air.empty(), "nothing on air");
 }
 
 // Add a lamp with no flash: no request without a key, and the lamp gets the key that came later.
@@ -658,6 +753,7 @@ static void test_full_slots_and_names() {
 }
 
 int main() {
+  test_zero_key_in_flash();
   test_actions_are_refused();
   test_lights_keep_their_state();
   test_first_key();

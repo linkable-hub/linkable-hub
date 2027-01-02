@@ -620,7 +620,7 @@ two RGBW models tried, and the old color stayed.
     ```
 
     `number` is the `kvno`, `key` the 8 hex digits, `active` the key new pairings get, `lamps` the known light IDs on that key. The placeholder
-    `00000000` is not listed; `placeholder` is then `true`. The answer is no event, sensor or log line, so it does not get into
+    `00000000` is no key and never listed; older firmware said `"placeholder": true` for it. The answer is no event, sensor or log line, so it does not get into
     Home Assistant's history. Two exceptions: debug logs (ESPHome's `VERY_VERBOSE`, which shows the other key actions too, or Home Assistant's own), and
     the traces of a script that asks for it.
     **Whoever can call ESPHome actions in Home Assistant can read the mesh key with it.** Without API encryption, so can anyone who listens on your network
@@ -659,6 +659,8 @@ Example: `examples/fastcon-first-bridge.yaml`; steps: [README](../../README.md#n
 - **If you add `mesh_key` to the YAML later:** the key that is in the ring, with its number (or without `mesh_key_kvno`), keeps
   everything: all keys, the active one and the lamps. Any other key replaces the ring, as below "Another `mesh_key` in the YAML".
   The line taken out again keeps the ring too. A key that was only ever in the YAML is not in flash unless the ring changed: without the line it is gone.
+- **`00000000` in a ring from older firmware** is dropped at the start, and the other keys stay. Lights that were on it use the base
+  key then; a lamp in a lamp slot sends nothing until its key number is stored again. If it was the active key, the base key is active.
 - A damaged ring can't fall back to a key in the YAML here. The bridge then has no key again and says so in the log: give it the same one.
 
 ### Importing from the BRMesh app
