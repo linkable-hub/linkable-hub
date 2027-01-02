@@ -953,6 +953,30 @@ def house(new=None, lights=None, macs=MACS, without=(), settings=None, change=la
     return hubs.FixtureHub(more.get("store") or Store(), raw, "garden", more.get("networks"))
 
 
+class After010(unittest.IsolatedAsyncioTestCase):
+    """The data of 0.1.0 with this version: nothing is lost, and all bridges and lamps are there without a question."""
+    async def test_all_is_there(self):
+        old = json.loads((base.HERE / "from_0_1_0.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [pathlib.Path(folder) / f"{name}.json" for name in ("saved", "networks")]
+            for path in paths:
+                path.write_text(json.dumps(old[path.stem]), encoding="utf-8")
+            with self.assertNoLogs("lampui", "WARNING"):
+                store, saved = Store(paths[0]), Networks(paths[1])
+            self.assertEqual({k: v for k, v in store.data.items() if v}, {k: v for k, v in old["saved"].items() if v})
+            self.assertEqual(networks.saved_form(saved.all()), {**old["networks"], "pending": None})
+            self.assertEqual(json.loads(paths[1].read_text(encoding="utf-8")), old["networks"])      # only read
+            raw = newer(FIXTURE)
+            del raw["settings"]
+            view = hubs.FixtureHub(store, raw, "garden", saved).view()
+        self.assertEqual((names(view["bridges"]), view["found"], view["askKeys"], view["networksProblem"]), ({NORTH, SOUTH}, [], [], None))
+        self.assertEqual([(n["name"], len(n["lamps"]), len(n["removed"]), n["key"]) for n in view["networks"]], [("Garden", 5, 1, True), ("Tool shed", 2, 0, True)])
+        self.assertEqual(view["order"], [i for i in old["saved"]["order"] if i in view["order"]])
+        self.assertGreater(len(view["order"]), 5)
+        porch = next(l for l in view["lamps"] if l["id"] == "light.porch")
+        self.assertEqual({w["id"] for w in porch["ways"]}, {"light.porch", "light.switch_lamp"})            # still one lamp
+
+
 class AfterTheBeta(unittest.IsolatedAsyncioTestCase):
     """The beta and the normal add-on are two installations. A network that both have is not replaced, so the page has to say when it is another."""
     async def read(self, change=None):

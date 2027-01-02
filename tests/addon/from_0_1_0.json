@@ -1,0 +1,336 @@
+{
+ "about": "Made with the add-on 0.1.0 and its made-up home: what it had in saved.json and networks.json.",
+ "saved": {
+  "order": [
+   "light.drive_group",
+   "light.strip",
+   "light.all_oaks",
+   "light.hedge",
+   "light.step",
+   "light.porch",
+   "light.evil",
+   "light.oak_10",
+   "light.oak_2",
+   "light.oak_1"
+  ],
+  "numbers": {
+   "light.switch_lamp": 12
+  },
+  "kinds": {
+   "light.switch_lamp": "lamp",
+   "light.drive_group": "group"
+  },
+  "prefixes": {},
+  "partners": {
+   "dev-north": "dev-south",
+   "dev-south": "dev-north"
+  },
+  "stats": {},
+  "info": {
+   "dev-north/1": {
+    "type": 43169,
+    "version": "1.2",
+    "caps": "on/off, dim, rgb",
+    "group": 0,
+    "at": 1798911165419
+   }
+  },
+  "replies": {
+   "light.oak_1": {
+    "on": true,
+    "brightness": 255,
+    "color": {
+     "rgb": [
+      255,
+      0,
+      0
+     ]
+    },
+    "at": 1798911104421
+   },
+   "light.oak_2": {
+    "on": true,
+    "brightness": 191,
+    "color": {
+     "rgb": [
+      255,
+      0,
+      0
+     ]
+    },
+    "at": 1798911044421
+   },
+   "light.evil": {
+    "on": true,
+    "brightness": 128,
+    "color": {
+     "white": true
+    },
+    "at": 1798910864421
+   }
+  },
+  "asked": {},
+  "reports": {
+   "dev-north/1": {
+    "verdict": "confirmed",
+    "signal": -52,
+    "best": -49,
+    "by": "this",
+    "questions": 8,
+    "answers": 6,
+    "heardAt": 1798911105420,
+    "at": 1798911165420
+   },
+   "dev-south/1": {
+    "verdict": "no_answer",
+    "signal": null,
+    "best": null,
+    "by": "this",
+    "questions": 8,
+    "answers": 6,
+    "heardAt": null,
+    "at": 1798911165420
+   },
+   "dev-north/2": {
+    "verdict": "different",
+    "signal": -71,
+    "best": -66,
+    "by": "this",
+    "questions": 8,
+    "answers": 6,
+    "heardAt": 1798911045420,
+    "at": 1798911165420
+   },
+   "dev-north/10": {
+    "verdict": "no_answer",
+    "signal": null,
+    "best": null,
+    "by": "this",
+    "questions": 8,
+    "answers": 6,
+    "heardAt": null,
+    "at": 1798911165420
+   },
+   "dev-north/7": {
+    "verdict": "confirmed",
+    "signal": -88,
+    "best": -84,
+    "by": "other",
+    "questions": 8,
+    "answers": 6,
+    "heardAt": 1798910865420,
+    "at": 1798911165420
+   },
+   "dev-north/12": {
+    "verdict": "no_answer",
+    "signal": null,
+    "best": null,
+    "by": "this",
+    "questions": 8,
+    "answers": 6,
+    "heardAt": null,
+    "at": 1798911165420
+   }
+  },
+  "entities": {
+   "dev-north/oak_1": {
+    "group": false,
+    "lights": [
+     1
+    ]
+   },
+   "dev-north/oak_2": {
+    "group": false,
+    "lights": [
+     2
+    ]
+   },
+   "dev-north/oak_10": {
+    "group": false,
+    "lights": [
+     10
+    ]
+   },
+   "dev-north/evil": {
+    "group": false,
+    "lights": [
+     7
+    ]
+   },
+   "dev-north/porch": {
+    "group": false,
+    "lights": [
+     12
+    ]
+   },
+   "dev-south/step": {
+    "group": false,
+    "lights": [
+     21
+    ]
+   },
+   "dev-south/hedge": {
+    "group": false,
+    "lights": [
+     22
+    ]
+   },
+   "dev-north/all_oaks": {
+    "group": true,
+    "lights": [
+     1,
+     2,
+     10
+    ]
+   }
+  },
+  "running": {
+   "light.oak_1": {
+    "preset": "full_color",
+    "speed": 5,
+    "at": 1798911164945,
+    "look": {
+     "on": true,
+     "brightness": 255,
+     "color": {
+      "rgb": [
+       255,
+       0,
+       0
+      ]
+     }
+    }
+   }
+  },
+  "bluetooth": {},
+  "same": {
+   "light.hedge|light.oak_2": "not",
+   "light.porch|light.switch_lamp": "same"
+  },
+  "pins": {
+   "light.switch_lamp": 1798911164942
+  },
+  "chosen": {
+   "light.switch_lamp": 1798911164942
+  }
+ },
+ "networks": {
+  "version": 4,
+  "networks": [
+   {
+    "id": "62a5ed6e",
+    "name": "Garden",
+    "key": "1234abcd",
+    "lamps": [
+     {
+      "number": 1,
+      "name": "Oak 1",
+      "light_type": "rgbw",
+      "type": 43169,
+      "device_id": "2aad00000001",
+      "groups": [
+       2
+      ],
+      "bridge": null
+     },
+     {
+      "number": 2,
+      "name": "Oak 2",
+      "light_type": "rgbw",
+      "type": 43169,
+      "device_id": null,
+      "groups": [
+       2
+      ],
+      "bridge": null
+     },
+     {
+      "number": 3,
+      "name": "Porch",
+      "light_type": "rgbcw",
+      "type": 43050,
+      "device_id": "2aad00000002",
+      "groups": [],
+      "bridge": null
+     },
+     {
+      "number": 4,
+      "name": "Old gate",
+      "light_type": null,
+      "type": 49999,
+      "device_id": null,
+      "groups": [
+       2
+      ],
+      "bridge": null
+     },
+     {
+      "number": 12,
+      "name": "Arch",
+      "light_type": "rgbw",
+      "type": 43169,
+      "device_id": null,
+      "groups": [],
+      "bridge": null
+     }
+    ],
+    "groups": {
+     "2": "Path"
+    },
+    "unsure": {},
+    "removed": {
+     "60": {
+      "lamp": {
+       "number": 60,
+       "name": "Pond",
+       "light_type": "rgbw",
+       "type": 43169,
+       "device_id": null,
+       "groups": [],
+       "bridge": null
+      },
+      "at": 1798911164920,
+      "other_key": false
+     }
+    },
+    "change": null,
+    "flash": {}
+   },
+   {
+    "id": "49203c0d",
+    "name": "Tool shed",
+    "key": "0badf00d",
+    "lamps": [
+     {
+      "number": 21,
+      "name": "Bench",
+      "light_type": "rgbw",
+      "type": 43169,
+      "device_id": null,
+      "groups": [
+       2
+      ],
+      "bridge": null
+     },
+     {
+      "number": 22,
+      "name": "Rake",
+      "light_type": "rgbw",
+      "type": 43169,
+      "device_id": null,
+      "groups": [],
+      "bridge": null
+     }
+    ],
+    "groups": {
+     "2": "Path"
+    },
+    "unsure": {},
+    "removed": {},
+    "change": null,
+    "flash": {}
+   }
+  ],
+  "pending": null
+ }
+}
