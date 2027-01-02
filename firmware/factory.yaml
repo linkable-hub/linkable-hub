@@ -14,21 +14,24 @@ esphome:
 # Wi-Fi comes over the USB cable (Improv), or on the bridge's own network.
 improv_serial:
 wifi:
+  reboot_timeout: 1h   # a restart is the only cure for stuck Wi-Fi, but not every 15 minutes while the router is away
   # Open, and it takes firmware too. So it exists only as long as the bridge knows no Wi-Fi (0s), not each time the Wi-Fi is away.
   ap:
     ssid: LinkaBLE Hub Setup
     ap_timeout: 0s
 captive_portal:
 
-# Without a key for Home Assistant 30 minutes after the start, the bridge takes no connection and ends its own network, until
-# it is unplugged and plugged in again.
-provisioning:
-  timeout: 30min
+api:
+  reboot_timeout: 0s   # no restarts while Home Assistant is away
 
 # Nothing listens for firmware: the bridge fetches its updates itself.
 ota:
 - id: !remove linkable_ota
 - platform: http_request
+  # An update holds up everything else, so only these can tell how much memory it has.
+  on_begin: {then: [script.execute: log_memory]}
+  on_progress: {then: [script.execute: log_memory]}
+  on_error: {then: [script.execute: log_memory]}
 http_request:
   timeout: 10s
 update:
@@ -36,8 +39,29 @@ update:
   name: "Firmware"
   source: ${site}/firmware/${channel}/${image}.json
 
+# Memory in the log, during an update and at each new low, as in the check for updates. HTTPS needs 16 KB in one piece.
+script:
+- id: log_memory
+  mode: restart
+  then:
+  - lambda: |-
+      const uint32_t data = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+      ESP_LOGD("memory", "Free: %u, largest piece: %u, lowest since the start: %u", (unsigned) heap_caps_get_free_size(data),
+               (unsigned) heap_caps_get_largest_free_block(data), (unsigned) heap_caps_get_minimum_free_size(data));
+interval:
+- interval: 500ms
+  then:
+  - lambda: |-
+      static uint32_t told = UINT32_MAX;
+      const uint32_t lowest = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+      if (lowest + 1024 <= told) {
+        told = lowest;
+        id(log_memory).execute();
+      }
+
 dashboard_import:
   package_import_url: github://linkable-hub/linkable-hub/firmware/${image}.yaml@${ref}
 
 packages:
   board: !include ${image}.yaml
+  adoption: !include adoption.yaml

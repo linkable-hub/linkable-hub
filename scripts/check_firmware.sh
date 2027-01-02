@@ -23,6 +23,7 @@ for f in esp32*.yaml; do
   has '^  flash_size: 4MB'
   has '^    ap_timeout: 0s'
   has '^  timeout: 30min'
+  has 'set_source_provisioned'   # a bridge with a key never closes: scripts/check_adoption.sh
   has "source: https://[^ ]*/firmware/release/$i\.json"
   has "package_import_url: github://linkable-hub/linkable-hub/firmware/$i\.yaml@v1\.2\.3"
   hasnt 'password:|mesh_key:|^ +key: [^!]|platform: esphome$|port: 3232'

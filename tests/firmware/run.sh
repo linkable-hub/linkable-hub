@@ -8,3 +8,4 @@ mkdir -p "$HOME/.cache"
 python3 -B -W error -m unittest test_firmware
 bash -n ../../scripts/build_firmware.sh
 bash -n ../../scripts/check_firmware.sh
+bash -n ../../scripts/check_adoption.sh
