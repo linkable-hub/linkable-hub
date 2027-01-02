@@ -16,7 +16,7 @@ const DONE = ["arrived", "said"];
 const LAMP = {arrived: "good", said: "good", tried: "fair", unclear: "fair", noted: "fair", waiting: "quiet"};
 const BRIDGE = {ready: ["Up to date", "good"], done: ["Finished", "good"], out: ["Left out", "quiet"], behind: ["Not up to date", "fair"], lost: ["Lacks a key", "bad"],
   found: ["Not added", "bad"], gone: ["Gone from Home Assistant", "bad"], actions: ["Actions not known yet", "fair"], cannot: ["Update its firmware", "bad"], offline: ["Offline", "bad"],
-  silent: ["Its keys are unknown", "fair"], full: ["Has four keys already", "bad"], number: ["Key numbers used up", "bad"]};
+  nokey: ["No network", "fair"], silent: ["Its keys are unknown", "fair"], full: ["Has four keys already", "bad"], number: ["Key numbers used up", "bad"]};
 const WHY = {removed: "off the list", unsure: "a number in doubt", light: "not in this network"};
 
 const SLOW = {works: "You can close this page.", waits: "Up to 3 minutes. You can close this page."};
@@ -71,7 +71,7 @@ function start(c) {
       h("li", null, `Reset and pair ${count(n.lamps.length, "lamp")} again: 5 minutes each.`),
       h("li", null, "The BRMesh app loses them. No tested way back."),
       h("li", null, "Groups in the lamps are lost."),
-      h("li", null, "At the end, flash your bridge in ESPHome.")),
+      !view.keyBridges.every(b => b.keeps) && h("li", null, "At the end, flash your bridge in ESPHome.")),
       !able && h("p", {class: "caution between"}, icon("warn"), view.keyBridges.length ? "No bridge is ready." : "Needs an ESP32 bridge"),
       !able && view.keyBridges.map(b => h("p", {class: "quiet"}, `${b.name}: ${BRIDGE[b.problem][0]}`)),
       button(c, "start", "Make a new key", () => send("start", "rekey/start"), {disabled: c.off || !able}))];

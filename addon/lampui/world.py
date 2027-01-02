@@ -616,7 +616,7 @@ class World:
             "built": self._built(software[2] if software else None),
             "firmware": None if own_radio else self.firmware(self._sensor(device_id, FIRMWARE)[0]), "wifi": self._wifi(device_id), "link": link,
             "lamps": sum(l["device_id"] == device_id for l in self.lamps.values()),
-            "actions": "bluetooth" if own_radio else self.prefix.get(device_id), "bluetooth": own_radio,
+            "actions": "bluetooth" if own_radio else self.prefix.get(device_id), "bluetooth": own_radio, "noKey": self.no_key(device_id),
             "freeActions": [] if own_radio or device_id in self.prefix else self.free_prefixes,
             # named: what the user has called it, if that is not the name it came with
             "named": text_or_none(device.get("name_by_user")), "original": str(device.get("name") or "Bridge"), "area": self.areas.get(device.get("area_id")),
@@ -719,9 +719,15 @@ class World:
 
     def key_ring(self, device_id):
         """{"active": number, "keys": [numbers], "lights": text or None} as the bridge's sensor says, or None. It never says a key.
+        keys is empty for a bridge without any key ("keys=0", newer firmware): see no_key().
         lights: a checksum of its list of which lamp has which key."""
         found = re.match(r"active=(\d{1,3}) keys=(\d{1,3}(?:,\d{1,3})*)(?: lights=([0-9a-f]{8}))?(?: |$)", self._sensor(device_id, "FastCon key ring")[0] or "", re.A)
-        return {"active": int(found[1]), "keys": [int(k) for k in found[2].split(",")], "lights": found[3]} if found else None
+        return {"active": int(found[1]), "keys": [] if found[2] == "0" else [int(k) for k in found[2].split(",")], "lights": found[3]} if found else None
+
+    def no_key(self, device_id):
+        """Whether the bridge says that it has no mesh key at all, so that it can't send anything to a lamp."""
+        ring = self.key_ring(device_id)
+        return ring is not None and not ring["keys"]
 
     def pairing_report(self, device_id):
         """What the bridge's pairing sensor says: {"on", "entries": [(number, device ID, type, state)], "heard", "adverts",
@@ -825,7 +831,10 @@ class World:
         """Why the bridge cannot ask this lamp, or None."""
         if not self.numbers(entity_id, store):
             return "group" if self.kind(entity_id, store) == "group" else "number"
-        return None if entity_id in self.bluetooth or any(b in self.prefix for b in self.network(self.lamps[entity_id]["device_id"])) else "actions"
+        near = [b for b in self.network(self.lamps[entity_id]["device_id"]) if b in self.prefix]
+        if entity_id in self.bluetooth or any(not self.no_key(b) for b in near):
+            return None
+        return "nokey" if near else "actions"
 
     def area(self, entity_id):
         """(area ID, whether it is the light's own). Like Home Assistant: without one of its own, the area of its device counts."""
@@ -994,9 +1003,11 @@ class World:
         return entity_id in self.lamps and self._reach(self.lamps[entity_id]["device_id"], self.states.get(entity_id)) == "ok"
 
     def _reach(self, device_id, state):
-        """Whether Home Assistant can send to the light: "ok", "offline" (the bridge), "unavailable" or "missing" (this light only)."""
+        """Whether Home Assistant can send to the light: "ok", "offline", "nokey" (the bridge), "unavailable" or "missing" (this light only)."""
         if self.online(device_id) is False:
             return "offline"
+        if self.no_key(device_id):
+            return "nokey"
         return "missing" if not state else "unavailable" if state["state"] == "unavailable" else "ok"
 
     def _blank_lamp(self, entity_id):
@@ -1225,5 +1236,5 @@ class World:
     @classmethod
     def _blank_bridge(cls, device_id):
         return {"id": device_id, "name": "Bridge", "online": None, "reportAt": None, "model": None, "esphome": None, "built": None,
-                "firmware": cls.firmware(), "wifi": None, "link": None, "lamps": 0, "actions": None, "bluetooth": False, "freeActions": [],
+                "firmware": cls.firmware(), "wifi": None, "link": None, "lamps": 0, "actions": None, "bluetooth": False, "noKey": False, "freeActions": [],
                 "named": None, "original": "Bridge", "area": None, "areaId": None, "restart": False}

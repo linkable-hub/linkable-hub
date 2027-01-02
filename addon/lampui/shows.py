@@ -182,7 +182,16 @@ class Shows:
         return {"s": took, "by": "last", "untilStopped": False} if took else None
 
     def view(self, now):
-        """Every show that can be started, and every one that runs: the scripts if there are any, else what the bridges have."""
+        """Every show that can be started, and every one that runs: the scripts if there are any, else what the bridges have.
+        why: "nokey" if it can't be started because its bridge has no key yet. A script does not say which bridge it uses, so there it takes all of them."""
+        there, rows = self.hub.there(), self._rows(now)
+        for row in rows:
+            bridges = [row["bridge"]] if row["bridge"] else list(there.prefix)
+            row["why"] = "nokey" if bridges and all(there.no_key(b) for b in bridges) else None
+            row["usable"] = row["usable"] and not row["why"]
+        return rows
+
+    def _rows(self, now):
         there = self.hub.there()
         ready = there.shows()
         scripts = [s for s in ready if s["script"]]

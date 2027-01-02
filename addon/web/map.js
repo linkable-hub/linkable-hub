@@ -364,7 +364,7 @@ function lampPanel(context, lamp, bridges) {
   told && !entry.sender.can && h("p", {class: "quiet"}, entry.sender.why),
   pinned && pinned !== used && h("p", {class: "caution"}, icon("warn"), `${pinned.bridge} can't reach it now. Meanwhile ${used.bridge} sends.`),
   lamp.changes && h("p", {class: "caution"}, icon("warn"), `Changed its bridge ${lamp.changes} times in 24 hours.`),
-  entry.askProblem && h("p", {class: "quiet"}, entry.askProblem === "number" ? "Set its lamp number first." : ASK_PROBLEM[entry.askProblem]),
+  (entry.askProblem === "number" || ASK_PROBLEM[entry.askProblem]) && h("p", {class: "quiet"}, entry.askProblem === "number" ? "Set its lamp number first." : ASK_PROBLEM[entry.askProblem]),
   lamp.unheard ? h("div", {class: "part"}, h("h3", null, name(lamp.place)), h("p", {class: "line"}, h("span", {class: "pill none"}, forgot(lines[0]) ? gone(lines[0]) : "Never heard")),
     h("p", null, `${forgot(lines[0]) ? `Last heard ${lastHeard(lines[0], now)}. ` : ""}${times(lines[0])}${lines[0].asked ? ", no answer" : ""}`))
   : lines.map(l => h("div", {class: "part"}, h("h3", null, name(l.bridge)),

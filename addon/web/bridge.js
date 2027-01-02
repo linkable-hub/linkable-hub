@@ -68,7 +68,7 @@ function details(b, {now, render}) {
 export function bridgePage(ctx, id) {
   const {view, go} = ctx, b = view.bridges.find(x => x.id === id), top = topBar(b ? b.name : "Bridge", {back: "#/bridges", name: true});
   if (!b) return {top, body: h("p", {class: "empty"}, "This bridge is gone")};
-  const now = [...todo(b, view.install, true), actions(b, ctx)].filter(Boolean);
+  const now = [...todo(b, ctx, true), actions(b, ctx)].filter(Boolean);
   return {top, body: h("div", {class: "page one-bridge"},
     now.length > 0 && h("div", {class: "todos"}, now), settings(b, ctx), lights(b, ctx), link(b), firmware(b), !b.bluetooth && details(b, ctx),
     h("div", {class: "links"}, removeBridge(b, ctx, () => go("#/bridges"))))};

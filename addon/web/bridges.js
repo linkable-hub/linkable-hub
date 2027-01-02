@@ -6,6 +6,7 @@ import {addLink, card, signalBars, topBar} from "./parts.js";
 import {offerCards} from "./offers.js";
 import {foundBridges} from "./add.js";
 import {configLinks} from "./config.js";
+import {setupLine} from "./setup.js";
 import {progressText, updateHref} from "./update.js";
 
 export const bridgeHref = b => `#/bridge/${encodeURIComponent(b.id)}`;
@@ -22,9 +23,11 @@ export function summary(b, own) {
 }
 
 // What the user can do something about. Everything else is in the line above it or on the bridge's page.
-export function todo(b, job, own) {
+export function todo(b, ctx, own) {
+  const job = ctx.view.install;
   const f = b.firmware, line = (key, text, href, end = icon("right"), sign = "warn") => h(href ? "a" : "p", {class: "todo", href: href || null, k: `todo-${b.id}-${key}`}, icon(sign), h("span", null, text), href && end);
-  return [...(f?.waiting || []).filter(w => w.text).map((w, i) => line(`${w.kind}-${i}`, w.text, w.href)),
+  return [setupLine(b, ctx),
+    ...(f?.waiting || []).filter(w => w.text).map((w, i) => line(`${w.kind}-${i}`, w.text, w.href)),
     job?.bridge === b.id ? line("install", job.active ? progressText(job) : "See how the install ended", updateHref(b), icon("right"), "refresh")
       : f?.state === "update" && !own && line("update", f.newest ? `Firmware ${f.newest} is available` : "Newer firmware is available", updateHref(b), h("b", null, "Update")),
     !b.actions && !(own && b.freeActions.length) && line("actions", b.freeActions.length ? CHOOSE : "Its actions are not known yet.", b.freeActions.length ? bridgeHref(b) : null)].filter(Boolean);
@@ -35,7 +38,7 @@ export function bridgesPage(ctx) {
   const one = b => card({class: "card bridge"},
     h("div", {class: "head"}, h("span", {class: `dot ${ONLINE(b)[0]}`, "aria-hidden": "true"}),
       h("div", {class: "about"}, h("h2", null, h("a", {href: bridgeHref(b), k: `b-${b.id}`}, b.name)), h("div", {class: "line quiet"}, summary(b))), icon("right")),
-    todo(b, view.install));
+    todo(b, ctx));
   const tile = (href, k, sign, text) => h("a", {class: "tile", href, k}, icon(sign), text);
   return {top: topBar("Bridges", {actions: addLink("#/add-bridge", "Add bridge")}), body: h("div", {class: "page wide"},
     offerCards(ctx),

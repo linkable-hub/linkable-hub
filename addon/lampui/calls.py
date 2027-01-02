@@ -6,6 +6,7 @@ What is not described here cannot be sent: no raw frames, no stored lamp setting
 Pairing is there for one lamp at a time: the one the user has confirmed (Allowed.pair), never "any lamp". With force only for a lamp that
 gets the new key of its network and keeps its number (Allowed.force).
 Keys of a bridge change only while the user changes the key of a network: each such call must be the one that rekey.py is making (Allowed.key).
+One more: a bridge that says it has no key gets its first one when the user sets it up (Allowed.first): fastcon_set_key, as number 1, and nothing else.
 A button is pressed only to restart a bridge, and only the one that the user is restarting right now (Allowed.restart).
 No call gets an answer, but one: GET_KEYS, which goes through check_ask() and only for the bridge that the user is asking right now (Allowed.ask).
 """
@@ -55,6 +56,7 @@ class Allowed:
     again: Call | None = None            # the one call that may bring a removed lamp back into its lamp slot right now
     devices: frozenset = frozenset()     # (light, its own device) for every light whose area Home Assistant keeps at that device; never a bridge
     key: Call | None = field(default=None, repr=False)      # the one call about keys that may be made right now
+    first: Call | None = field(default=None, repr=False)    # the one call that may give a bridge without any key its first one right now
     bridges: frozenset = frozenset()     # devices of the bridges that the user has added
     named: frozenset = frozenset()       # those of them that may get another name: not this computer's own Bluetooth
     restart: str | None = None           # the restart button that may be pressed right now
@@ -144,9 +146,10 @@ BRIDGE_ACTIONS = {
     SLOT_ADD: {"light_id": _int(1, 255), "name": slot_name, "light_type": lambda v: type(v) is str and v in SLOT_TYPES, "key_number": _int(0, 255)},
     SLOT_LIST: {},               # the bridge tells what its lamp slots hold. Sends nothing to a lamp
 }
-# The same for the bridge's keys. These need Allowed.key too.
+# The same for the bridge's keys. These need Allowed.key too, or Allowed.first for the first key of a bridge.
+SET_KEY, FIRST = "fastcon_set_key", 1        # the number of a bridge's first key
 KEY_ACTIONS = {
-    "fastcon_set_key": {"kvno": _int(1, 255), "key_hex": lambda v: type(v) is str and re.fullmatch(r"(?!0{8})[0-9a-f]{8}", v) is not None,
+    SET_KEY: {"kvno": _int(1, 255), "key_hex": lambda v: type(v) is str and re.fullmatch(r"(?!0{8})[0-9a-f]{8}", v) is not None,
                         "make_active": lambda v: type(v) is bool},
     "fastcon_use_key": {"kvno": _int(1, 255)},
     # Sends nothing to a lamp, so here all lamps of a network at once are fine.
@@ -261,7 +264,8 @@ def _check_bridge(call, allowed):
                 raise Refused("not the lamp the user has removed")
             if action == SLOT_ADD and call != allowed.again:
                 raise Refused("not the lamp the user brings back")
-            if action in KEY_ACTIONS and call != allowed.key:
+            first = action == SET_KEY and call == allowed.first and call.data["kvno"] == FIRST and call.data["make_active"]
+            if action in KEY_ACTIONS and call != allowed.key and not first:
                 raise Refused("not a step of a key change")
             return
     raise Refused("action")

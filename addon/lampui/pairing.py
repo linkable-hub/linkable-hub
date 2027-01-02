@@ -16,7 +16,7 @@ from dataclasses import replace
 import aiohttp
 
 from . import brmesh, world
-from .calls import NOBODY, PAIR, Call, NotReady, Refused
+from .calls import NOBODY, PAIR, SLOT_ADD, Call, NotReady, Refused
 from .networks import Lamp, Network, NotSaved, Pending
 
 LOG = logging.getLogger("lampui.pairing")
@@ -29,6 +29,7 @@ MAX_FOUND = 64
 SPARE_NUMBERS = 4            # how many free numbers a search tries that is not about a new lamp
 ACTIVE = ("searching", "joining")
 APART = "Add the bridge it is linked to first. Else two lamps may get one number."
+NO_KEY = "This bridge has no network yet. Set it up first."
 TROUBLE = (NotReady, Refused, aiohttp.ClientError, OSError, asyncio.TimeoutError)
 
 
@@ -78,6 +79,8 @@ class Pairing:
             return "cannot"
         if there.online(bridge) is not True:
             return "offline"
+        if there.no_key(bridge):
+            return "nokey"
         if self._pairs_lamps(bridge) and not self._ours(bridge):
             return "busy"
         return "apart" if there.apart(bridge) else None              # nobody here knows which numbers that one uses
@@ -115,7 +118,7 @@ class Pairing:
             raise Problem(self.hub.install.busy(bridge))
         problem = self.bridge_problem(bridge)
         if problem:
-            raise Problem({"busy": "This bridge is searching or pairing already. Stop that first.", "offline": "This bridge is offline.", "apart": APART}
+            raise Problem({"busy": "This bridge is searching or pairing already. Stop that first.", "offline": "This bridge is offline.", "apart": APART, "nokey": NO_KEY}
                           .get(problem, "This bridge can't pair lamps here."))
 
     def _ours(self, bridge):
@@ -564,7 +567,7 @@ class Pairing:
                              for i, l in there.every.items())
             bridges.append({"id": b, "name": there.bridge_name(b), "problem": self.bridge_problem(b), "used": sorted(used),
                             "elsewhere": {n: ids for n, ids in self.elsewhere(b).items() if n not in used},
-                            "unnumbered": unnumbered})
+                            "unnumbered": unnumbered, "slots": self._has_slots(b)})
         s, session = self.session, None
         if s:
             network = networks.get(s.network)
@@ -574,6 +577,12 @@ class Pairing:
                 "network": s.network, "networkName": network.name if network else s.new, "number": s.number, "name": s.name, "until": s.until,
                 "move": s.move, "stopping": s.stopping, "heard": s.answers > 0, "lamps": [self._lamp_view(d, h, t) for d, (h, t) in s.lamps.items()]}
         return {"bridges": bridges, "session": session}
+
+    def _has_slots(self, bridge):
+        """Whether the bridge makes a light for a new lamp by itself, without a flash: it has lamp slots, and as far as it says one is free."""
+        there = self.hub.there()
+        full = re.match(r"(\d+)/(\d+)(?:;|$)", there._sensor(bridge, "FastCon lamp slots")[0] or "", re.A)
+        return f"{there.prefix.get(bridge)}_{SLOT_ADD}" in there.services and not (full and int(full[1]) >= int(full[2]))
 
     def _lamp_view(self, device_id, handle, kind):
         networks = self.hub.networks

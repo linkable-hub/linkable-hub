@@ -21,7 +21,7 @@ from dataclasses import replace
 
 from .calls import KEY_ACTIONS, PAIR, Call, NotTaken, Refused
 from .networks import KeyNumbers, NotSaved
-from .pairing import ACTIVE, TROUBLE, Problem
+from .pairing import ACTIVE, NO_KEY, TROUBLE, Problem
 
 LOG = logging.getLogger("lampui.rekey")
 SLOTS = 4                    # keys a bridge can keep
@@ -36,7 +36,7 @@ SAID_S = 900                 # how long "it blinked" is about the last check
 NEEDED = (PAIR, "fastcon_stop_pairing", "fastcon_clear_pairing", *(a for a in KEY_ACTIONS if a != "fastcon_verify_key"))
 WORDS = {"gone": "This bridge is gone from Home Assistant.", "found": "This bridge is not added. Add it under Bridges.", "actions": "This bridge's actions are not known yet.",
          "cannot": "This bridge can't change keys. Update its firmware first.", "offline": "This bridge is offline.",
-         "silent": "This bridge does not say which keys it has. Try later.", "busy": "This bridge is searching or pairing. Stop that first.",
+         "silent": "This bridge does not say which keys it has. Try later.", "nokey": NO_KEY, "busy": "This bridge is searching or pairing. Stop that first.",
          "behind": "This bridge is not up to date. Update it first.", "lost": "This bridge lacks a key. Update it first.",
          "full": "This bridge is full: four keys. Forget one with the action fastcon_forget_key.",
          "out": "This bridge is left out.",
@@ -86,7 +86,7 @@ class Rekey:
             return "cannot"
         if there.online(bridge) is not True:
             return "offline"
-        return None if there.key_ring(bridge) else "silent"
+        return "nokey" if there.no_key(bridge) else None if there.key_ring(bridge) else "silent"
 
     def _check_bridge(self, bridge):
         if self.hub.install.busy(bridge):
@@ -715,9 +715,11 @@ class Rekey:
             self.hub.networks.drop_change(network_id)
         else:                                # their configuration still has the old key
             change, near = network.change, self.reach(network)
-            self.hub.networks.end_change(network_id, {**network.flash, **dict.fromkeys(self.reach(network)),
-                                                      **{b: None for b, sure in self.apart(network).items() if sure},
-                                                      **{b: None if x.out else x.new for b, x in network.change.bridges.items()}})
+            flash = {**network.flash, **dict.fromkeys(self.reach(network)),
+                     **{b: None for b, sure in self.apart(network).items() if sure},
+                     **{b: None if x.out else x.new for b, x in network.change.bridges.items()}}
+            # One that got its first key from here has none in its configuration, so there is nothing to replace.
+            self.hub.networks.end_change(network_id, {b: number for b, number in flash.items() if number is None or not self.hub.first_key.has(b)})
             self.hub.removal.key_changed({**dict.fromkeys(near, (None, None)), **{b: (x.old, None if x.out else x.new) for b, x in change.bridges.items()}},
                                          {l.number for l in network.lamps if change.arrived(l.number)})
         return {}
@@ -818,6 +820,6 @@ class Rekey:
                 ring, problem = there.key_ring(b), self.bridge_problem(b)
                 keys = ring["keys"] if ring else []
                 partner = there.partner(b)
-                found.append({"id": b, "name": there.bridge_name(b), "keys": keys, "partner": partner and there.bridge_name(partner), "problem":
+                found.append({"id": b, "name": there.bridge_name(b), "keys": keys, "partner": partner and there.bridge_name(partner), "keeps": self.hub.first_key.has(b), "problem":
                               problem or ("full" if len(keys) >= SLOTS else "number" if max(keys) >= 255 else None)})
         return found

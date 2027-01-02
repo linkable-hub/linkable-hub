@@ -330,7 +330,26 @@ An ESP32 bridge gets nothing from here by itself. It needs the key and a `light:
 "Lines for ESPHome" writes both, ready to paste: the line for `secrets.yaml` and the entries. While you change the key, and for a removed lamp, it leaves the key out.
 A bridge's configuration holds one key. If its `mesh_key` is another network's key, leave it: changing it makes the bridge forget its other keys. Only a bridge
 without another network gets this key there, under a name of its own in `secrets.yaml` if that has another network's key already. After a key change, this line replaces the one with the old key.
-Only when you [change the key](#change-the-key) does the add-on give a bridge a key.
+The add-on gives a bridge a key only when you [set it up](#set-up-a-bridge-without-a-key) or [change the key](#change-the-key).
+
+### Set up a bridge without a key
+
+Tested with made-up bridges only. It needs bridge firmware that works without a `mesh_key` (see the [changelog](../CHANGELOG.md)).
+
+For new lamps that were never in BRMesh. Such a bridge shows "No network" under Bridges. Tap **Set up**:
+
+- **New network:** the add-on makes a random key, saves it, and gives it to the bridge. Then it opens "Add light".
+- **A saved network:** the bridge gets the key of that one. Choose this for a second bridge in the same home.
+- **I have BRMesh lamps:** opens [Import](#import). After that, tap "Set up" again and choose the imported network.
+
+The bridge keeps the key itself, also after a restart, so it needs no line in ESPHome. If you do put it there, replace it there after every key change: for a bridge set up
+this way, the page does not remind you.
+
+If no answer comes, the page shows "No network" or "Not confirmed". Try again: the bridge gets the same key, never a second one. A bridge that has another key by then keeps it,
+and the page says so. Until a bridge has a key, its lights, groups and shows can't be used.
+
+[Export](#config) the network: the key is only here and in the bridge. "Reset app" and "Remove bridge" leave it in the bridge, and
+[Get the key](#get-the-key-from-a-bridge) brings it back.
 
 ### Get the key from a bridge
 
@@ -408,6 +427,7 @@ Not tried with a real lamp yet. It needs a bridge with the FastCon pairing actio
 3. Search, then switch the lamp on: it may answer only for a short time after that. The search lists the lamps that answer and pairs none.
 4. Turn the lamp off again. Pick it in the list, name it and confirm, then switch it on. Only that lamp is paired. A new network is saved only now, not by the search.
 5. Add the lamp to the bridge's configuration and flash it. Until then Home Assistant does not show the lamp.
+   A bridge with a free lamp slot needs neither: it restarts, and the lamp is under Lights as "Lamp" with its number.
 
 **A lamp in the list can be a neighbor's, or one already in use** whose power was off. The add-on marks those it knows and asks twice. To check,
 turn your lamp off and search again: if it is still in the list, it is not yours. If it is gone, that alone proves little, because a lamp may
@@ -645,7 +665,8 @@ Stop runs `script.garden_show_stop` (without a working one it ends the show scri
 It switches the bridges' lights, starts and stops the lamps' own effects from a fixed list, asks and identifies lamps, reads what the bridges know,
 tells a bridge to stop resending older commands and which of two linked bridges sends for a lamp, and plays, pauses or stops shows. It pairs the one lamp you have confirmed, and stops a pairing. By force (although the bridge knows its number with another key) only a
 lamp that you move to another key.
-While you change a key it tells a bridge the new key, which key a lamp has, and which key to forget. Only exactly the call that such a step needs is let through.
+While you change a key it tells a bridge the new key, which key a lamp has, and which key to forget. A bridge that says it has no key gets its first one when you set it up.
+Only exactly the call that such a step needs is let through.
 In Home Assistant's registry it changes two things. One is the area of a light it shows, to an area that exists. For a lamp that is a device of its own that is the area of
 this device. The other is the name and the area of a bridge that you have added, only from that bridge's page.
 It presses one button: the one that restarts a bridge, when you confirm that. It never presses those for a factory reset or the safe mode.
@@ -665,7 +686,7 @@ Home Assistant shows two rights when you install it. They are only used with the
 - **MQTT (`mqtt:want`):** the address and password of your MQTT broker. Whoever may write to that broker can switch these lamps, as with every MQTT light.
 
 A mesh key is never logged or sent to MQTT. The page shows it only when you ask: [Show, Copy](#networks) and "Lines for ESPHome". Apart from that it leaves the add-on only in
-a file that you save with the keys in it (export or backup), and when you change a key: to the bridges you choose (through Home Assistant, see [its history](#change-the-key))
+a file that you save with the keys in it (export or backup), and when you set up a bridge or change a key: to the bridges you choose (through Home Assistant, see [its history](#change-the-key))
 and in the file for ESPHome.
 When you ask for it, the add-on [reads the key of a bridge](#get-the-key-from-a-bridge) through Home Assistant.
 

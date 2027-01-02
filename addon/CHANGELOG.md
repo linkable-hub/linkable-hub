@@ -6,6 +6,7 @@ The short version, for the app. Everything, with the bridge firmware: [the full 
 
 **New**
 - **A page for each bridge:** tap it under Bridges. Name, area, what it does with new lamps and a restart are at the top, then its lights, firmware and details.
+- **Start with new lamps, without BRMesh:** a bridge without a key shows "Set up". One tap makes a network, and you go on to your first lamp. Needs new bridge firmware. Tested with made-up bridges only.
 
 **Better**
 - **A bridge that is up to date says so.** "Update" is there only if there is a newer version. "Install from file" is for files of your own.

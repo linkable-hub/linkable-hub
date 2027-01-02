@@ -196,7 +196,7 @@ input[type=range]::-moz-range-thumb { width: 4px; height: 32px; border-radius: 6
 .bridge h2 a::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
 .bridge h2 a:focus-visible { outline: none; }
 .bridge h2 a:focus-visible::after { outline: 3px solid var(--second); }
-.bridge > a.todo { position: relative; z-index: 1; }
+.bridge > a.todo, .bridge > .todo.setup { position: relative; z-index: 1; }
 .bridge .head { margin: 0; gap: 8px; min-height: 48px; }
 .bridge .head > .icon { width: 20px; height: 20px; color: var(--quiet); flex: none; }
 .bridge .head .about { flex: 1; min-width: 0; display: grid; gap: 2px; }

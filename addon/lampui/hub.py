@@ -19,11 +19,12 @@ import aiohttp
 from . import calls, imagery, netmap, offers, removal, sender, shows, twins, world
 from .bridge_keys import BridgeKeys
 from .calls import GET_KEYS, AreaChange, BridgeChange, Call, NotReady, NotTaken, Refused, check, check_area, check_ask, check_bridge
+from .first_key import FirstKey
 from .history import EVENTS as MORE_EVENTS, History
 from .install import Install, PreviewInstall
 from .networks import Networks
 from .offers import Offers
-from .pairing import Pairing, Problem, kind_text
+from .pairing import NO_KEY, Pairing, Problem, kind_text
 from .picture import Picture
 from .rekey import Rekey
 from .removal import Removal
@@ -125,6 +126,7 @@ class Hub:
         self.offers = Offers(self)
         self.rekey = Rekey(self)
         self.bridge_keys = BridgeKeys(self)
+        self.first_key = FirstKey(self)
         self.start_over = StartOver(self)
         self.removal = Removal(self)
         self.install = Install(self)
@@ -403,7 +405,7 @@ class Hub:
 
     async def call(self, call):
         """The only way out."""
-        check(call, replace(self.there().allowed(), pair=self.pairing.permit, force=self.pairing.force, offer=self.offers.permit, slot=self.removal.permit, again=self.removal.again, key=self.rekey.permit, restart=self.restarting))
+        check(call, replace(self.there().allowed(), pair=self.pairing.permit, force=self.pairing.force, offer=self.offers.permit, slot=self.removal.permit, again=self.removal.again, key=self.rekey.permit, first=self.first_key.permitted(), restart=self.restarting))
         LOG.info("call %s.%s", call.domain, call.service)
         await self.history.sending(self.world, call, self._send(call))
 
@@ -488,7 +490,7 @@ class Hub:
 
     async def set_lights(self, lamps, change):
         """change: {"on": bool} with, when on, any of brightness and color. Returns the lamps it was sent for."""
-        done = []
+        done, lamps = [], self._with_key(lamps)
         async with self.turn:
             for start in range(0, len(lamps), LAMPS_PER_CALL):
                 some = [i for i in lamps[start:start + LAMPS_PER_CALL] if i in self.there().lamps]
@@ -517,6 +519,14 @@ class Hub:
                     self.store.dirty = True
         return done
 
+    def _with_key(self, lamps):
+        """Those of these lights that some bridge has a key for. The others would only look as if they had changed."""
+        there = self.there()
+        good = [i for i in lamps if not all(there.no_key(there.lamps[w]["device_id"]) for w in there.ways(i) if w in there.lamps)]
+        if lamps and not good:
+            raise Problem(NO_KEY)
+        return good
+
     # -- effects that run in the lamps ---------------------------------------------------------------------------------
 
     async def start_effect(self, lamps, preset, speed, name, stops=None):
@@ -524,6 +534,7 @@ class Hub:
         Only the light's own bridge sends it: from two bridges the lamps would begin twice.
         stops: self.effect_stops when the user asked for it. A Stop for one of these lamps since then ends the rest of it."""
         stops = self.effect_stops if stops is None else stops
+        lamps = self._with_key(lamps)
         there, done = self.there(), []
         mine = there.all_ways(there.with_members(lamps, self.store))
         async with self.turn:
@@ -858,7 +869,7 @@ class Hub:
         to_lamps: it makes the bridges send something, so it needs its turn (self.turn) and its time."""
         there, todo, asked, errors = self.there(), {}, {}, {}
         for lamp in self._numbered(lamps):
-            bridges = [b for b in there.network(there.lamps[lamp]["device_id"]) if f"{there.prefix.get(b)}_{action}" in there.services]
+            bridges = [b for b in there.network(there.lamps[lamp]["device_id"]) if f"{there.prefix.get(b)}_{action}" in there.services and not there.no_key(b)]
             asked[lamp] = [b for b in bridges if there.online(b) is not False]
             for bridge in asked[lamp]:
                 todo.setdefault(bridge, set()).update(there.numbers(lamp, self.store))
@@ -1278,7 +1289,7 @@ class Hub:
             return {"ready": self.world is not None, "preview": self.preview, "now": now, "networks": self._networks_view(), "steps": self.steps, "install": self.install.view(),
                     "map": {**netmap.view(self.world, self.store, now, changes), "picture": self.picture.about, "satellite": self._satellite()} if self.world else None,
                     "networksProblem": self.networks.locked and {"text": self.networks.locked, "startOver": self.networks.damaged},
-                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), **self._shows_view(now), "startOver": self.start_over.view(), "installs": self.install.bridges(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges(), "askKeys": self.bridge_keys.view()} if self.world else {})}
+                    **({**self._with_waiting(self.world.view(self.store, self.asking, now, self.running)), **self._shows_view(now), "startOver": self.start_over.view(), "setups": self.first_key.view(), "installs": self.install.bridges(), "pair": self.pairing.view(), "offers": self.offers.view(), "keyBridges": self.rekey.bridges(), "askKeys": self.bridge_keys.view()} if self.world else {})}
         finally:
             self.looking = False
 
@@ -1456,6 +1467,7 @@ class FixtureHub(Hub):
         self.slots_left = {}         # (bridge, number) -> the lights that left a lamp slot
         self.answers = raw.get("bridge_keys", {})    # bridge -> what it says when it is asked for its keys
         self.keys, self.key_lights = {}, {}          # bridge -> what it would have in its key ring, and which lamp is on which key
+        self.first = {b for b in self.world.bridges if self.world.no_key(b)}
         self.events = raw.get("events", [])
         self._tell(self.events)
 
@@ -1567,6 +1579,9 @@ class FixtureHub(Hub):
     async def _ask_keys(self, call):
         self.sent.append(call)
         bridge = next(b for b, p in self.world.prefix.items() if call.service == f"{p}_{GET_KEYS}")
+        if bridge in self.first:                 # it had no key at the start, and has what it got here
+            keys, lights = self.keys.get(bridge, {}), self.key_lights.get(bridge, {})
+            return {"keys": [{"number": n, "key": k, "lamps": sorted(l for l, on in lights.items() if on == n)} for n, k in sorted(keys.items())], "placeholder": False}
         if bridge not in self.answers:
             raise NotTaken
         return self.answers[bridge]
@@ -1621,10 +1636,10 @@ class FixtureHub(Hub):
             return
         # What was there at the start is taken for the keys of the saved networks. Nobody has told the preview what they are.
         saved = [n.key.hex() for n in self.networks.all() if n.key]
-        keys = self.keys.setdefault(bridge, {k: v for k, v in zip_longest(ring["keys"], saved[:len(ring["keys"])])})
+        keys = self.keys.setdefault(bridge, dict(zip_longest(ring["keys"], saved[:len(ring["keys"])])))
         lights, active, number = self.key_lights.setdefault(bridge, {}), ring["active"], data["kvno"]
         if action == "set_key":
-            if number not in keys and len(keys) < 4 and number > min(keys) and data["key_hex"] not in keys.values():
+            if number not in keys and len(keys) < 4 and number > min(keys, default=0) and data["key_hex"] not in keys.values():
                 keys[number] = data["key_hex"]
             active = number if data["make_active"] and keys.get(number) == data["key_hex"] else active
         elif number in keys and action == "use_key":
@@ -1634,7 +1649,7 @@ class FixtureHub(Hub):
         elif number in keys and number != active and number not in lights.values():
             if number != min(keys) or all(n in lights for i, l in self.world.every.items() if l["device_id"] == bridge for n in self.world.numbers(i, self.store)):
                 del keys[number]
-        self._set(self.world.sensors[bridge]["FastCon key ring"], f"active={active} keys={','.join(map(str, sorted(keys)))} lights={zlib.crc32(repr(sorted(lights.items())).encode()):08x}")
+        self._set(self.world.sensors[bridge]["FastCon key ring"], f"active={active} keys={','.join(map(str, sorted(keys))) or 0} lights={zlib.crc32(repr(sorted(lights.items())).encode()):08x}")
 
     def _offer(self, call):
         """What a bridge would say in its sensor of offered lamps."""
@@ -1680,10 +1695,28 @@ class FixtureHub(Hub):
                     entries = "".join(f"{number},{l['device_id']},{l['type']},{state};" if l["device_id"] == wanted else
                                       f"0,{l['device_id']},{l['type']},seen;" for l in self.offering)
                     self._set(sensor, f"on|{entries}{heard.format(len(self.offering))}")
+                if any(l["device_id"] == wanted for l in self.offering) and f"{self.world.prefix[bridge]}_{calls.SLOT_ADD}" in self.world.services:
+                    self._later(self._new_slot(bridge, number))
                 await asyncio.sleep(call.data["seconds"])
                 if turn == self.pairs:
                     self._set(sensor, f"off|{entries}{heard.format(len(self.offering))}")
             self._later(answers())
+
+    async def _new_slot(self, bridge, number):
+        """A bridge with lamp slots restarts after a pairing, and then Home Assistant has a light for the lamp."""
+        await asyncio.sleep(self.SLOT_RESTART_S)
+        devices, entities, *rest = self.registry
+        device, light = f"{bridge}-slot-{number}", f"light.{self.world.prefix[bridge]}_lamp_{number}"
+        if light in self.world.states:
+            return
+        at = datetime.now(timezone.utc).isoformat()
+        self.registry = ([*devices, {"id": device, "name": f"Lamp {number}", "name_by_user": None, "area_id": None, "via_device_id": bridge}],
+                         [*entities, {"entity_id": light, "original_name": world.SLOT_LIGHT, "name": None, "device_id": device, "area_id": None, "platform": "esphome", "disabled_by": None,
+                                     "unique_id": f"{self.world.prefix[bridge]}/{number}/light/{world.SLOT_LIGHT}"}], *rest)
+        self.world.states[light] = {"entity_id": light, "state": "off", "attributes": {"friendly_name": f"Lamp {number}", "supported_color_modes": ["rgb"]},
+                                    "last_changed": at, "last_updated": at, "last_reported": at}
+        self.see_again()
+        self.on_event("esphome.fastcon_light_entity", {"device_id": bridge, "name": world.SLOT_LIGHT, "object_id": "light", "sub_device": str(number), "group": "false", "light_ids": str(number)}, now_ms())
 
     async def _send_area(self, fields):
         LOG.info("preview, nothing is sent: area %s", json.dumps(fields))

@@ -22,6 +22,7 @@ LOG = logging.getLogger("lampui.start_over")
 ADDED, REMOVED = "added", "removed"
 WAITING = "waiting"      # from an imported config, and not in Home Assistant then: it counts as added as soon as it is there
 OWN_LIGHTS = "This computer's Bluetooth lights need the networks. Keep them, or remove them one by one."
+SETS_UP = "A bridge is being set up. Wait for that."
 UNSAVED = "Could not be saved. Nothing changed."
 HALF = "Not everything was saved. A restart may lose some. Export your config now."
 BY_BRIDGE = ("stats", "info", "reports", "earlier", "entities")          # tables with keys that start with a bridge ("lengths" has scripts too)
@@ -97,6 +98,8 @@ class StartOver:
             raise NotSaved(self.hub.install.busy(bridge))
         if self._pairs(bridge):
             raise NotSaved("This bridge is searching or pairing. Stop that first.")
+        if self.hub.first_key.using:
+            raise NotSaved(SETS_UP)
         self._decide([bridge], REMOVED)
 
     def _changing(self):
@@ -126,6 +129,8 @@ class StartOver:
             return networks.locked
         if self.hub.install.active():
             return "A bridge is being updated. Wait for that."
+        if self.hub.first_key.using:
+            return SETS_UP
         return self._changing() or ("A lamp is being searched or paired. Finish that first." if self._pairs() else None)
 
     def check(self):

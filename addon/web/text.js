@@ -57,12 +57,14 @@ export function sentence(lamp) {
 // Why nothing can be sent to a lamp: [short, sentence]
 export const REACH = {
   offline: ["Bridge offline", "Its bridge is offline."],
+  nokey: ["No network", "Set up its bridge."],
   unavailable: ["Not available", "Unavailable, but its bridge is online."],
   missing: ["State not known", "No state right now."],
 };
 
 export const ASK_PROBLEM = {
   number: "Set its number below first.",
+  nokey: null,           // the line above says it
   group: "Ask its lamps one by one.",
   actions: "Choose the bridge's actions on the Bridges page.",
 };

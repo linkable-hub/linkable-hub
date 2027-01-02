@@ -16,6 +16,10 @@ Experimental features that live on unreleased branches are listed once they reac
   `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
 
 ### Added
+- **Add-on: set up a bridge that has no mesh key. Tested with made-up bridges only.** For new lamps that were never in BRMesh: "Set up" makes a network with a random
+  key, or takes a saved one, and gives it to the bridge as its first key (`fastcon_set_key`, number 1). The bridge keeps it itself. A retry sends the same key, and a
+  key that the bridge has is never replaced. Until then its lights, groups and shows are off. It needs firmware that reports `keys=0`. See [Set up a bridge without a key](addon/DOCS.md#set-up-a-bridge-without-a-key).
+- **Add-on: no "add it in ESPHome" after pairing on a bridge with a free lamp slot.** The page says that the bridge restarts and where the lamp will be.
 - **Add-on: a page for each bridge**, in place of the details that unfolded: rename it, set its area (both in Home Assistant), choose what it does with new lamps,
   restart it with its own button, and see its lights, firmware and details. The firmware says "Up to date", with "Update" only for a newer version.
 - **Add-on: plainer pages.** Lights and Groups show the name, the state, the area, and a warning only if something is wrong. Each show has a film strip

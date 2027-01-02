@@ -39,7 +39,7 @@ class Offers:
     def able(self, bridge):
         there = self.hub.there()
         prefix = there.prefix.get(bridge)
-        return bridge in there.bridges and there.online(bridge) is True and all(f"{prefix}_{a}" in there.services for a in (MODE, ACCEPT, IGNORE))
+        return bridge in there.bridges and there.online(bridge) is True and not there.no_key(bridge) and all(f"{prefix}_{a}" in there.services for a in (MODE, ACCEPT, IGNORE))
 
     async def _call(self, bridge, action, **data):
         if self.hub.install.busy(bridge):
