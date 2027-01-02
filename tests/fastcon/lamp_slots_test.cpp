@@ -1029,7 +1029,9 @@ static void test_flashed_with_lamps_on_other_keys() {
 // start finds out the same. Writing works again at some time, or never.
 static void test_flashed_and_not_saved() {
   const auto works_right = [](Bridge &b) { return works(b, "Five") && !works(b, "Base"); };
-  for (bool changed : {false, true}) {
+  enum Change { NOTHING, NEW_KEY, BASE_KEY, NEW_KEY_RESTART };
+  for (int change : {NOTHING, NEW_KEY, BASE_KEY, NEW_KEY_RESTART}) {
+    const bool changed = change != NOTHING;
     key_change(false);
     {
       Bridge b;
@@ -1055,11 +1057,13 @@ static void test_flashed_and_not_saved() {
       Bridge b(new_key());
       CHECK(works_right(b));
       g_flash_fail() = false;
-      if (changed) b.c.set_key(3, "99aabbcc", false);
+      if (change == NEW_KEY || change == NEW_KEY_RESTART) b.c.set_key(3, "99aabbcc", false);
+      if (change == BASE_KEY) b.c.set_light_kvno({7}, 2);          // the key it has anyway: the ring's signature stays the same
       b.c.lamp_set({10}, true, 50, 0, 0, 0, 0, 0);                 // that is saved, and the ring still has to be
-      const uint32_t start = g_now;
+      const uint32_t start = change == NEW_KEY_RESTART ? g_now - 620000 : g_now;
       while (g_now - start < 590000) { g_now += 1000; b.c.loop(); }
       CHECK(g_flash()[RING] == before.at(RING));
+      if (change == NEW_KEY_RESTART) b.c.on_shutdown();            // no power cut: it is saved right then
       while (g_now - start < 620000) { g_now += 1000; b.c.loop(); }
       CHECK((g_flash()[RING] != before.at(RING)) == changed);      // a new key is not lost for ever
       if (!changed) {
@@ -1068,7 +1072,9 @@ static void test_flashed_and_not_saved() {
       }
     }
     Bridge b(new_key());
-    if (changed) CHECK(b.c.has_key(3)); else CHECK(works_right(b));
+    if (change == NOTHING) CHECK(works_right(b));
+    if (change == NEW_KEY || change == NEW_KEY_RESTART) CHECK(b.c.has_key(3));
+    if (change == BASE_KEY) CHECK(b.c.assigned_kvno(7) == 2);
   }
 }
 

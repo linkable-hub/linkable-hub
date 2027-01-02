@@ -369,7 +369,7 @@ says so when `fastcon_slot_add` with `key_number` 0 uses another key than the ba
 
 **A lamp whose key is missing** (you forgot the key, or the saved keys were lost): its light sends nothing, because under the base key
 the command could reach another lamp. The status sensor says which key is missing, and the light works again a few seconds after the
-key is stored. If the lamp is on a key that the bridge has under another number, say so with `fastcon_set_light_kvno` (the number after `keys=` in the sensor "FastCon key ring"): firmware up to
+key is stored. If the lamp is on a key that the bridge has under another number, say so with `fastcon_set_light_kvno` (the first number after `keys=` in the sensor "FastCon key ring"): firmware up to
 0.2.0-beta.6 gave a key another number when it was put into the YAML after a key change, and these lights then stopped. A bridge can't
 repair that by itself, because nothing in it says which key the old number was. This guards the lamp's own light only: group lights and actions such as `fastcon_lamp_set` still go by light ID.
 

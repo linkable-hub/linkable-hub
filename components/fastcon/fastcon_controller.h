@@ -1260,11 +1260,12 @@ namespace esphome
             static const uint8_t KEYS_BURST_MAX = 4;
             uint8_t keys_burst_{KEYS_BURST_MAX};
             bool keys_save_failed_{false};
-            // See hold_key_ring(). Nothing is lost by waiting, unless the ring changes: that is saved in the end all the same.
+            // See hold_key_ring(). Nothing is lost by waiting as long as the ring stays as it was then. A change would be lost at a
+            // power cut, so it waits for this time at most, and a restart that is not a power cut saves it.
             static const uint32_t KEYS_HOLD_MAX_MS = 600000;
             bool keys_held_{false};
             uint32_t keys_held_at_{0};
-            std::string keys_held_ring_;  // its signature then
+            bool keys_held_changed_{false};  // the ring has changed since then
             bool keys_wait_(uint32_t now) const;
             void keys_setup_();
             void keys_loop_(uint32_t now);

@@ -409,6 +409,7 @@ bool FastconController::query_outstanding_(uint16_t light, uint8_t kvno) const {
 
 void FastconController::keys_changed_() {
   this->keys_dirty_ = true;
+  this->keys_held_changed_ = true;
   this->publish_key_ring_();
 }
 
@@ -520,11 +521,11 @@ bool FastconController::keys_save_() {
 void FastconController::hold_key_ring() {
   this->keys_held_ = true;
   this->keys_held_at_ = millis();
-  this->keys_held_ring_ = this->key_ring_signature();
+  this->keys_held_changed_ = false;
 }
 
 bool FastconController::keys_wait_(uint32_t now) const {
-  return this->keys_held_ && (now - this->keys_held_at_ < KEYS_HOLD_MAX_MS || this->key_ring_signature() == this->keys_held_ring_);
+  return this->keys_held_ && (now - this->keys_held_at_ < KEYS_HOLD_MAX_MS || !this->keys_held_changed_);
 }
 
 void FastconController::keys_loop_(uint32_t now) {
@@ -547,6 +548,8 @@ void FastconController::keys_loop_(uint32_t now) {
 }
 
 void FastconController::on_shutdown() {
+  if (this->keys_held_changed_)
+    this->keys_held_ = false;
   if ((this->keys_dirty_ || this->known_dirty_) && this->keys_ready_)
     this->keys_write_(millis());
   this->send_from_flush();
