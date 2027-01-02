@@ -4,8 +4,10 @@
 import asyncio
 import pathlib
 import re
+import time
 import unittest
 from dataclasses import replace
+from unittest import mock
 
 import test_first_key as base
 from lampui import calls, hub as hubs, pairing
@@ -353,6 +355,20 @@ class OldOffer(Case):
                 with self.assertRaisesRegex(Problem, "not waiting"):
                     await answer
             self.assertEqual(hub.seen, [])
+
+    async def test_reset_soon_after(self):
+        """Its answers keep the old offer going at the bridge, so it never ends and never looks different."""
+        hub, _, offers, device, other, _ = await self.paired()
+        now = time.monotonic()
+        for minutes, shown in ((10, [other[-4:]]), (29, [other[-4:]]), (32, [device[-4:], other[-4:]])):
+            hub._set(self.OFFERS, offers.replace("-61", str(-50 - minutes)))
+            with mock.patch("lampui.offers.time.monotonic", return_value=now + minutes * 60):
+                hub.see_again()
+                self.assertEqual(self.shown(hub), shown, minutes)
+                self.assertEqual(self.shown(hub, SOUTH), shown, minutes)
+                if minutes == 32:
+                    handle = next(l["handle"] for o in hub.view()["offers"] if o["bridge"] == NORTH for l in o["lamps"] if l["end"] == device[-4:])
+                    self.assertEqual(hub.offers._find(NORTH, handle)[1], device)
 
     async def test_a_lamp_that_was_reset_later(self):
         """It is offered anew: after a restart of the bridge, after its old offer has ended, or as something else."""

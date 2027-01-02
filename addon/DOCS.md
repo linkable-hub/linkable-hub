@@ -485,7 +485,7 @@ never look for them, ask first, or pair them automatically for a set time. The p
 neighbor's new lamp could be paired too. [All modes and limits](../docs/protocols/fastcon.md#pairing-modes).
 
 With "Ask first", a card at the top of Bridges says that a new lamp is offering itself. **Add** asks for a name and a number, then pairs it: switch the
-lamp off and on after you confirm. This can take up to 3 minutes. **Ignore** hides this lamp for good; only the bridge's action `fastcon_offer_forget_ignored` brings it back. A lamp that you pair with the search instead is no longer offered here, unless it is reset later. The add-on does not add a lamp paired this way to its saved networks yet.
+lamp off and on after you confirm. This can take up to 3 minutes. **Ignore** hides this lamp for good; only the bridge's action `fastcon_offer_forget_ignored` brings it back. A lamp that you pair with the search instead is no longer offered here, unless it is reset later. If you reset it within 30 minutes, it can take that long. The add-on does not add a lamp paired this way to its saved networks yet.
 
 ## Change the key
 

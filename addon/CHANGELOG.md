@@ -6,7 +6,7 @@ The short version, for the app. Everything, with the bridge firmware: [the full 
 
 **Better**
 - **"Set up" finds the bridge's actions by itself,** also if its `friendly_name` and `name` in ESPHome differ. Needs new bridge firmware. With older firmware it asks for the name, right there.
-- **Two bridges with the same name in Home Assistant and older firmware:** choose the ESPHome name of each once, on its page. Until then the add-on can't control their lamps. Updating their firmware does it too.
+- **Two bridges with the same name in Home Assistant and older firmware:** choose the ESPHome name of each once, on its page. Until then pairing, shows and checking lamps don't work there. On, off and color do. Updating their firmware does it too.
 - **Two bridges without a key and older firmware:** "Set up" asks you to update the firmware first, so that no key goes to the wrong one.
 - **"Set up" and pairing into a lamp slot were tried for real:** one bridge (ESP32-S3), one RGBW lamp, also through a firmware update. Changing the network afterwards was tested in simulation only.
 

@@ -7,6 +7,7 @@ pairing.py the page gets handles and the last four characters of a device ID, ne
 """
 import re
 import secrets
+import time
 
 from .calls import Call
 from .pairing import APART, Problem, kind_text
@@ -15,6 +16,7 @@ from .removal import in_slot
 SENSOR = "FastCon pairing offers"
 MODE, ACCEPT, IGNORE = "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore"
 WAITING = ("ask", "unsure", "failed")
+OLD_S = 31 * 60          # a bridge forgets an offer 30 minutes after the last answer of the lamp (OFFER_KEEP_MS), and a paired lamp gives none
 
 
 def report(there, bridge):
@@ -36,7 +38,7 @@ class Offers:
         self.hub = hub
         self.permit = None       # for the allow-list: (action name prefix, device ID) that may be answered right now
         self.handles = {}        # (bridge, device ID) -> handle
-        self.old = {}            # (bridge, device ID) -> (number, state, reason) of an offer that is older than the pairing of this lamp from here
+        self.old = {}            # (bridge, device ID) -> ((number, state, reason), when it was paired) of an offer that is older than the pairing of this lamp from here
 
     def able(self, bridge):
         there = self.hub.there()
@@ -45,17 +47,18 @@ class Offers:
 
     def paired(self, device_id):
         """This lamp was just paired from here (pairing.py). The bridge goes on listing its offer until it restarts or 30 minutes have passed, and so does another
-        bridge that heard it: nothing tells them. Such an offer is no new lamp. One that comes later is: then the lamp was reset."""
+        bridge that heard it: nothing tells them. Such an offer is no new lamp. One that comes later is: then the lamp was reset.
+        If that was soon, its answers keep the old offer going, and it looks the same. So it is a new one too if it is still there after OLD_S."""
         there = self.hub.world
         for bridge in there.bridges if there else ():
             for number, lamp, _, _, state, reason in (report(there, bridge) or {"lamps": ()})["lamps"]:
                 if lamp == device_id and state in WAITING:
-                    self.old[bridge, lamp] = number, state, reason
+                    self.old[bridge, lamp] = (number, state, reason), time.monotonic()
 
     def look(self):
         """With all news: an offer that was gone in between, or is another one now, is a new one. So it is after a time in which the bridge was away."""
         listed = {(b, l[1]): (l[0], *l[4:]) for b in {b for b, _ in self.old} if b in self.hub.world.bridges for l in (report(self.hub.world, b) or {"lamps": ()})["lamps"]}
-        self.old = {k: offer for k, offer in self.old.items() if listed.get(k) == offer}
+        self.old = {k: (offer, at) for k, (offer, at) in self.old.items() if listed.get(k) == offer}
 
     def missed(self):
         """Home Assistant was away, and with it what the bridges said meanwhile."""
@@ -66,7 +69,8 @@ class Offers:
         session = self.hub.pairing.session
         if session and session.state == "joining" and session.lamp.device_id == device_id:
             return False
-        return (bridge, device_id) not in self.old or not self.hub.networks.places(device_id)
+        _, at = self.old.get((bridge, device_id), (None, None))
+        return at is None or time.monotonic() - at > OLD_S or not self.hub.networks.places(device_id)
 
     async def _call(self, bridge, action, **data):
         if self.hub.install.busy(bridge):
