@@ -26,6 +26,11 @@ if (found) {
   await import("./esp-web-tools/install-button.js");
   button.manifest = found.path;
   line.textContent = `${found.version} · ${[...new Set(found.builds.map(b => b.chipFamily))].join(" · ")}`;
+  if (found.version.includes("-beta")) {   // by its version: the beta channel can also hold a release
+    document.getElementById("beta").hidden = false;
+    document.title += " (beta)";
+    document.getElementById("help").href = "https://github.com/linkable-hub/linkable-hub/blob/beta/docs/INSTALL.md";
+  }
   button.hidden = false;
 } else {
   line.textContent = "No firmware here yet.";

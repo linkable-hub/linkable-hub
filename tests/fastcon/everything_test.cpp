@@ -213,7 +213,8 @@ static int busiest(size_t from) {
 
 int main() {
   {
-    Rig r(2);
+    Rig r(1);
+    r.m.set_mode("auto");
     r.shows = {{1, RED}, {2, RED}};  // on and red, though the entities were restored as off; 3 to 6 have no power
     r.run(2000);
     r.press(3, true);  // before the first question, to a lamp that can't answer
@@ -227,6 +228,7 @@ int main() {
     CHECK(r.count(3, "failed") == 0 && r.count(3, "confirmed") == 0 && r.on(3), "the silent lamp's command is still tried");
 
     // Four silent lamps with commands on their way, probes, and questions: the user presses a button now and then.
+    r.m.set_mode("auto");
     for (uint8_t id = 3; id <= 6; id++) r.press(id, true);
     int worst = 0;
     const size_t from = air.size();
@@ -246,6 +248,7 @@ int main() {
     r.run(60000);
     for (uint8_t id = 3; id <= 6; id++) CHECK(r.count(id, "confirmed") == 1, "lamp %d: confirmed once it has power", id);
     CHECK(r.c.deliveries_.empty(), "nothing is left to send");
+    r.m.set_mode("auto");
     const auto before = r.requests;
     r.run(60000);
     CHECK(r.requests > before, "the bridge goes on looking for new lamps");

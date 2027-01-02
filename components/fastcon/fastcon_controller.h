@@ -411,6 +411,8 @@ namespace esphome
             }
             // Pairing still has something to do: a light ID nobody took yet, or a lamp that has not confirmed.
             bool pairing_waits() const;
+            // The lamp slots restart the bridge right now.
+            void restarting();
             // The key number a light ID was given (a pairing, set_light_kvno), 0 = none: it is on the base key.
             uint8_t assigned_kvno(uint8_t id) const { return light_kvno_[id]; }
             bool has_key(uint8_t kvno) const { return key_slot_(kvno) != nullptr; }

@@ -4,7 +4,8 @@
 // Pairing modes (opt-in, `pairing_mode:`): what the bridge does with a lamp that offers itself for pairing.
 //   never  nothing: no question is sent and nothing is noticed. The default.
 //   ask    the lamp is reported once (on_offer, the offers text sensor) and waits for accept() or ignore().
-//   auto   the lamp is paired with the next free light ID, with the limits below. Also for a set time.
+//   auto   the lamp is paired with the next free light ID, with the limits below. For AUTO_MS at most, then the mode from
+//          before applies again.
 //
 // A lamp offers itself only by answering a discovery request, and it answers only for a short time after it was switched
 // on. So in the modes ask and auto the bridge sends one request every few seconds while it is idle, and listens shortly.
@@ -37,12 +38,14 @@ class PairingModeHooks {
   virtual bool listening() const = 0;                             // the scan belongs to a window after our own request
 
   virtual bool busy() const = 0;                                  // a lamp is being paired, or is about to be: no restart now
+  virtual void restarting() = 0;                                  // the bridge restarts itself right now, for a changed light
 
  protected:
   ~PairingModeHooks() = default;
 };
 
-enum class PairingModeKind : uint8_t { NEVER = 0, ASK = 1, AUTO = 2 };  // stored in flash: never renumber
+// Stored in flash: never renumber. AUTO is stored only by betas before 0.2.0, where it could be without an end.
+enum class PairingModeKind : uint8_t { NEVER = 0, ASK = 1, AUTO = 2 };
 
 // One report per change of an offer, for on_offer.
 struct PairingOfferReport {
@@ -60,10 +63,17 @@ class FastconPairingMode : public PairingModeHooks {
  public:
   static constexpr size_t MAX_OFFERS = 12;
   static constexpr size_t MAX_REMEMBERED = 48;
-  // How often it asks while nothing answers. A lamp answers for 20 to 30 s after it was switched on. In a timed run
+  // Automatic pairing ends by itself after this long at the latest.
+  static constexpr uint32_t AUTO_MS = 300000;
+  // What a restart takes from the time that is left. It can't be measured, so more than it should need.
+  static constexpr uint32_t RESTART_MS = 5000;
+  // A used rest that could not be taken out of the flash: tried again after this long, then twice as long each time.
+  static constexpr uint32_t CLEAR_AGAIN_MS = 60000;
+  static constexpr uint32_t CLEAR_AGAIN_MAX_MS = 3600000;
+  // How often it asks while nothing answers. A lamp answers for 20 to 30 s after it was switched on. In automatic mode
   // somebody is adding lamps right now, so more often then.
   static constexpr uint32_t PROBE_EVERY_MS = 15000;
-  static constexpr uint32_t PROBE_TIMED_MS = 6000;
+  static constexpr uint32_t PROBE_AUTO_MS = 6000;
   static constexpr uint32_t PROBE_AGAIN_MS = 3000;       // once a lamp answered that needs a second answer
   static constexpr uint32_t WINDOW_MS = 2000;            // listening after a request
   static constexpr uint32_t OFFER_KEEP_MS = 30 * 60000;  // an offer nobody answered is forgotten
@@ -78,7 +88,6 @@ class FastconPairingMode : public PairingModeHooks {
   static constexpr int ACCEPT_SECONDS = 180;             // the user may have to switch the lamp off and on first
   static constexpr uint8_t AUTO_TRIES = 2;
   static constexpr uint32_t FRESH_MS = 30000;            // automatic only for a lamp that answered this recently
-  static constexpr int MAX_MINUTES = 1440;
 
   // --- generated code ---
   void set_controller(FastconController *c);
@@ -94,20 +103,20 @@ class FastconPairingMode : public PairingModeHooks {
   void add_on_mode_callback(std::function<void(std::string, int32_t)> &&cb) { this->mode_cb_.add(std::move(cb)); }
 
   // --- actions. False = refused, nothing changed; the reason is in the log ---
-  // "never", "ask" or "auto". minutes > 0 (only with auto): automatic for that long, then the mode from before again.
-  // Such a run is not stored, so a restart ends it too.
-  bool set_mode(const std::string &mode, int32_t minutes = 0);
+  // "never", "ask" or "auto". seconds only with auto: 0 or more than AUTO_MS = AUTO_MS. Each call starts a new run.
+  // A restart ends it, except the bridge's own for a changed light (restarting()).
+  bool set_mode(const std::string &mode, int32_t seconds = 0);
   // Pairs an offered lamp. light_id 0 = the next free one. The name is for its light, if lamp slots are configured.
   bool accept(const std::string &lamp, int32_t light_id, const std::string &name);
   // Doesn't report this lamp again, also after a restart, until forget_ignored().
   bool ignore(const std::string &lamp);
   void forget_ignored();
 
-  PairingModeKind mode() const { return this->timed_ ? PairingModeKind::AUTO : this->mode_; }
-  // "never", "ask", "auto", or "timed:" and the mode that comes after it.
+  PairingModeKind mode() const { return this->auto_ ? PairingModeKind::AUTO : this->mode_; }
+  // "never", "ask", or while it is automatic "timed:" and the mode that comes after it.
   std::string mode_text() const;
-  // Rounded up; 0 = no timed run.
-  int32_t minutes_left() const;
+  // Rounded up; 0 = not automatic.
+  int32_t seconds_left() const;
   uint8_t next_free(const std::array<uint8_t, 6> &did = {}) const;  // 0 = none
 
   // --- PairingModeHooks ---
@@ -116,6 +125,7 @@ class FastconPairingMode : public PairingModeHooks {
   void heard(const esp32_ble::BLEScanResult &advert) override;
   bool listening() const override { return this->window_; }
   bool busy() const override;
+  void restarting() override;
 
  protected:
   using Did = std::array<uint8_t, 6>;
@@ -145,8 +155,10 @@ class FastconPairingMode : public PairingModeHooks {
     uint8_t mode;
     uint8_t yaml_mode;
     uint8_t count;
-    uint16_t resume_minutes;  // the bridge restarts itself to show a new light: the rest of the timed run
-    uint16_t spare;
+    uint16_t old_minutes;    // of betas before 0.2.0: always 0 now
+    // The bridge restarts itself to show a new light: the rest of the automatic run, and the lamps it has paired.
+    uint16_t resume_seconds : 9;
+    uint16_t resume_paired : 7;
     Remembered lamps[MAX_REMEMBERED];
   };
 
@@ -174,21 +186,22 @@ class FastconPairingMode : public PairingModeHooks {
   const Remembered *memory_(const Did &did) const { return const_cast<FastconPairingMode *>(this)->memory_(did); }
   void remember_(const Did &did, uint8_t number, Memory what);
   void forget_(const Did &did);
-  void save_();
+  bool save_(uint16_t resume_seconds = 0);
 
   FastconController *c_{nullptr};
   text_sensor::TextSensor *sensor_{nullptr};
   CallbackManager<void(const PairingOfferReport &)> offer_cb_;
   CallbackManager<void(std::string, int32_t)> mode_cb_;
   PairingModeKind yaml_mode_{PairingModeKind::NEVER};
-  PairingModeKind mode_{PairingModeKind::NEVER};  // the stored one
+  PairingModeKind mode_{PairingModeKind::NEVER};  // the stored one, never AUTO
   uint8_t limit_{10};
   int min_signal_{-80};
   uint8_t first_{1}, last_{255};
-  bool timed_{false};
-  uint32_t timed_until_{0};
+  bool auto_{false};
+  uint32_t auto_until_{0};
   uint8_t paired_in_run_{0};
-  bool resume_{false};  // the bridge is about to restart for a new light: the rest of the timed run is stored
+  bool old_rest_{false};       // the flash may still hold the rest of an earlier run
+  uint32_t clear_at_{0}, clear_wait_{CLEAR_AGAIN_MS};
   std::vector<Offer> offers_;
   std::vector<PairingOfferReport> reports_;
   std::vector<Remembered> memory_list_;
@@ -219,7 +232,7 @@ class PairingOfferTrigger : public Trigger<const PairingOfferReport &> {
 class PairingModeTrigger : public Trigger<std::string, int32_t> {
  public:
   explicit PairingModeTrigger(FastconPairingMode *parent) {
-    parent->add_on_mode_callback([this](const std::string &mode, int32_t minutes) { this->trigger(mode, minutes); });
+    parent->add_on_mode_callback([this](const std::string &mode, int32_t seconds) { this->trigger(mode, seconds); });
   }
 };
 

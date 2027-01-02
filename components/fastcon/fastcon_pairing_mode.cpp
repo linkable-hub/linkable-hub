@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <esp_system.h>
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
@@ -62,33 +63,57 @@ void FastconPairingMode::begin() {
   Stored stored{};
   this->mode_ = this->yaml_mode_;
   const uint32_t now = millis();
-  if (this->pref_.load(&stored) && stored.version == STORED_VERSION && stored.count <= MAX_REMEMBERED) {
+  if (!this->pref_.load(&stored) || stored.version != STORED_VERSION || stored.count > MAX_REMEMBERED) {
+    stored = Stored{};
+  } else {
     this->memory_list_.assign(stored.lamps, stored.lamps + stored.count);
     // The mode set while running is kept over a restart, until the one in the configuration is changed.
     if (stored.yaml_mode == static_cast<uint8_t>(this->yaml_mode_) && stored.mode <= 2)
       this->mode_ = static_cast<PairingModeKind>(stored.mode);
-    if (stored.resume_minutes > 0 && stored.resume_minutes <= MAX_MINUTES) {
-      this->timed_ = true;
-      this->timed_until_ = now + stored.resume_minutes * 60000u;
-      this->save_();  // once only: another restart ends the run
-    }
   }
-  this->probe_at_ = now + PROBE_TIMED_MS;
+  // Automatic is never without an end. A beta before 0.2.0 may have stored it.
+  if (this->mode_ == PairingModeKind::AUTO)
+    this->mode_ = PairingModeKind::ASK;
+  // The rest of a run counts once: it goes on only if it is out of the flash, so that no other restart can use it again. And
+  // not after a power cut in just that moment: nobody knows how long that was.
+  this->old_rest_ = stored.resume_seconds > 0;
+  this->clear_at_ = now + this->clear_wait_;
+  if (this->old_rest_ && this->save_() && stored.resume_seconds <= AUTO_MS / 1000 && esp_reset_reason() == ESP_RST_SW) {
+    this->auto_ = true;
+    this->auto_until_ = now + stored.resume_seconds * 1000u;
+    this->paired_in_run_ = stored.resume_paired;
+  }
+  this->probe_at_ = now + PROBE_AUTO_MS;
   // A lamp that offers itself answers for a short time only: the questions after a start wait for it.
   this->c_->add_startup_wait([this] { return this->busy(); });
   ESP_LOGI(TAG, "Pairing mode: %s", this->mode_text().c_str());
 }
 
-void FastconPairingMode::save_() {
+bool FastconPairingMode::save_(uint16_t resume_seconds) {
   Stored stored{};
   stored.version = STORED_VERSION;
   stored.mode = static_cast<uint8_t>(this->mode_);
   stored.yaml_mode = static_cast<uint8_t>(this->yaml_mode_);
   stored.count = static_cast<uint8_t>(this->memory_list_.size());
-  stored.resume_minutes = this->resume_ ? static_cast<uint16_t>(this->minutes_left()) : 0;
+  stored.resume_seconds = resume_seconds;
+  stored.resume_paired = resume_seconds != 0 ? std::min<uint8_t>(this->paired_in_run_, 127) : 0;
   std::copy(this->memory_list_.begin(), this->memory_list_.end(), stored.lamps);
-  if (!this->pref_.save(&stored) || !global_preferences->sync())
-    ESP_LOGW(TAG, "Saving the pairing mode failed: after a restart the bridge has the last saved one");
+  if (this->pref_.save(&stored) && global_preferences->sync()) {
+    this->old_rest_ = false;  // overwritten
+    return true;
+  }
+  ESP_LOGW(TAG, "Saving the pairing mode failed: after a restart the bridge has the last saved one");
+  return false;
+}
+
+void FastconPairingMode::restarting() {
+  // Only now, so that what is stored is never more than what is left. A power cut ends the run.
+  const int32_t left = this->auto_ ? static_cast<int32_t>(this->auto_until_ - millis()) - static_cast<int32_t>(RESTART_MS) : 0;
+  if (left >= 1000)
+    this->save_(static_cast<uint16_t>(left / 1000));
+  else if (this->old_rest_)
+    this->save_();
+  this->old_rest_ = false;  // what is in the flash now is for the next start: tick() must not clear it
 }
 
 FastconPairingMode::Remembered *FastconPairingMode::memory_(const Did &did) {
@@ -134,17 +159,17 @@ void FastconPairingMode::remember_(const Did &did, uint8_t number, Memory what) 
 // --- the mode ---
 
 std::string FastconPairingMode::mode_text() const {
-  return this->timed_ ? std::string("timed:") + mode_name(this->mode_) : mode_name(this->mode_);
+  return this->auto_ ? std::string("timed:") + mode_name(this->mode_) : mode_name(this->mode_);
 }
 
-int32_t FastconPairingMode::minutes_left() const {
-  if (!this->timed_)
+int32_t FastconPairingMode::seconds_left() const {
+  if (!this->auto_)
     return 0;
-  const int32_t left = static_cast<int32_t>(this->timed_until_ - millis());
-  return left <= 0 ? 0 : (left + 59999) / 60000;
+  const int32_t left = static_cast<int32_t>(this->auto_until_ - millis());
+  return left <= 0 ? 0 : (left + 999) / 1000;
 }
 
-bool FastconPairingMode::set_mode(const std::string &mode, int32_t minutes) {
+bool FastconPairingMode::set_mode(const std::string &mode, int32_t seconds) {
   PairingModeKind wanted;
   if (mode == "never")
     wanted = PairingModeKind::NEVER;
@@ -156,15 +181,15 @@ bool FastconPairingMode::set_mode(const std::string &mode, int32_t minutes) {
     ESP_LOGW(TAG, "Pairing mode refused: it is never, ask or auto");
     return false;
   }
-  if (minutes < 0 || minutes > MAX_MINUTES || (minutes > 0 && wanted != PairingModeKind::AUTO)) {
-    ESP_LOGW(TAG, "Pairing mode refused: minutes are for auto only, 1 to %d", MAX_MINUTES);
+  if (seconds < 0 || (seconds > 0 && wanted != PairingModeKind::AUTO)) {
+    ESP_LOGW(TAG, "Pairing mode refused: seconds are for auto only, up to %u", (unsigned) (AUTO_MS / 1000));
     return false;
   }
   this->paired_in_run_ = 0;
-  this->timed_ = minutes > 0;
-  this->resume_ = false;
-  if (this->timed_) {
-    this->timed_until_ = millis() + static_cast<uint32_t>(minutes) * 60000u;
+  this->auto_ = wanted == PairingModeKind::AUTO;
+  if (this->auto_) {
+    const uint32_t most = AUTO_MS / 1000, wish = static_cast<uint32_t>(seconds);
+    this->auto_until_ = millis() + (wish == 0 || wish > most ? most : wish) * 1000;
   } else {
     this->mode_ = wanted;
     this->save_();
@@ -270,7 +295,7 @@ bool FastconPairingMode::may_start_(bool automatic, uint32_t ready_since, uint32
     return true;  // accept() is the user's: like fastcon_pair_device it ends a listen
   // Only the bridge's own questions give way, never a listen that somebody started.
   return now - ready_since >= PATIENCE_MS &&
-         (!this->c_->pairing_ || this->c_->routine_listen_() || !this->c_->deliveries_.empty());
+         (!this->c_->pairing_ || this->c_->own_listen_());
 }
 
 bool FastconPairingMode::busy() const {
@@ -319,7 +344,7 @@ void FastconPairingMode::probe_(uint32_t now) {
   // In the background; but questions to lamps that don't answer must not keep it from asking for minutes.
   if (!this->allowed_() || (!again && !this->c_->background_idle_() && now - this->probe_at_ < PATIENCE_MS))
     return;
-  this->probe_at_ = now + (again ? PROBE_AGAIN_MS : this->timed_ ? PROBE_TIMED_MS : PROBE_EVERY_MS);
+  this->probe_at_ = now + (again ? PROBE_AGAIN_MS : this->auto_ ? PROBE_AUTO_MS : PROBE_EVERY_MS);
   this->window_ = true;
   this->window_start_ = now;
   this->windows_++;
@@ -444,7 +469,7 @@ void FastconPairingMode::ask_(Offer &offer, const char *reason) {
 
 void FastconPairingMode::decide_(uint32_t now) {
   const PairingModeKind mode = this->mode();
-  if (mode == PairingModeKind::NEVER)  // a timed run is over: what was reported can still be answered
+  if (mode == PairingModeKind::NEVER)  // automatic is over: what was reported can still be answered
     this->offers_.erase(std::remove_if(this->offers_.begin(), this->offers_.end(),
                                        [](const Offer &o) { return o.state == State::NEW; }),
                         this->offers_.end());
@@ -569,11 +594,8 @@ void FastconPairingMode::session_over_(bool joined) {
     offer.reason = "";
     if (this->session_auto_ && this->paired_in_run_ < 255)
       this->paired_in_run_++;
-    this->resume_ = this->c_->slots() != nullptr && this->timed_;  // the bridge restarts by itself for a new light
     this->remember_(offer.did, offer.number, Memory::PAIRED);
     if (this->c_->slots() != nullptr) {
-      if (this->resume_)
-        this->save_();
       this->slot_wait_ = offer.number;  // slot_() reports it
       this->slot_wait_from_ = millis();
       this->dirty_ = true;
@@ -591,7 +613,7 @@ void FastconPairingMode::session_over_(bool joined) {
     offer.reason = "stopped";
   }
   offer.chosen = false;
-  if (this->session_auto_ && offer.tries < AUTO_TRIES) {
+  if (this->session_auto_ && offer.tries < AUTO_TRIES && this->mode() == PairingModeKind::AUTO) {
     offer.state = State::NEW;  // once more if it still answers, with the same number
     offer.windows = 0;
     this->dirty_ = true;
@@ -621,10 +643,6 @@ void FastconPairingMode::slot_(uint32_t now) {
   } else if (!listed && !this->c_->has_light_entity(number)) {
     ESP_LOGW(TAG, "Lamp %u is paired but got no light: %s", number, slots->last_error().c_str());
     reason = "no_slot";
-  }
-  if (!listed && this->resume_) {  // no restart then
-    this->resume_ = false;
-    this->save_();
   }
   if (offer != nullptr) {
     offer->reason = reason;
@@ -703,13 +721,14 @@ void FastconPairingMode::forget_ignored() {
 // --- the main loop, and what the user sees ---
 
 void FastconPairingMode::tick(uint32_t now) {
-  if (this->timed_ && past(now, this->timed_until_)) {
-    this->timed_ = false;
-    if (this->resume_) {
-      this->resume_ = false;
-      this->save_();
-    }
+  // Before anything else, so that no pairing starts after the end. One that is under way may finish.
+  if (this->auto_ && past(now, this->auto_until_)) {
+    this->auto_ = false;
     this->mode_changed_();
+  }
+  if (this->old_rest_ && past(now, this->clear_at_) && !this->save_()) {
+    this->clear_wait_ = std::min(this->clear_wait_ * 2, CLEAR_AGAIN_MAX_MS);
+    this->clear_at_ = now + this->clear_wait_;
   }
   this->session_(now);
   this->slot_(now);
@@ -732,7 +751,7 @@ void FastconPairingMode::tick(uint32_t now) {
     this->offer_cb_.call(r);
   if (this->mode_dirty_) {
     this->mode_dirty_ = false;
-    this->mode_cb_.call(this->mode_text(), this->minutes_left());
+    this->mode_cb_.call(this->mode_text(), this->seconds_left());
   }
   if (this->dirty_)
     this->publish_();
