@@ -25,7 +25,7 @@ namespace fastcon {
 static const char *const TAG = "fastcon.heartbeat";
 
 bool FastconController::heartbeat_decrypt_(const uint8_t *frame, size_t len, uint8_t *payload, bool *on_active) const {
-  if (len < 4 + HEARTBEAT_LEN)
+  if (len < 4 + HEARTBEAT_LEN || !this->has_key())
     return false;
   uint8_t header[4];
   for (size_t i = 0; i < 4; i++)

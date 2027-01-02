@@ -10,6 +10,7 @@ import secrets
 
 from .calls import Call
 from .pairing import APART, Problem, kind_text
+from .removal import in_slot
 
 SENSOR = "FastCon pairing offers"
 MODE, ACCEPT, IGNORE = "fastcon_pairing_mode", "fastcon_offer_accept", "fastcon_offer_ignore"
@@ -39,7 +40,7 @@ class Offers:
     def able(self, bridge):
         there = self.hub.there()
         prefix = there.prefix.get(bridge)
-        return bridge in there.bridges and there.online(bridge) is True and all(f"{prefix}_{a}" in there.services for a in (MODE, ACCEPT, IGNORE))
+        return bridge in there.bridges and there.online(bridge) is True and not there.no_key(bridge) and not self.hub.first_key.moves(bridge) and all(f"{prefix}_{a}" in there.services for a in (MODE, ACCEPT, IGNORE))
 
     async def _call(self, bridge, action, **data):
         if self.hub.install.busy(bridge):
@@ -66,12 +67,20 @@ class Offers:
             raise Problem("This lamp is not waiting any more.")
         return lamp
 
+    def _slot(self, bridge, number):
+        """Whether a lamp that the bridge offers with this number has a light in a lamp slot already. Only a lamp that was paired before is offered with a number in use."""
+        return any(in_slot(self.hub.there().every[i]) for i in self.hub._lights_at(number, {bridge}))
+
     async def accept(self, bridge, handle, number, name):
         own, device_id = self._find(bridge, handle)[:2]
         if self.hub.there().apart(bridge):
             raise Problem(APART)
         if number != own and number in self.hub.pairing.used_at(bridge):
             raise Problem(f"Number {number} is in use on this bridge. Choose another.")
+        name = name.strip()
+        mine = {number} if number == own and self._slot(bridge, own) else set()
+        if mine or self.hub.pairing._makes_light(bridge, number):        # else nothing gets this name. The bridge would pair the lamp, and call it "Lamp N"
+            self.hub.pairing.check_name(bridge, device_id, name, mine)
         await self._call(bridge, ACCEPT, lamp=device_id, light_id=number, name=name)
 
     async def ignore(self, bridge, handle):
@@ -90,8 +99,8 @@ class Offers:
                 seen.add(key)
                 handle = self.handles.setdefault(key, secrets.token_hex(4))
                 lamps.append({"handle": handle, "end": device_id[-4:], "type": kind, "typeText": kind_text(kind), "number": number or None,
-                              "signal": signal, "state": state, "reason": reason, "waits": state in WAITING})
+                              "signal": signal, "state": state, "reason": reason, "waits": state in WAITING, "slot": self._slot(b, number)})
             out.append({"bridge": b, "name": there.bridge_name(b), "able": self.able(b), "mode": found and found["mode"], "after": found and found["after"],
-                        "used": sorted(self.hub.pairing.used_at(b)), "lamps": lamps})
+                        "full": self.hub.pairing.full(b), "used": sorted(self.hub.pairing.used_at(b)), "lamps": lamps})
         self.handles = {k: h for k, h in self.handles.items() if k in seen}
         return out

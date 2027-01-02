@@ -109,6 +109,9 @@ class FastconLight : public Component, public light::LightOutput, public RouteCl
   // so that command is sent on the transition (see write_state).
   bool was_on_{false};
   uint8_t kind_{0};
+  // No mesh key yet: nothing is sent, and the entity goes back to what it showed before (also in a group light).
+  void back_without_key_(light::LightState *state, const light::LightColorValues &to);
+  light::LightColorValues keyless_values_{};
   const char *blocked_{nullptr};
   uint32_t blocked_logged_at_{0};
 

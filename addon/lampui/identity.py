@@ -116,8 +116,8 @@ def rename(tables, new):
     whole = lambda i: new.get(i, i)
     stays = {i for i in tables["order"] if whole(i) == i}
     tables["order"][:] = dict.fromkeys(w for i in tables["order"] if (w := whole(i)) == i or w not in stays)
-    for name in ("numbers", "kinds", "prefixes", "pins", "places", "ground", "moved", "keyed"):
-        if name in tables:                       # "keyed" is not in a file
+    for name in ("numbers", "kinds", "prefixes", "pins", "places", "ground", "moved", "keyed", "first"):
+        if name in tables:                       # the last two are not in a file
             move(tables[name], whole)
     move(tables["same"], lambda k: "|".join(sorted(map(whole, k.split("|")))))
     move(tables["removed"], lambda k: _removed_key(k, new), lambda e: {**e, **({"where": whole(e["where"])} if "where" in e else {}), "of": _removed_key(e["of"], new) if e["of"].startswith("slot:") else whole(e["of"])})

@@ -28,7 +28,9 @@ void FastconController::timers_refused_(int32_t light_id, const char *why) {
 
 bool FastconController::timer_job_start_(const TimerJob &job) {
   const char *why = nullptr;
-  if (this->timer_job_.active)
+  if (!this->has_key())
+    why = NO_KEY;
+  else if (this->timer_job_.active)
     why = "another timer command is still running";
   else if (this->pairing_ && !this->listen_only_)
     why = "pairing is running";

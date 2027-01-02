@@ -16,6 +16,12 @@ Experimental features that live on unreleased branches are listed once they reac
   `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
 
 ### Added
+- **Add-on: set up a bridge that has no mesh key. Tested with made-up bridges only.** For new lamps that were never in BRMesh: "Set up" makes a network, "Home", with a random
+  key, or takes a saved one, and gives it to the bridge as its first key (`fastcon_set_key`, number 1). The bridge keeps it itself. A retry sends the same key, and a
+  key that the bridge has is not replaced by it. A wrong choice can be changed on the bridge's page until the first lamp is paired: the bridge gets the other key with the next number and
+  forgets the first one. Until it has a key, its lights, groups and shows are off. It needs firmware that reports `keys=0`. See [Set up a bridge without a key](addon/DOCS.md#set-up-a-bridge-without-a-key).
+- **Add-on: no "add it in ESPHome" after pairing on a bridge with a free lamp slot.** The add-on pairs the lamp with
+  `fastcon_slot_pair`, so its light has the name you typed. Without a free slot or that action it uses `fastcon_pair_device` as before. Tested with made-up bridges only.
 - **Add-on: a page for each bridge**, in place of the details that unfolded: rename it, set its area (both in Home Assistant), choose what it does with new lamps,
   restart it with its own button, and see its lights, firmware and details. The firmware says "Up to date", with "Update" only for a newer version.
 - **Add-on: plainer pages.** Lights and Groups show the name, the state, the area, and a warning only if something is wrong. Each show has a film strip
@@ -31,6 +37,10 @@ Experimental features that live on unreleased branches are listed once they reac
   still work. "Reset app" empties the add-on. See [Config](addon/DOCS.md#config).
 - **Add-on: the mesh key is no longer hidden from you.** A network's page shows and copies it on request, and takes a typed one if none is saved. "Lines for
   ESPHome" has the line for `secrets.yaml`, and Export no longer asks twice because of the key. Logs and support bundles still never have it.
+- **A bridge without a mesh key. Tested in simulation only.** For new lamps that never were in the BRMesh app: `mesh_key` can be left out. Until the
+  bridge has a key it sends nothing, and refuses whatever needs one with `no_key`. The first `fastcon_set_key` makes it work: the key is active at once, and
+  stays in flash. With the new example `fastcon-first-bridge.yaml` you flash once and add lamps from Home Assistant. Configurations with a key
+  stay as they are. `00000000` is no key anywhere now: one that older firmware stored is dropped, the other keys stay. See [New lamps, no BRMesh](README.md#new-lamps-no-brmesh) and [A bridge without a key](docs/protocols/fastcon.md#a-bridge-without-a-key).
 - **Get the key from a bridge. Tried on one real bridge so far.** The new action `fastcon_get_keys` answers with the mesh keys in the bridge and the lamps on
   each. The add-on's page Networks uses it: "Get the key from …" saves the key and the lamps it knows as a network, so nobody has to type or
   import what is in the firmware already. It asks only when you tap. The bridge needs new firmware; your YAML stays as it is. Whoever can call ESPHome actions in

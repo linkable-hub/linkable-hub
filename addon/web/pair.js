@@ -5,12 +5,16 @@ import {h, choose, confirmFirst, dialog, icon, lampNumber} from "./util.js";
 import {count} from "./text.js";
 import {card, rows, topBar} from "./parts.js";
 import {removedLights} from "./add.js";
+import {setupLine} from "./setup.js";
 import {showBlock, troubleCard} from "./networks.js";
 
 const NEW = "new";
 const form = {bridge: null, network: null, chosen: false, newName: "", number: "", pick: null, name: "", session: null, busy: false};
 
 const PROBLEM = {actions: "not ready yet", cannot: "can't pair lamps here", offline: "offline", apart: "add the bridge it is linked to first", busy: "already searching or pairing"};
+
+// The bridge and the network that are chosen when the page opens the next time.
+export const startWith = (bridge, network) => Object.assign(form, {bridge, network, chosen: true, newName: "", number: ""});
 
 export const YOURS = "Is it yours? Turn your lamp off and search again. If it's still listed, it isn't.";
 
@@ -28,6 +32,7 @@ export function ending(s) {
     silent: "No answer. Is the bridge online?",
     refused: `The bridge refused: number ${n} is taken, or it is busy.`,
     connection: "No connection to Home Assistant. Nothing changed.",
+    name: `The bridge did not take the name “${s.name}”.`,
     quiet: "No answer. Nothing changed."}[s.why] || "Nothing changed."];
 }
 
@@ -62,14 +67,15 @@ export function pairPage(ctx, _, back = "#/lights") {
   const [title, text] = ending(s);
   const again = h("button", {type: "button", class: "primary", k: "again", disabled: form.busy, onclick: () => { form.number = s.state === "unknown" ? String(s.number) : ""; send("pair/stop", end); }},
     s.state === "done" ? "Pair another lamp" : "Try again");
-  const good = s.state === "done";
+  const good = s.state === "done", light = s.why !== "unsaved" && s.light;
   return {top, body: h("div", {class: "page"},
     card(null, h("div", {class: "head"}, icon(good ? "check" : s.state === "stopped" ? "stop" : "warn"), h("div", null, h("h2", null, title), h("p", null, where))), !good && h("p", null, text),
       good && rows([["Name", s.name], ["Lamp number", String(s.number)]]),
       s.why === "unsaved" && h("p", {class: "caution between"}, icon("warn"), `The app could not save it. Write down the number: ${s.number}.`),
       s.state === "unknown" && h("p", {class: "between"}, `To be sure, reset the lamp and pair it again with number ${s.number}.`),
       !good && again),
-    good && card(null, h("h2", null, "One step is left"), h("p", null, "Add it in ESPHome, then flash the bridge."), s.why !== "unsaved" && h("button", {type: "button", class: "primary", k: "block", onclick: () => showBlock(act, s.network, s.number)}, "Lines for ESPHome")),
+    good && light && card(null, h("p", null, `The bridge restarts. Then “${light}” is under Lights.`), h("a", {class: "primary", href: "#/lights", k: "lights"}, "Lights")),
+    good && !light && card(null, h("h2", null, "One step is left"), h("p", null, "Add it in ESPHome, then flash the bridge."), s.why !== "unsaved" && h("button", {type: "button", class: "primary", k: "block", onclick: () => showBlock(act, s.network, s.number)}, "Lines for ESPHome")),
     good && h("button", {type: "button", class: "outlined", k: "again", disabled: form.busy, onclick: () => { form.number = ""; send("pair/stop", end); }}, "Pair another lamp"))};
 }
 
@@ -89,7 +95,8 @@ const missing = () => h("div", {class: "links"}, h("button", {type: "button", cl
 // What is no new lamp.
 const other = ctx => [removedLights(ctx), h("p", {class: "quiet other"}, "Already in BRMesh?", h("a", {class: "plain", href: "#/import", k: "import"}, "Import"))];
 
-function setup({view, render}, bridges, send) {
+function setup(ctx, bridges, send) {
+  const {view, render} = ctx;
   const able = bridges.filter(b => !b.problem), busy = bridges.filter(b => b.problem === "busy");
   if (!able.some(b => b.id === form.bridge)) form.bridge = able.length === 1 ? able[0].id : null;
   const networks = view.networks;
@@ -103,6 +110,8 @@ function setup({view, render}, bridges, send) {
   // A number whose pairing had no clear end may be tried again; the add-on checks that it is the same lamp.
   const taken = valid && used.has(number) && !network?.unsure.includes(number);
   const pick = (title, options, current, name) => choose(title, options, current, value => { form[name] = value; form.chosen = true; form.number = ""; render(); });
+  if (!able.length && !busy.length && bridges.some(b => b.problem === "nokey"))          // nothing to fill in before that
+    return [card({k: "setup"}, bridges.filter(b => b.problem === "nokey").map(b => setupLine(b, ctx, true)))];
   const line = (label, text, go) => h("button", {type: "button", class: "option", k: `set-${label}`, onclick: go}, h("span", {class: "grow"}, h("small", null, label), text), icon("down"));
   return [
     busy.map(b => card({class: "card note"}, icon("warn"), h("div", null, h("p", null, `${b.name} is busy pairing.`),
@@ -110,7 +119,7 @@ function setup({view, render}, bridges, send) {
     card({k: "setup"},
       line("Bridge", bridge ? bridge.name : able.length ? "Choose a bridge" : "No bridge can pair", () => choose("Bridge",
         able.map(b => [b.id, b.name]), form.bridge, id => { form.bridge = id; form.number = ""; render(); })),
-      bridges.filter(b => b.problem && b.problem !== "busy").map(b => h("p", {class: "quiet"}, `${b.name}: ${PROBLEM[b.problem]}.`)),
+      bridges.filter(b => b.problem && b.problem !== "busy").map(b => b.problem === "nokey" ? setupLine(b, ctx, true) : h("p", {class: "quiet"}, `${b.name}: ${PROBLEM[b.problem]}.`)),
       line("The bridge's network", network ? network.name : form.network === NEW ? "A new network" : "Choose a network", () => pick("The bridge's network",
         [...networks.map(n => [n.id, n.name]), [NEW, "A new network", "Its key is not saved here"]], form.network, "network")),
       form.network === NEW && h("label", {class: "field"}, "Name of the network", h("input", {type: "text", maxlength: 64, k: "new-name", value: form.newName, oninput: e => { form.newName = e.target.value; render(); }})),

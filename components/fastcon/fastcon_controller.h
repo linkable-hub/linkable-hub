@@ -206,8 +206,15 @@ namespace esphome
             // Key ring (KVNO style). The active key (mesh_key_) is what new pairings write and what group
             // commands use by default; each light can be on an older key number until it has been re-paired.
             // Home Assistant holds the truth and resends the ring and assignments (see key_ring_signature()).
+            // Without set_mesh_key (no mesh_key in YAML) the ring is empty and both numbers are 0 until the first set_key(),
+            // or until one stored earlier is read from flash. Until then nothing is sent: see no_key_().
+            // 00000000 (an example built for a check, LINKABLE_HUB_ALLOW_EXAMPLE_KEY) counts as no mesh_key.
             void set_mesh_key(std::array<uint8_t, 4> key)
             {
+                if (key == std::array<uint8_t, 4>{})
+                    return;
+                if (active_kvno_ == 0)
+                    active_kvno_ = yaml_kvno_ = 1;
                 mesh_key_ = key;
                 yaml_key_ = key;
                 set_key_slot_(active_kvno_, key);
@@ -232,7 +239,7 @@ namespace esphome
             {
                 uint8_t number;
                 bool active;
-                bool placeholder;            // 00000000: no real mesh key was set
+                bool placeholder;            // never true: 00000000 is not kept (older versions told it with this)
                 std::string key;             // 8 hex digits
                 std::vector<uint8_t> lamps;  // the light IDs this bridge knows that are on this key
             };
@@ -407,9 +414,14 @@ namespace esphome
             // The key number a light ID was given (a pairing, set_light_kvno), 0 = none: it is on the base key.
             uint8_t assigned_kvno(uint8_t id) const { return light_kvno_[id]; }
             bool has_key(uint8_t kvno) const { return key_slot_(kvno) != nullptr; }
+            // Any key at all. Once true it stays true: the active key can't be forgotten.
+            bool has_key() const { return !key_ring_.empty(); }
+            // Why an action is refused without a key. Programs look for "no_key".
+            static constexpr const char *NO_KEY = "no_key: this bridge has no mesh key yet, give it one with fastcon_set_key";
             // The key number that lamps without a number of their own are on.
             uint8_t base_kvno() const { return base_kvno_(); }
-            // Only in the start that replaced the ring for a new YAML key, where that key was in the ring already: the number
+            // Only in the start that replaced the ring for a new YAML key, where that key was in the ring already, or that
+            // dropped a stored 00000000: the number
             // this light ID had, if its key is gone now, else 0. ID 0: the same for lamps without a number of their own.
             uint8_t dropped_kvno(uint8_t id) const { return dropped_kvno_.empty() ? 0 : dropped_kvno_[id]; }
             // The lamp slots could not save which lamps were on a dropped key. Until they have, the stored ring stays as it is: with
@@ -434,7 +446,7 @@ namespace esphome
             bool advertiser_free() const { return adv_state_ == AdvertiseState::IDLE && !quiet_ && is_queue_empty(); }
             void set_before_advert(std::function<void()> &&f) { before_advert_ = std::move(f); }
             // For the bridge link's secondary: a status query (kind 0) plus a listen of `seconds`. False, with nothing
-            // sent, while pairing runs or the other component scans (the replies could not be heard).
+            // sent, while pairing runs or the other component scans (the replies could not be heard), or without a mesh key.
             bool query_and_listen(const std::vector<int32_t> &light_ids, int32_t seconds);
             // A command for this light was put on air at or after millis() time `since`.
             bool light_aired_since(uint8_t id, uint32_t since) const { return queue_.light_aired_since(id, since); }
@@ -1247,7 +1259,14 @@ namespace esphome
             std::vector<KeySlot> key_ring_;
             bool reply_other_key_{false};  // see current_reply_other_key()
             void key_gone_(uint8_t kvno);  // forgotten, or the number now stands for another key
-            uint8_t active_kvno_{1};
+            uint8_t active_kvno_{0};       // 0 = no key yet
+            // True, and logged as "<what> refused: no_key ...", while there is no key. Comes before anything that an action
+            // changes: no state may be kept or shown that no lamp was told.
+            bool no_key_(const char *what) const;
+            uint32_t no_key_logged_at_{0};  // queueCommand()'s own check
+            // The first key works at once, but the sensor and keys_told() say "no key" until it is in flash: whoever gave it then
+            // knows that the bridge keeps it. Usually that is the next loop.
+            bool first_key_unsaved_{false};
             LampSlots *slots_{nullptr};
             LampSlotHooks *slot_hooks_{nullptr};
             struct RestartHold
@@ -1277,10 +1296,11 @@ namespace esphome
             uint32_t keys_saved_at_{0};
             bool keys_ever_saved_{false};
             std::vector<uint8_t> dropped_kvno_;  // see dropped_kvno(); empty in every other start
+            bool drop_zero_key_(std::vector<KeySlot> &ring, uint8_t &active, uint8_t *light_kvno);
             void keep_yaml_key_(const std::vector<KeySlot> &ring, const uint8_t *light_kvno, uint8_t was, bool renumbered);
             // What YAML configured (mesh_key + mesh_key_kvno): if the YAML key changed, a stored ring keeps only that key.
             std::array<uint8_t, 4> yaml_key_{};
-            uint8_t yaml_kvno_{1};
+            uint8_t yaml_kvno_{0};  // 0 = no mesh_key in YAML: the ring in flash is all there is
             static const uint32_t KEYS_SAVE_MIN_MS = 5000;
             // Key ring changes may skip that spacing this many times in a row (each earned back after KEYS_SAVE_MIN_MS):
             // a lamp paired right after set_key must not lose its key number to a power cut.

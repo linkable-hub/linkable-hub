@@ -29,6 +29,8 @@ std::vector<uint8_t> FastconController::diag_body_(uint8_t type, const std::vect
 
 // Long frame: 15 zero bytes, a5 5a, body; whiten (seed 0x25) all of it; keep from offset 15.
 std::vector<uint8_t> FastconController::diag_long_frame_(const std::vector<uint8_t> &body) {
+  if (body.empty())  // frame_body: a key of zeros
+    return {};
   std::vector<uint8_t> buf(15, 0);
   buf.push_back(0xa5);
   buf.push_back(0x5a);
@@ -152,6 +154,8 @@ void FastconController::query_state_send_(const std::vector<uint8_t> &ids, int32
 }
 
 void FastconController::query_state(const std::vector<int32_t> &light_ids, int32_t kind) {
+  if (this->no_key_("query_state"))
+    return;
   this->query_state_queue_(light_ids, kind);
   // query_listen (off by default): listen for the replies by itself, like verify_key, so state_from_replies
   // and the REPLY log see them without a separate listen. A running listen is only extended; pairing is left alone.
@@ -161,7 +165,7 @@ void FastconController::query_state(const std::vector<int32_t> &light_ids, int32
 }
 
 bool FastconController::query_and_listen(const std::vector<int32_t> &light_ids, int32_t seconds) {
-  if ((this->pairing_ && !this->listen_only_) || this->external_scan_busy_now_() || light_ids.empty())
+  if (!this->has_key() || (this->pairing_ && !this->listen_only_) || this->external_scan_busy_now_() || light_ids.empty())
     return false;  // empty would ask every lamp
 #ifdef USE_LIGHT_SHOWS
   if (this->show_running_)
@@ -222,6 +226,8 @@ void FastconController::batch_command(const std::vector<int32_t> &light_ids, con
     ESP_LOGW(TAG, "BATCH needs light IDs and data");
     return;
   }
+  if (this->no_key_("BATCH"))
+    return;
   CommandScope commanded(this, ids);
   std::vector<uint8_t> addr(DEFAULT_BLE_FASTCON_ADDRESS.begin(), DEFAULT_BLE_FASTCON_ADDRESS.end());
   auto send = [&](const std::vector<uint8_t> &group) {
@@ -258,6 +264,8 @@ void FastconController::temp_group_command(const std::vector<int32_t> &light_ids
     ESP_LOGW(TAG, "TEMPGROUP needs light IDs and data");
     return;
   }
+  if (this->no_key_("TEMPGROUP"))
+    return;
   const uint8_t group = 0xFD;  // the temporary group
   CommandScope commanded(this, ids);
   std::vector<uint8_t> addr(DEFAULT_BLE_FASTCON_ADDRESS.begin(), DEFAULT_BLE_FASTCON_ADDRESS.end());
@@ -319,6 +327,8 @@ void FastconController::unicast_hold(int32_t light_id, const std::string &data_h
     ESP_LOGW(TAG, "UNICAST needs a light ID 1..255 and data");
     return;
   }
+  if (this->no_key_("UNICAST"))
+    return;
   copies = std::max<int32_t>(1, std::min<int32_t>(copies, 40));
   const auto frame = this->lamp_frame(static_cast<uint32_t>(light_id), data);
   // Every copy carries the same seq, and each copy is advertised repeats_ times.
@@ -354,6 +364,8 @@ void FastconController::send_inner(int32_t light_id, const std::string &inner_he
     ESP_LOGW(TAG, "SEND_INNER refused: needs 1..12 whole bytes of hex and a light ID 1..4095");
     return;
   }
+  if (this->no_key_("SEND_INNER"))
+    return;
   auto inner = diag_hex_(digits, 12);
   inner.resize(12, 0);
   char shown[12 * 3 + 1];

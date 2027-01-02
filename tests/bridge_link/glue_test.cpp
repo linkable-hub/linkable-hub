@@ -452,6 +452,8 @@ esp_err_t esp_ble_gatts_send_indicate(esp_gatt_if_t, uint16_t conn, uint16_t h, 
 
 static fastcon::SendFrom g_send21 = fastcon::SendFrom::THIS;  // send_from of light 21 in the next Bridges
 
+static int g_no_key = 0;  // which of the next Bridges have no mesh key: 1 primary, 2 secondary
+
 // ---- two bridges ----------------------------------------------------------------------------------------------------
 struct Bridges {
   Stack stack;
@@ -479,7 +481,8 @@ struct Bridges {
     for (int i = 0; i < 32; i++)
       key[i] = 100 + i;
     for (auto *f : {&primary_fc, &secondary_fc}) {
-      f->set_mesh_key({0x11, 0x22, 0x33, 0x44});
+      if (!(g_no_key & (f == &primary_fc ? 1 : 2)))
+        f->set_mesh_key({0x11, 0x22, 0x33, 0x44});
       f->setup();
     }
     if (with_primary) {
@@ -2132,6 +2135,64 @@ static void test_asking_held_on_either_bridge() {
   CHECK(light_adverts(b, 1) > before);
 }
 
+// A bridge without a mesh key sends nothing, over the link neither, and works once it has one.
+static void test_a_bridge_without_a_key() {
+  const std::string no_key = "no_key: the secondary has no mesh key yet";
+  for (int which = 1; which <= 3; which++) {
+    const bool primary_has = !(which & 1), secondary_has = !(which & 2);
+    g_flash().clear();  // both bridges of a test share it
+    g_no_key = which;
+    Bridges b(true, true, 0, true, 60000);
+    g_no_key = 0;
+    std::vector<std::string> reasons;
+    b.primary.add_on_result_callback([&](const LinkResult &r) { if (r.result == "refused") reasons.push_back(r.reason); });
+    b.run(3000);
+    CHECK(b.up());
+    const float was = b.state21.current_values.get_brightness();
+    turn_on(b, 0.25f);
+    b.run(30000);
+    CHECK((light_adverts(b, 0) > 0) == primary_has);
+    CHECK(b.state21.current_values.get_brightness() == (primary_has ? 0.25f : was));  // shows no command that was not sent
+    b.results.clear();
+    reasons.clear();
+    const int before = light_adverts(b, 1);
+    b.stack.cur = 0;
+    b.primary.lamp_set(7, true, 200, 255, 0, 0, -1, -1);
+    b.run(1000);
+    b.primary.query({7});
+    b.run(1000);
+    if (secondary_has) {
+      CHECK((b.results == std::vector<std::string>{"lamp_set:7:accepted", "lamp_set:7:sent", "query:0:accepted"}));
+      CHECK(light_adverts(b, 1) > before);
+    } else {
+      CHECK((b.results == std::vector<std::string>{"lamp_set:7:refused", "query:0:refused"}));
+      CHECK((reasons == std::vector<std::string>{no_key, no_key}));
+    }
+    b.run(200000);  // polls, in vain
+    if (!primary_has)
+      CHECK(light_adverts(b, 0) == 0);
+    if (!secondary_has)
+      CHECK(light_adverts(b, 1) == 0 && !b.secondary_fc.lamp_states_[7].known);
+    for (auto *f : {&b.primary_fc, &b.secondary_fc})
+      if (!f->has_key())
+        f->set_key(1, "11223344", false);
+    b.run(1000);
+    CHECK(b.up());
+    b.results.clear();
+    const int sent = light_adverts(b, 0);
+    turn_on(b, 0.5f);
+    b.stack.cur = 0;
+    b.primary.lamp_set(7, false, 0, 0, 0, 0, -1, -1);
+    b.run(2000);
+    CHECK(b.state21.current_values.get_brightness() == 0.5f && light_adverts(b, 0) > sent);
+    CHECK((b.results == std::vector<std::string>{"lamp_set:7:accepted", "lamp_set:7:sent"}));
+    const int asked = light_adverts(b, 1);
+    b.run(30000);
+    CHECK(light_adverts(b, 1) > asked);  // the readback
+  }
+  g_flash().clear();
+}
+
 static void test_readback_off_does_nothing() {
   Bridges b;
   b.run(3000);
@@ -2233,6 +2294,7 @@ int main() {
   RUN(test_a_relayed_color_reaches_a_white_entity);
   RUN(test_readback_weak_and_foreign_replies);
   RUN(test_readback_polls_and_names_silent_lamps);
+  RUN(test_a_bridge_without_a_key);
   RUN(test_readback_off_does_nothing);
   RUN(test_reports_of_what_the_secondary_heard);
   RUN(test_reports_ignore_answers_from_before_a_command);

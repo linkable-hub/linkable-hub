@@ -117,6 +117,14 @@ void FastconGroupLight::write_state(light::LightState *state) {
   }
   if (this->order_ == this->sent_order_ && same_light(target, this->sent_))
     return;  // a later step of the same transition, or what loop() published
+  if (!this->controller_->has_key()) {
+    this->applying_ = true;
+    this->back_without_key_(state, this->sent_);  // sent_: what it showed before
+    this->applying_ = false;
+    this->sent_ = state->current_values;
+    this->sent_order_ = this->order_;
+    return;
+  }
   this->sent_order_ = this->order_;
   this->sent_ = target;
   this->send_(target);

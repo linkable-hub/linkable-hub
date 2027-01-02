@@ -332,6 +332,8 @@ void BridgeLinkSecondary::forget(uint8_t slot) {
 
 uint8_t BridgeLinkSecondary::do_query(const Query &q) {
 #ifdef USE_BRIDGE_LINK_FASTCON
+  if (this->fastcon_ != nullptr && !this->fastcon_->has_key())
+    return REASON_NO_KEY;
   if (this->fastcon_ != nullptr && this->fastcon_->asking_held())
     return REASON_BUSY;
   if (this->fastcon_ != nullptr)
@@ -345,6 +347,8 @@ uint8_t BridgeLinkSecondary::do_query(const Query &q) {
 uint8_t BridgeLinkSecondary::do_lamp_set(const LampSet &l) {
 #ifdef USE_BRIDGE_LINK_FASTCON
   if (this->fastcon_ != nullptr) {
+    if (!this->fastcon_->has_key())
+      return REASON_NO_KEY;
     this->fastcon_->lamp_set({l.light}, l.on, l.brightness, l.red, l.green, l.blue, l.warm, l.cold);
     return REASON_NONE;
   }

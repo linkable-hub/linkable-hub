@@ -30,6 +30,7 @@ namespace esphome {
 namespace fastcon {
 
 static const char *const TAG = "fastcon.controller";
+static const uint32_t NO_KEY_LOG_MS = 60000;
 
 void FastconController::queueCommand(uint32_t target, const std::vector<uint8_t> &data, bool required,
                                      uint32_t owner) {
@@ -40,6 +41,16 @@ void FastconController::queueCommand(uint32_t target, const std::vector<uint8_t>
   const auto asks = std::move(this->queue_asks_);
   const std::vector<uint8_t> *const expect = this->queue_expect_;
   this->queue_expect_ = nullptr;
+  // Every action has checked for a key already, and 00000000 never gets into the ring. This is for what would forget that:
+  // the frame is empty if the key it was made with is zeros, whichever key that was (frame_body).
+  if (!this->has_key() || data.empty()) {
+    if (this->no_key_logged_at_ == 0 || millis() - this->no_key_logged_at_ >= NO_KEY_LOG_MS) {
+      this->no_key_logged_at_ = std::max<uint32_t>(millis(), 1);
+      if (!this->no_key_("A command"))
+        ESP_LOGW(TAG, "A command refused: its key is 00000000");
+    }
+    return;
+  }
 #ifdef USE_LIGHT_SHOWS
   // The bridge would stop sending to listen for the answer, and the answer would only be the show.
   if (asks != nullptr && this->show_refuses_("A question to the lamps"))
@@ -185,6 +196,8 @@ void FastconController::setup() {
 
 void FastconController::dump_config() {
   ESP_LOGCONFIG(TAG, "FastCon BLE Controller:");
+  if (!this->has_key())
+    ESP_LOGCONFIG(TAG, "  Mesh key: none yet, nothing is sent to lamps (fastcon_set_key)");
   ESP_LOGCONFIG(TAG, "  Advertisement interval: %u-%u (x0.625ms)", adv_interval_min_, adv_interval_max_);
   ESP_LOGCONFIG(TAG, "  Advertisement duration: %ums, gap: %ums", adv_duration_, adv_gap_);
   ESP_LOGCONFIG(TAG, "  Repeats per packet: %u", repeats_);
@@ -214,6 +227,8 @@ void FastconController::dump_config() {
 }
 
 bool FastconController::start_advertising_(const std::vector<uint8_t> &data) {
+  if (data.empty())
+    return true;  // made with a key of zeros, on a way past queueCommand: dropped
   esp_ble_adv_params_t adv_params = {
       .adv_int_min = adv_interval_min_,
       .adv_int_max = adv_interval_max_,

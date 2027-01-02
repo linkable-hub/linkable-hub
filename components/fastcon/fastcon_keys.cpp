@@ -154,11 +154,13 @@ uint8_t FastconController::light_kvno(uint32_t light_id) const {
 
 std::vector<FastconController::KeyTold> FastconController::keys_told() const {
   std::vector<KeyTold> told;
+  if (this->first_key_unsaved_)
+    return told;
   told.reserve(this->key_ring_.size());
   for (const auto &slot : this->key_ring_) {
     char hex[9];
     snprintf(hex, sizeof(hex), "%02x%02x%02x%02x", slot.key[0], slot.key[1], slot.key[2], slot.key[3]);
-    told.push_back(KeyTold{slot.kvno, slot.kvno == this->active_kvno_, slot.key == std::array<uint8_t, 4>{}, hex, {}});
+    told.push_back(KeyTold{slot.kvno, slot.kvno == this->active_kvno_, false, hex, {}});
   }
   for (size_t id = 1; id < this->light_kvno_.size(); id++) {
     if (this->light_kvno_[id] == 0 && !this->light_known_(static_cast<uint8_t>(id)))
@@ -198,7 +200,7 @@ std::vector<std::pair<uint8_t, std::vector<uint8_t>>> FastconController::ids_by_
 }
 
 void FastconController::set_mesh_key_kvno(uint8_t kvno) {
-  if (kvno == 0)
+  if (kvno == 0 || this->yaml_kvno_ == 0)
     return;
   this->yaml_kvno_ = kvno;
   // Re-label the YAML key (stored under the old active number) with its real version.
@@ -208,6 +210,13 @@ void FastconController::set_mesh_key_kvno(uint8_t kvno) {
   this->active_kvno_ = kvno;
 }
 
+bool FastconController::no_key_(const char *what) const {
+  if (this->has_key())
+    return false;
+  ESP_LOGW(TAG, "%s refused: %s", what, NO_KEY);
+  return true;
+}
+
 void FastconController::set_key(int32_t kvno, const std::string &key_hex, bool make_active) {
   std::vector<uint8_t> raw;
   if (kvno < 1 || kvno > 255 || !cmd::parse_hex(key_hex, raw, 4) || raw.size() != 4) {
@@ -215,6 +224,14 @@ void FastconController::set_key(int32_t kvno, const std::string &key_hex, bool m
     return;
   }
   const std::array<uint8_t, 4> key{raw[0], raw[1], raw[2], raw[3]};
+  if (key == std::array<uint8_t, 4>{}) {
+    ESP_LOGW(TAG, "set_key refused: 00000000 is a placeholder, not a key");
+    return;
+  }
+  if (!this->has_key()) {
+    make_active = true;
+    this->first_key_unsaved_ = true;
+  }
   const KeySlot *existing = this->key_slot_(static_cast<uint8_t>(kvno));
   for (const auto &slot : this->key_ring_)
     if (slot.key == key && slot.kvno != kvno) {
@@ -243,6 +260,8 @@ void FastconController::set_key(int32_t kvno, const std::string &key_hex, bool m
 }
 
 void FastconController::use_key(int32_t kvno) {
+  if (this->no_key_("use_key"))
+    return;
   if (kvno < 1 || kvno > 255 || !this->key_slot_(static_cast<uint8_t>(kvno))) {
     ESP_LOGW(TAG, "use_key refused: key %d is not stored", (int) kvno);
     return;
@@ -271,6 +290,8 @@ void FastconController::switch_active_(uint8_t kvno) {
 }
 
 void FastconController::forget_key(int32_t kvno) {
+  if (this->no_key_("forget_key"))
+    return;
   if (kvno == this->active_kvno_) {
     ESP_LOGW(TAG, "forget_key refused: key %d is the active key", (int) kvno);
     return;
@@ -303,6 +324,8 @@ void FastconController::forget_key(int32_t kvno) {
 }
 
 void FastconController::set_light_kvno(const std::vector<int32_t> &light_ids, int32_t kvno) {
+  if (this->no_key_("set_light_kvno"))
+    return;
   if (kvno < 1 || kvno > 255 || !this->key_slot_(static_cast<uint8_t>(kvno))) {
     ESP_LOGW(TAG, "set_light_kvno refused: key %d is not stored", (int) kvno);
     return;
@@ -335,6 +358,8 @@ void FastconController::verify_key_delay(const std::vector<int32_t> &light_ids, 
 // `kind` as query_state takes it: 0 (verify_key) or QUERY_DELAY_ONLY | delay. Both count only state replies.
 void FastconController::verify_key_send_(const std::vector<int32_t> &light_ids, int32_t kvno, int32_t listen_seconds,
                                          int32_t kind) {
+  if (this->no_key_("verify_key"))
+    return;
   const KeySlot *slot = (kvno >= 1 && kvno <= 255) ? this->key_slot_(static_cast<uint8_t>(kvno)) : nullptr;
   if (!slot || light_ids.empty()) {
     ESP_LOGW(TAG, "verify_key refused: needs light IDs and a stored key number");
@@ -352,19 +377,23 @@ void FastconController::verify_key_send_(const std::vector<int32_t> &light_ids, 
 
 std::string FastconController::key_ring_signature() const {
   std::vector<uint8_t> numbers;
+  const bool none = this->key_ring_.empty() || this->first_key_unsaved_;
   for (const auto &slot : this->key_ring_)
-    numbers.push_back(slot.kvno);
+    if (!none)
+      numbers.push_back(slot.kvno);
+  if (none)
+    numbers.push_back(0);  // no key at all: an app tells this apart from a firmware that says nothing
   std::sort(numbers.begin(), numbers.end());
   uint32_t crc = 0xffffffff;
   for (size_t id = 1; id < this->light_kvno_.size(); id++) {
-    const uint8_t v = this->light_kvno(id);
+    const uint8_t v = none ? 0 : this->light_kvno(id);
     for (uint8_t b : {static_cast<uint8_t>(id), v}) {
       crc ^= b;
       for (int k = 0; k < 8; k++)
         crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1)));
     }
   }
-  std::string s = "active=" + std::to_string(this->active_kvno_) + " keys=";
+  std::string s = "active=" + std::to_string(none ? 0 : this->active_kvno_) + " keys=";
   for (size_t i = 0; i < numbers.size(); i++)
     s += (i ? "," : "") + std::to_string(numbers[i]);
   char buf[24];
@@ -410,7 +439,8 @@ bool FastconController::query_outstanding_(uint16_t light, uint8_t kvno) const {
 void FastconController::keys_changed_() {
   this->keys_dirty_ = true;
   this->keys_held_changed_ = true;
-  this->publish_key_ring_();
+  if (!this->first_key_unsaved_)
+    this->publish_key_ring_();
 }
 
 void FastconController::keys_setup_() {
@@ -418,7 +448,10 @@ void FastconController::keys_setup_() {
   this->known_setup_();  // independent of the ring: kept when the ring is dropped (YAML key changed, damaged)
   this->keys_ready_ = true;
   StoredKeyRing st{};
+  const bool yaml = this->yaml_kvno_ != 0;
   if (!this->keys_pref_.load(&st)) {
+    if (!yaml)
+      ESP_LOGW(TAG, "No mesh key yet: nothing is sent to lamps until fastcon_set_key gives this bridge one");
     this->publish_key_ring_();
     return;
   }
@@ -445,12 +478,27 @@ void FastconController::keys_setup_() {
       ok = false;
   }
   if (!ok) {
-    ESP_LOGW(TAG, "Stored key ring is damaged or from another version: using the YAML key");
+    ESP_LOGW(TAG, "Stored key ring is damaged or from another version: %s",
+             yaml ? "using the YAML key" : "this bridge has no mesh key, give it the lamps' key again (fastcon_set_key)");
     this->publish_key_ring_();
     return;
   }
   const std::array<uint8_t, 4> yaml_key{st.yaml_key[0], st.yaml_key[1], st.yaml_key[2], st.yaml_key[3]};
-  if (st.yaml_kvno != this->yaml_kvno_ || yaml_key != this->yaml_key_) {
+  if (yaml_key == std::array<uint8_t, 4>{})
+    st.yaml_kvno = 0;  // an older build of an example with the placeholder: it had no key
+  if (!yaml && st.yaml_kvno != 0)
+    this->keys_dirty_ = true;  // the YAML's key is gone from it: one that comes back later is compared with the whole ring
+  // Without a key in YAML nothing there can contradict the ring, also one from a build that had a key in YAML.
+  bool differs = yaml && (st.yaml_kvno != this->yaml_kvno_ || yaml_key != this->yaml_key_);
+  if (differs && st.yaml_kvno == 0) {
+    // There was no key in YAML until now. One that is in the ring was copied from there, so nothing changes, not even other
+    // keys and the lamps on them. mesh_key_kvno 1 is also what it is when it was left out.
+    for (const auto &slot : ring)
+      if (slot.key == this->yaml_key_ && (slot.kvno == this->yaml_kvno_ || this->yaml_kvno_ == 1))
+        differs = false;
+    this->keys_dirty_ = !differs;  // with the YAML's key from now on
+  }
+  if (differs) {
     // The YAML key changed since the ring was stored: the new build's key wins, the stored ring is replaced.
     ESP_LOGW(TAG, "mesh_key or mesh_key_kvno changed in YAML since the key ring was stored: using the YAML key");
     for (const auto &slot : ring)
@@ -460,9 +508,12 @@ void FastconController::keys_setup_() {
     this->publish_key_ring_();
     return;
   }
+  if (!this->drop_zero_key_(ring, st.active, st.light_kvno)) {
+    this->publish_key_ring_();
+    return;
+  }
   this->key_ring_ = ring;
-  this->active_kvno_ = st.active;
-  this->mesh_key_ = active->key;
+  this->switch_active_(st.active);
   this->light_kvno_.fill(0);
   for (size_t id = 1; id < 256; id++)
     this->light_kvno_[id] = st.light_kvno[id];
@@ -473,6 +524,35 @@ void FastconController::keys_setup_() {
     ESP_LOGW(TAG, "Stored key %u is numbered below mesh_key_kvno %u: light IDs with no key number use key %u",
              (unsigned) this->base_kvno_(), (unsigned) this->yaml_kvno_, (unsigned) this->base_kvno_());
   this->publish_key_ring_();
+}
+
+// Older builds stored 00000000 as any other key. It goes, and the other keys stay. Light IDs that had its number have none
+// after that, so they are on the base key like every light without a number; a lamp in a lamp slot sends nothing until its
+// number is stored again (dropped_kvno). If it was the active key, the base key is active now. False: no key is left.
+bool FastconController::drop_zero_key_(std::vector<KeySlot> &ring, uint8_t &active, uint8_t *light_kvno) {
+  const auto zero = std::find_if(ring.begin(), ring.end(), [](const KeySlot &s) { return s.key == std::array<uint8_t, 4>{}; });
+  if (zero == ring.end())
+    return true;
+  const uint8_t gone = zero->kvno;
+  uint8_t base_before = gone, base = 0;
+  ring.erase(zero);
+  for (const auto &slot : ring) {
+    base_before = std::min(base_before, slot.kvno);
+    base = base == 0 ? slot.kvno : std::min(base, slot.kvno);
+  }
+  this->dropped_kvno_.assign(256, 0);
+  this->dropped_kvno_[0] = base_before == gone ? gone : 0;
+  for (size_t id = 1; id < 256; id++)
+    if (light_kvno[id] == gone) {
+      this->dropped_kvno_[id] = gone;
+      light_kvno[id] = 0;
+    }
+  ESP_LOGW(TAG, "Stored key %u is 00000000, which is no key: dropped. Lights on it use key %u now (0: there is no other)",
+           (unsigned) gone, (unsigned) (base != 0 ? base : this->base_kvno_()));
+  if (active == gone)
+    active = base;
+  this->keys_dirty_ = !ring.empty() || this->has_key();
+  return !ring.empty();
 }
 
 // The new YAML key was in the stored ring already, as number `was`: the end of a key change. The lamps on it stay on it,
@@ -573,6 +653,10 @@ void FastconController::keys_write_(uint32_t now) {
                        : this->keys_dirty_                      ? "the key ring"
                                                                 : "the known light IDs";
     ESP_LOGW(TAG, "Could not store %s in flash; retrying in %u s", what, (unsigned) (KEYS_SAVE_MIN_MS / 1000));
+  }
+  if (ring && ring_ok && synced && this->first_key_unsaved_) {
+    this->first_key_unsaved_ = false;
+    this->publish_key_ring_();
   }
   this->keys_dirty_ = this->keys_dirty_ || waits;
 }

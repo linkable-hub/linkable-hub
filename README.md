@@ -49,7 +49,7 @@ Where to start:
 |---|---|
 | have lamps in the BRMesh app and an ESP32 | [First bridge](#first-bridge-step-by-step) |
 | use another FastCon component for ESPHome | [Switching](#switching-from-another-fastcon-component) |
-| have new lamps and no app | [No app](#no-app-or-no-esp32) |
+| have new lamps and never used the BRMesh app | [New lamps, no BRMesh](#new-lamps-no-brmesh) |
 | are stuck | [Something doesn't work](docs/TROUBLESHOOTING.md) |
 
 Examples:
@@ -57,6 +57,7 @@ Examples:
 | You have | Start from |
 |---|---|
 | BRMesh / FastCon lamps | [examples/fastcon-basic.yaml](examples/fastcon-basic.yaml) |
+| New lamps that never were in an app | [examples/fastcon-first-bridge.yaml](examples/fastcon-first-bridge.yaml) |
 | MELK lamps | [examples/elk-bledom-basic.yaml](examples/elk-bledom-basic.yaml) |
 | Both, on one ESP32 | [examples/elk-bledom-fastcon.yaml](examples/elk-bledom-fastcon.yaml) |
 | Lamps one ESP32 can't all reach | [primary](examples/bridge-link-primary.yaml) and [secondary](examples/bridge-link-secondary.yaml) |
@@ -164,14 +165,27 @@ Your lamps keep their mesh key and light IDs. Nothing is paired again, and the B
 Other FastCon components were not tried side by side with this one, so tell me what you had to change. Coming from the
 ESP BLE Bridge add-on? There is [an importer](docs/protocols/fastcon.md#importing-from-the-esp-ble-bridge-add-on).
 
+#### New lamps, no BRMesh
+
+You need no app and no mesh key to start, and you flash once. **Tested in simulation only, not yet on a bridge or with a lamp.**
+
+1. Do steps 1 and 2 of [First bridge](#first-bridge-step-by-step).
+2. Flash `fastcon-first-bridge.yaml` (`esphome run fastcon-first-bridge.yaml`) and add the bridge to Home Assistant (step 7).
+   It has no key yet, so it sends nothing to any lamp.
+3. Give it a key. The [add-on](addon/DOCS.md) does that for you. By hand: make one with `openssl rand -hex 4` and **keep it
+   somewhere safe**. Then run, under Developer tools, Actions, `esphome.ble_bridge_first_fastcon_set_key` with `kvno: 1`, your
+   key as `key_hex` and `make_active: true`. The sensor "FastCon key ring" then says `keys=1`.
+4. Switch on one new lamp. Within a minute it is in the sensor "FastCon pairing offers", with its 12-digit ID. The add-on
+   asks you about it. By hand: run `esphome.ble_bridge_first_fastcon_offer_accept` with that ID as `lamp`, `light_id: 0` and
+   the `name` you want. If it isn't paired within a few seconds, switch the lamp off and on.
+5. The bridge restarts, and the light is in Home Assistant. Repeat step 4 for the next lamp: room for 20, with no new flash.
+
+The bridge keeps the key through restarts and updates, but not if its flash is erased. Then give it the same key again.
+
 #### No app, or no ESP32
 
-- **No app, or an iPhone:** do steps 1, 2 and 5 to 7 of [First bridge](#first-bridge-step-by-step), with a key of your own
-  instead of the import: make one with `openssl rand -hex 4` and put it in `secrets.yaml` as `fastcon_mesh_key`. Then
-  [pair the lamp](docs/protocols/fastcon.md#pairing-one-named-lamp): start the search first, then switch the lamp on. The
-  actions for it are in Home Assistant under Developer tools, Actions, as `esphome.<device name>_fastcon_pair_device`. A new
-  lamp needs no reset. Lamps are paired one at a time, and each needs a `light:` entry and a new flash, unless you use the
-  new [lamp slots](docs/protocols/fastcon.md#lamp-slots) (tried on one real lamp so far).
+- **An iPhone, or the app is gone:** if the lamps were in the app once, they have a key that only the app knows. Reset a lamp, then
+  treat it as new: [New lamps, no BRMesh](#new-lamps-no-brmesh).
 - **No ESP32:** you need one to pair a lamp without the app. The add-on can try the Bluetooth of the computer that runs
   Home Assistant, but only for lamps whose key it already has, and that is
   [not tried with a real lamp yet](addon/DOCS.md#lamps-without-an-esp32).

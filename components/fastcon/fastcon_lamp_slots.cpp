@@ -716,6 +716,8 @@ bool FastconLampSlots::pair_lamp(int32_t light_id, const std::string &name_in, c
     return this->refuse_(WHAT, "a light in the bridge's YAML has light ID " + std::to_string(light_id));
   if (const char *why = this->check_name_(name, self))
     return this->refuse_(WHAT, why);
+  if (!this->controller_->has_key())
+    return this->refuse_(WHAT, FastconController::NO_KEY);
   if (self == nullptr && this->lamps_.size() >= this->slots_.size())
     return this->refuse_(WHAT, "all " + std::to_string(this->slots_.size()) + " lamp slots are in use");
   if (this->controller_->is_pairing_lamps())

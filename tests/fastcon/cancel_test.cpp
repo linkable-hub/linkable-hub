@@ -47,7 +47,7 @@ static void group(C &c, const Ids &ids, const char *select, const char *state, c
     c.queueCommand(C::TARGET_TEMP_GROUP, P(power), true, owner);
   c.queueCommand(C::TARGET_TEMP_GROUP, P(state), false, owner);
 }
-static void start(C &c, int repeats) { sent.clear(); c.set_repeats(repeats); }
+static void start(C &c, int repeats) { sent.clear(); c.set_mesh_key({0x11, 0x22, 0x33, 0x44}); c.set_repeats(repeats); }
 
 static void test_queue() {
   { // a group ends its member's repeats, not another light's

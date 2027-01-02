@@ -196,7 +196,7 @@ input[type=range]::-moz-range-thumb { width: 4px; height: 32px; border-radius: 6
 .bridge h2 a::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
 .bridge h2 a:focus-visible { outline: none; }
 .bridge h2 a:focus-visible::after { outline: 3px solid var(--second); }
-.bridge > a.todo { position: relative; z-index: 1; }
+.bridge > a.todo, .bridge > .todo.setup { position: relative; z-index: 1; }
 .bridge .head { margin: 0; gap: 8px; min-height: 48px; }
 .bridge .head > .icon { width: 20px; height: 20px; color: var(--quiet); flex: none; }
 .bridge .head .about { flex: 1; min-width: 0; display: grid; gap: 2px; }
@@ -503,9 +503,9 @@ dd small { display: block; }
 a.outlined, label.outlined { display: inline-flex; align-items: center; }
 .page > .primary { max-width: 420px; margin: 0 auto; }
 .primary:disabled { opacity: .4; }
-.found { display: grid; gap: 8px; }
-.found .head { margin: 0; }
-.found .go h3 { font-size: 16px; }
+section.found { display: grid; gap: 8px; }
+section.found .head { margin: 0; }
+section.found .go h3 { font-size: 16px; }
 .config { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin-top: 10px; padding: 4px 4px 0; border-top: 1px solid var(--line); }
 .config h2 { flex: 1 0 auto; font-size: 15px; color: var(--quiet); }
 .plain.quiet { color: var(--quiet); }

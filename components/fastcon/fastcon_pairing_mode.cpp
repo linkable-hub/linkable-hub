@@ -296,6 +296,8 @@ void FastconPairingMode::probe_(uint32_t now) {
       this->close_window_();
     return;
   }
+  if (!this->c_->has_key())
+    return;  // a lamp that answers could not be paired
   // Another controller pairs lamps (the phone app, a second bridge): its lamp must not get an answer from here too.
   const uint32_t foreign = this->c_->watch_requests_.load() + this->c_->watch_replies_.load();
   if (foreign != this->foreign_seen_) {
@@ -624,6 +626,8 @@ void FastconPairingMode::slot_(uint32_t now) {
 }
 
 bool FastconPairingMode::accept(const std::string &lamp, int32_t light_id, const std::string &name) {
+  if (this->c_->no_key_("Accept"))
+    return false;
   Did did{};
   Offer *offer = parse_did(lamp, did) ? this->find_(did) : nullptr;
   if (offer == nullptr) {
