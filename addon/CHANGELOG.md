@@ -2,7 +2,7 @@
 
 The short version, for the app. Everything, with the bridge firmware: [the full changelog](https://github.com/linkable-hub/linkable-hub/blob/beta/CHANGELOG.md).
 
-## Next version
+## 0.2.0-beta.10
 
 **New**
 - **Start with new lamps, without BRMesh:** a bridge without a key shows "Set up". One tap makes a network, and you go on to your first lamp. Wrong network? Until then you can choose another one on the bridge's page. Needs new bridge firmware. Tested with made-up bridges only.
