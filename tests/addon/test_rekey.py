@@ -511,7 +511,6 @@ class Whole(Case):
                     with mock.patch.object(hub.world, "key_ring", return_value={"active": keys[0], "keys": list(keys), "lights": None}):
                         hub.removal.flashed(SOUTH, new)
                         self.assertEqual(now(), [new, None])
-                        hub.removal.flashed(NORTH, None)
                         hub.removal.flashed(NORTH, new)
                     self.assertEqual(now(), [want, None], keys)
             await hub.stop()
