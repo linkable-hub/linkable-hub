@@ -235,6 +235,20 @@ class StartOver(unittest.TestCase):
         expect(page.locator(".card.bridge")).to_have_count(2)
         expect(page.locator(".card.bridge").get_by_role("heading", name="BLE Bridge South")).to_be_visible()
 
+    def test_a_network_that_differs(self):
+        """It stays as it is here, so the page names it: after the beta it can lack a new key."""
+        page = self.open("#/import", width=360)
+        for name, says in (("Yard", "Network Yard with its key, 0 lamps"), ("Yard", "1 network here already, not changed"), ("New yard", "Different here, and stays so: New yard")):
+            file = self.file(saved={"kinds": {"light.all_oaks": "group"}}, networks={"version": 4, "pending": None, "networks": [{"id": "00000009", "name": name, "key": "0badf00d", "lamps": [], "groups": {}, "unsure": {}}]})
+            page.locator("input[type=file]").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": file})
+            expect(page.get_by_text(says)).to_be_visible()
+            if name != "Yard":
+                expect(page.get_by_text("not changed")).to_have_count(0)
+                self.looks_right(page, "9-differs")
+            page.get_by_role("button", name="Import", exact=True).click()
+            expect(page.locator(".card.bridge").first).to_be_visible()
+            page.evaluate("location.hash = '#/import'")
+
     def test_old_addresses(self):
         """Bookmarks and links in old answers go on working."""
         for old, title in (("#/start-over", "Export config"), ("#/export", "Export config"), ("#/restore", "Import config"), ("#/import", "Import config"), ("#/networks", "Networks"),

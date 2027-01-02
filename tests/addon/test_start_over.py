@@ -12,6 +12,7 @@ import pathlib
 import re
 import tempfile
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 import test_addon as base
@@ -715,7 +716,7 @@ class Over(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({tuple(map(str, (l[k] for k in kept))) for l in back["lamps"]}, {tuple(map(str, (l[k] for k in kept))) for l in before["lamps"]})
         self.assertFalse(back["orderSaved"])
         found = backup.read(text, "a good password")
-        self.assertEqual(hub.start_over.summary(found)["networks"], [{"name": "Garden", "lamps": 2, "here": False}])
+        self.assertEqual(hub.start_over.summary(found)["networks"], [{"name": "Garden", "lamps": 2, "here": False, "differs": False}])
         self.assertEqual(hub.start_over.restore(found), 0)
         self.assertEqual(mine(hub), MINE)
         self.assertEqual({n.id: n for n in hub.networks.all()}, first)
@@ -950,6 +951,31 @@ def house(new=None, lights=None, macs=MACS, without=(), settings=None, change=la
         row["entity_id"] = lights.get(row["entity_id"], row["entity_id"])
     raw["settings"] = copy.deepcopy(settings or {})
     return hubs.FixtureHub(more.get("store") or Store(), raw, "garden", more.get("networks"))
+
+
+class AfterTheBeta(unittest.IsolatedAsyncioTestCase):
+    """The beta and the normal add-on are two installations. A network that both have is not replaced, so the page has to say when it is another."""
+    async def read(self, change=None):
+        beta, hub = home(), home()
+        garden = hub.networks.all()[0]
+        beta.networks.back_to([replace(garden, **(change or {}))])
+        return hub, garden, backup.read(backup.write(*beta.start_over.contents()[1]))
+
+    async def test_the_same_network(self):
+        hub, _, found = await self.read()
+        self.assertEqual(hub.start_over.summary(found)["networks"], [{"name": "Garden", "lamps": 2, "here": True, "differs": False}])
+
+    async def test_another_key_or_lamp_or_name(self):
+        for change in ({"key": bytes.fromhex("0badf00d")}, {"name": "Yard"}, {"lamps": (Lamp(1, "Oak 1"),)}, {"id": "00000009", "name": "Yard"}):
+            with self.subTest(change):
+                hub, garden, found = await self.read(change)
+                self.assertEqual([(n["here"], n["differs"]) for n in hub.start_over.summary(found)["networks"]], [(True, True)])
+                hub.start_over.restore(found)
+                self.assertEqual(hub.networks.all(), [garden])
+                mark, _ = hub.start_over.contents()
+                hub.start_over.clear(mark, False)                        # the way that BETA.md describes
+                hub.start_over.restore(found)
+                self.assertEqual(hub.networks.all(), [replace(garden, **change)])
 
 
 class Fresh(unittest.IsolatedAsyncioTestCase):
