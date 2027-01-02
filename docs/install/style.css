@@ -2,9 +2,13 @@
    Copyright (c) 2026 Chris Valentino
    The colors are those of the add-on (addon/web/style.css). */
 :root { --bg: #0F1318; --text: #E8ECF1; --quiet: #B4BFCB; --main: #FFC04D; --on-main: #2B1D00; --warn: #4A3710; --on-warn: #FFDFA6; --second: #A9C7E8; }
-@media (prefers-color-scheme: light) {
-  :root { --bg: #F3F5F8; --text: #171B20; --quiet: #47515C; --main: #7C5300; --on-main: #FFF; --warn: #FFDFA6; --on-warn: #281900; --second: #3F5F80; }
-}
+/* The dialogs of ESP Web Tools, in the same colors. */
+ewt-install-dialog, ewt-no-port-picked-dialog { color-scheme: dark; --text-color: var(--text); --danger-color: #FFB4AB;
+  --md-sys-color-primary: var(--main); --md-sys-color-on-primary: var(--on-main); --md-sys-color-secondary: var(--second);
+  --md-sys-color-surface: #1A2027; --md-sys-color-surface-container: #1A2027; --md-sys-color-surface-container-high: #1A2027;
+  --md-sys-color-surface-container-highest: #2A323B; --md-sys-color-secondary-container: #3A444F; --md-sys-color-on-secondary-container: var(--text);
+  --md-sys-color-on-surface: var(--text); --md-sys-color-on-surface-variant: var(--quiet);
+  --md-sys-color-outline: #8A95A1; --md-sys-color-outline-variant: #3A444F; --md-sys-color-error: #FFB4AB; }
 * { box-sizing: border-box; margin: 0; }
 body { min-height: 100vh; display: flex; flex-direction: column; align-items: center; background: var(--bg); color: var(--text);
   font: 16px/1.5 Roboto, system-ui, sans-serif; }

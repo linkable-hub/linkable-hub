@@ -8,6 +8,13 @@ button.hidden = true;
 // A bridge tells its project over USB, not the name in the manifest. Without this, each update would ask to erase the lamps' key.
 button.overrides = {checkSameFirmware: (manifest, info) => info.firmware === "linkable-hub.bridge"};
 
+// The dialog draws its large signs in black, which can't be seen on a dark page.
+customElements.whenDefined("ewt-page-message").then(message => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(".icon { color: inherit; }");
+  message.elementStyles?.push(sheet);
+});
+
 const wanted = new URLSearchParams(location.search).has("beta") ? ["beta"] : ["release", "beta"];
 let found;
 for (const channel of wanted) {
