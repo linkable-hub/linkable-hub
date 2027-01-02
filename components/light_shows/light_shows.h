@@ -9,6 +9,7 @@
 
 #include <functional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "show_player.h"
@@ -60,6 +61,11 @@ class LightShows : public Component, public fastcon::ShowSource {
   // earlier than max_run_time (0 = no). `light_ids`: only these of the lamps (none = all); they play in the order of
   // `lamps:`. False if refused; the log and the status say why.
   bool start(const std::string &show, int32_t seconds = 0, const std::vector<int32_t> &light_ids = {});
+  // 0.1.0 had `acknowledge_flashes` (true or false) in second place. Leave it out: start("chase", 0, {1, 2}). Without this
+  // line start("chase", true) would still build, and end the show after one second.
+  template<typename T, typename = std::enable_if_t<std::is_same_v<T, bool>>>
+  bool start(const std::string &show, T acknowledge_flashes, int32_t seconds = 0,
+             const std::vector<int32_t> &light_ids = {}) = delete;
   // Ends the show and gives the lamps back what they showed before.
   void stop();
   // The lamps keep the picture they have until resume(). Nothing happens if no show runs or it is ending. A pause longer

@@ -59,7 +59,7 @@ export function exportPage(ctx) {
       Object.assign(mine, {password: "", again: ""});
       if (whole) {
         mark = answer.mark;
-        saveFile(answer.text, "application/json", `linkable-hub-config-${today()}.json`);
+        saveFile(answer.text, "application/json", `linkable-hub-config-${view.version}-${today()}.json`);
       } else download(answer);
       toast("Saving the file…");
     }
@@ -110,8 +110,9 @@ async function read(text, {act, render}) {
   render();
 }
 
-function configCard(f, {view, act, render, go}) {
-  const absent = f.networks.filter(n => !n.here);
+function configCard(f, ctx) {
+  const {view, act, render, go} = ctx;
+  const absent = f.networks.filter(n => !n.here), other = f.networks.filter(n => n.differs), same = f.networks.length - absent.length - other.length;
   const has = [f.order && `Order of ${count(f.order, "light")}`, f.numbers && count(f.numbers, "typed lamp number"), f.kinds && `${count(f.kinds, "light")} marked as lamp or group`,
     f.same && count(f.same, "answer about the same lamp", "answers about the same lamp"), f.pins && count(f.pins, "light chosen for a lamp", "lights chosen for a lamp"),
     f.picture && "The picture of the property", f.places && `${count(f.places, "place")} on the picture`, f.ground && `${count(f.ground, "place")} on the map`,
@@ -128,10 +129,13 @@ function configCard(f, {view, act, render, go}) {
     toast(done.leftOut ? `Imported. ${leftOut(done.leftOut)}` : "Imported.");
     go("#/bridges");
   };
-  return card(null, h("h2", null, f.created ? `Config of ${f.created}` : "Config"),
+  return card(null, h("h2", null, `Config${f.app ? ` ${f.app}` : ""}${f.created ? ` of ${f.created}` : ""}`),
     some ? h("ul", {class: "points between"}, [here.length > 0 && `Bridges: ${here.join(", ")}`, ...has].filter(Boolean).map(t => h("li", null, t))) : h("p", null, "Nothing to import"),
     missing.length > 0 && h("p", {class: "caution between"}, icon("warn"), `Not in Home Assistant yet: ${missing.join(", ")}. Settings are kept for later.`),
-    f.networks.length > absent.length && h("p", {class: "quiet between"}, `${count(f.networks.length - absent.length, "network")} here already, not changed`),
+    same > 0 && h("p", {class: "quiet between"}, `${count(same, "network")} here already, not changed`),
+    other.length > 0 && [h("p", {class: "caution between"}, icon("warn"), `Not imported, different here: ${other.map(n => n.name).join(", ")}.`),
+      h("p", {class: "quiet between"}, "To use the file's, reset the app without its networks, then import."),
+      h("button", {type: "button", class: "outlined between", k: "reset", disabled: file.busy, onclick: () => reset(ctx)}, "Reset app")],
     f.bad > 0 && h("p", {class: "caution between"}, icon("warn"), `${count(f.bad, "broken entry", "broken entries")} left out`),
     some && [h("p", {class: "quiet between"}, "Replaces your settings for these lights."),
       view.startOver.problem && h("p", {class: "caution between"}, icon("warn"), view.startOver.problem),

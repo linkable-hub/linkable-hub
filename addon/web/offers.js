@@ -5,12 +5,8 @@ import {h, choose, confirmFirst, icon, iconButton, lampNumber} from "./util.js";
 import {card} from "./parts.js";
 import {LOSES} from "./pair.js";
 
-const MODES = [["never", 0, "Never"],
-  ["ask", 0, "Ask first"],
-  ["auto", 10, "Automatic for 10 minutes", "Could pair a neighbor's new lamp"],
-  ["auto", 60, "Automatic for 1 hour", "Could pair a neighbor's new lamp"],
-  ["auto", 0, "Automatic, always", "Experimental. Could pair a neighbor's lamp"]];
-const NOW = {never: "Never", ask: "Ask first", auto: "Automatic (experimental)", timed: "Automatic for a set time"};
+const MODES = [["never", "Never"], ["ask", "Ask first"], ["auto", "Automatic", "For 5 minutes"]];
+const NOW = {never: "Never", ask: "Ask first", auto: "Automatic, no end"};       // no end: only older firmware
 const WHY = {weak: "Weak signal: maybe a neighbor's.", many: "Many lamps answered at once.",
   limit: "Automatic pairing: limit reached.", full: "No free lamp number left.",
   no_answer: "Maybe paired: no confirmation.",
@@ -19,9 +15,13 @@ const WHY = {weak: "Weak signal: maybe a neighbor's.", many: "Many lamps answere
 const form = {open: null, name: "", number: "", busy: false};
 
 // For the list of the bridge's settings.
-export const modeRow = (offers, act) => ["New lamps", [offers.mode ? NOW[offers.mode] : "Not known yet", offers.mode === "timed" && h("small", null, `then “${NOW[offers.after]}” again`)],
-  iconButton("edit", "Set new lamps", () => choose("Pair new lamps", MODES.map((m, i) => [i, m[2], m[3]]), MODES.findIndex(m => m[0] === offers.mode && !m[1]),
-    i => act.call("offer/mode", {bridge: offers.bridge, mode: MODES[i][0], minutes: MODES[i][1]})), {disabled: !offers.able || !offers.mode})];
+export function modeRow(offers, act) {
+  const {mode, after, left} = offers, off = !offers.able || !mode, timed = mode === "timed", set = to => act.call("offer/mode", {bridge: offers.bridge, mode: to});
+  return ["New lamps", !mode ? "Not known yet" : !timed ? NOW[mode] : ["Automatic", h("small", null, `${left ? `${left} min left` : "5 min at most"}, then “${NOW[after]}”`),
+    h("div", {class: "verbs"}, h("button", {type: "button", class: "plain", k: "auto-stop", disabled: off, onclick: () => set(after === "never" ? after : "ask")}, "Stop"),
+      h("button", {type: "button", class: "plain", k: "auto-again", disabled: off, onclick: () => set("auto")}, "Start again"))],
+  iconButton("edit", "Set new lamps", () => choose("Pair new lamps", MODES, timed ? "auto" : mode === "auto" ? null : mode, set), {disabled: off})];
+}
 
 export function offerCards(ctx) {
   const {view, act, render} = ctx;

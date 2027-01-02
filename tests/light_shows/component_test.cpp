@@ -227,6 +227,14 @@ static std::map<int, Lamp> new_lamps() {
   return l;
 }
 
+// The calls of a YAML button. 0.1.0 had `acknowledge_flashes` in second place: an old call must not build and mean seconds.
+template<typename... A> using Started = decltype(std::declval<esphome::light_shows::LightShows &>().start(std::declval<A>()...));
+template<typename Void, typename... A> struct Builds : std::false_type {};
+template<typename... A> struct Builds<std::void_t<Started<A...>>, A...> : std::true_type {};
+using Ids = std::vector<int32_t>;
+static_assert(Builds<void, const char *>::value && Builds<void, const char *, int>::value && Builds<void, const char *, unsigned>::value && Builds<void, const char *, int, Ids>::value, "calls of now");
+static_assert(!Builds<void, const char *, bool>::value && !Builds<void, const char *, bool, int>::value && !Builds<void, const char *, bool, int, Ids>::value, "calls of 0.1.0");
+
 static void test_whole_show() {
   auto lamps = new_lamps();
   Bridge b(lamps);

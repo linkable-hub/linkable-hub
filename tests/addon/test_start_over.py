@@ -12,6 +12,7 @@ import pathlib
 import re
 import tempfile
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 import test_addon as base
@@ -19,7 +20,7 @@ import test_firmware
 from newer import entity as told, newer
 from test_addon import FIXTURE, NORTH, SOUTH, hubs, until
 
-from lampui import backup, brmesh, exporting, history, identity, networks, picture, start_over, support
+from lampui import backup, brmesh, exporting, history, identity, networks, picture, start_over, support, version
 from lampui.networks import Change, Lamp, Networks, NotSaved, Pending, Removed, Unsure
 from lampui.pairing import Problem
 from lampui.store import EMPTY, Store
@@ -715,7 +716,7 @@ class Over(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({tuple(map(str, (l[k] for k in kept))) for l in back["lamps"]}, {tuple(map(str, (l[k] for k in kept))) for l in before["lamps"]})
         self.assertFalse(back["orderSaved"])
         found = backup.read(text, "a good password")
-        self.assertEqual(hub.start_over.summary(found)["networks"], [{"name": "Garden", "lamps": 2, "here": False}])
+        self.assertEqual(hub.start_over.summary(found)["networks"], [{"name": "Garden", "lamps": 2, "here": False, "differs": False}])
         self.assertEqual(hub.start_over.restore(found), 0)
         self.assertEqual(mine(hub), MINE)
         self.assertEqual({n.id: n for n in hub.networks.all()}, first)
@@ -950,6 +951,77 @@ def house(new=None, lights=None, macs=MACS, without=(), settings=None, change=la
         row["entity_id"] = lights.get(row["entity_id"], row["entity_id"])
     raw["settings"] = copy.deepcopy(settings or {})
     return hubs.FixtureHub(more.get("store") or Store(), raw, "garden", more.get("networks"))
+
+
+class After010(unittest.IsolatedAsyncioTestCase):
+    """The data of 0.1.0 with this version: nothing is lost, and all bridges and lamps are there without a question."""
+    async def test_all_is_there(self):
+        old = json.loads((base.HERE / "from_0_1_0.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [pathlib.Path(folder) / f"{name}.json" for name in ("saved", "networks")]
+            for path in paths:
+                path.write_text(json.dumps(old[path.stem]), encoding="utf-8")
+            with self.assertNoLogs("lampui", "WARNING"):
+                store, saved = Store(paths[0]), Networks(paths[1])
+            self.assertEqual({k: v for k, v in store.data.items() if v}, {k: v for k, v in old["saved"].items() if v})
+            self.assertEqual(networks.saved_form(saved.all()), {**old["networks"], "pending": None})
+            self.assertEqual(json.loads(paths[1].read_text(encoding="utf-8")), old["networks"])      # only read
+            raw = newer(FIXTURE)
+            del raw["settings"]
+            view = hubs.FixtureHub(store, raw, "garden", saved).view()
+        self.assertEqual((names(view["bridges"]), view["found"], view["askKeys"], view["networksProblem"]), ({NORTH, SOUTH}, [], [], None))
+        self.assertEqual([(n["name"], len(n["lamps"]), len(n["removed"]), n["key"]) for n in view["networks"]], [("Garden", 5, 1, True), ("Tool shed", 2, 0, True)])
+        self.assertEqual(view["order"], [i for i in old["saved"]["order"] if i in view["order"]])
+        self.assertGreater(len(view["order"]), 5)
+        porch = next(l for l in view["lamps"] if l["id"] == "light.porch")
+        self.assertEqual({w["id"] for w in porch["ways"]}, {"light.porch", "light.switch_lamp"})            # still one lamp
+
+
+class AfterTheBeta(unittest.IsolatedAsyncioTestCase):
+    """The beta and the normal add-on are two installations. A network that both have is not replaced, so the page has to say when it is another."""
+    async def read(self, change=None):
+        beta, hub = home(), home()
+        garden = hub.networks.all()[0]
+        beta.networks.back_to([replace(garden, **(change or {}))])
+        return hub, garden, backup.read(backup.write(*beta.start_over.contents()[1]))
+
+    async def test_the_same_network(self):
+        hub, _, found = await self.read()
+        self.assertEqual(hub.start_over.summary(found)["networks"], [{"name": "Garden", "lamps": 2, "here": True, "differs": False}])
+
+    async def test_only_another_id(self):
+        """The same key is the same network."""
+        hub, garden, found = await self.read({"id": "00000009"})
+        self.assertNotEqual(garden.id, "00000009")
+        self.assertEqual(hub.start_over.summary(found)["networks"], [{"name": "Garden", "lamps": 2, "here": True, "differs": False}])
+
+    async def test_only_other_ids_of_the_bridges(self):
+        """Home Assistant was installed again: a lamp is at the same bridge, which has another ID now."""
+        found = backup.read(backup.write(*house(settings=MINE, networks=home().networks).start_over.contents()[1]))
+        hub = house(NEW, OTHER)
+        hub.start_over.restore(found)
+        self.assertEqual({l.bridge for n in hub.networks.all() for l in n.lamps}, {NEW[NORTH], None})
+        self.assertEqual({l.bridge for n in found.networks for l in n.lamps}, {NORTH, None})
+        self.assertEqual([(n["here"], n["differs"]) for n in hub.start_over.summary(found)["networks"]], [(True, False)])
+
+    async def test_the_version_of_the_app_that_made_it(self):
+        hub, _, found = await self.read()
+        self.assertEqual(hub.start_over.summary(found)["app"], version())
+        data = json.loads(backup.write(*hub.start_over.contents()[1]))
+        for other in (None, 5, "", "Something else 1.0", "LinkaBLE Hub add-on 1<b>", "LinkaBLE Hub add-on " + "1" * 31):
+            self.assertIsNone(backup.read(json.dumps({**data, "created_by": other})).app)
+
+    async def test_another_key_or_lamp_or_name(self):
+        for change in ({"key": bytes.fromhex("0badf00d")}, {"name": "Yard"}, {"lamps": (Lamp(1, "Oak 1"),)}, {"id": "00000009", "name": "Yard"}):
+            with self.subTest(change):
+                hub, garden, found = await self.read(change)
+                self.assertEqual([(n["here"], n["differs"]) for n in hub.start_over.summary(found)["networks"]], [(True, True)])
+                hub.start_over.restore(found)
+                self.assertEqual(hub.networks.all(), [garden])
+                mark, _ = hub.start_over.contents()
+                hub.start_over.clear(mark, False)                        # the way that BETA.md describes
+                hub.start_over.restore(found)
+                self.assertEqual(hub.networks.all(), [replace(garden, **change)])
 
 
 class Fresh(unittest.IsolatedAsyncioTestCase):

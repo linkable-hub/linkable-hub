@@ -11,6 +11,7 @@ import hmac
 import json
 import logging
 import secrets
+from dataclasses import replace
 
 from . import backup, identity, imagery, removal
 from .networks import NotSaved, renamed_bridges, saved_form
@@ -226,12 +227,18 @@ class StartOver:
         missing = [n for n in missing if n] + some(missing.count(None), "bridge") + some(sum(
             new.startswith(identity.PARKED) and i in found.lights and found.lights[i]["bridge"] in known for i, new in lights.items()), "light")
         return {
-            "created": found.created, "bad": found.bad, "order": len(tables["order"]), "numbers": len(tables["numbers"]), "kinds": len(tables["kinds"]),
+            "created": found.created, "app": found.app, "bad": found.bad, "order": len(tables["order"]), "numbers": len(tables["numbers"]), "kinds": len(tables["kinds"]),
             "same": len(tables["same"]), "pins": len(tables["pins"]), "places": len(tables["places"]), "ground": len(tables["ground"]),
             "removed": len({e["of"] for e in tables["removed"].values()}),
             "picture": found.picture is not None, "source": imagery.hosts(tables["imagery"].get("source")), 
             "bridges": {"here": [(there.bridge_name if i in there.bridges else there.found_name)(i) for i in known.values()], "missing": missing},
-            "networks": [{"name": n.name, "lamps": len(n.lamps), "here": hub.networks.get(n.id) is not None or bool(keys & set(n.keys))} for n in found.networks]}
+            "networks": [{"name": n.name, "lamps": len(n.lamps), "here": hub.networks.get(n.id) is not None or bool(keys & set(n.keys)),
+                          "differs": self._differs(renamed_bridges(n, known))} for n in found.networks]}
+
+    def _differs(self, network):
+        """Whether the network that stays here instead of this one of a file is another: with another key, name or other lamps."""
+        here = self.hub.networks.get(network.id) or next((n for n in self.hub.networks.all() if set(n.keys) & set(network.keys)), None)
+        return here is not None and saved_form([here])["networks"] != saved_form([replace(network, id=here.id)])["networks"]
 
     def _everything(self):
         """A World in which every bridge and light counts, also those that are not added."""

@@ -104,7 +104,7 @@ class AllowList(unittest.TestCase):
                 "fastcon_effect": {"light_ids": [1], "preset": "rg_color", "steps_hex": "", "speed": 50, "jump": False},
                 "fastcon_pair_device": {"light_id": 1, "seconds": 60, "device_id": "0" * 12, "force": False}, "fastcon_stop_pairing": {},
                 "fastcon_clear_pairing": {}, "fastcon_delivery_cancel": {"light_ids": [1]}, "fastcon_send_from": {"light_id": 1, "from": "other"},
-                "fastcon_pairing_mode": {"mode": "ask", "minutes": 0}, "fastcon_offer_accept": {"lamp": "0" * 12, "light_id": 1, "name": ""},
+                "fastcon_pairing_mode": {"mode": "ask", "seconds": 0}, "fastcon_offer_accept": {"lamp": "0" * 12, "light_id": 1, "name": ""},
                 "fastcon_offer_ignore": {"lamp": "0" * 12}, "fastcon_slot_remove": {"light_id": 1}, "fastcon_slot_list": {},
                 "fastcon_slot_add": {"light_id": 1, "name": "Pond", "light_type": "rgbcw", "key_number": 1}}
         for name in names - set(good):
@@ -1072,6 +1072,14 @@ class Live(unittest.IsolatedAsyncioTestCase):
             await until(lambda: hub.world.prefix.get(NORTH) == "ble_bridge_north")
             again.assert_called()
         self.assertEqual(hub.store["nodes"], {NORTH: "ble_bridge_north"})
+
+    async def test_the_field_of_the_pairing_mode(self):
+        """From what Home Assistant tells of the actions, of each bridge by itself."""
+        for side, field in (("north", "seconds"), ("south", "minutes")):
+            self.fake.raw["esphome_services"][f"ble_bridge_{side}_fastcon_pairing_mode"] = {"fields": {"mode": {"required": True}, field: {"required": True}}}
+        hub = await self.hub()
+        await until(lambda: hub.world)
+        self.assertEqual(hub.world.in_minutes, {"ble_bridge_south_fastcon_pairing_mode"})
 
     async def test_an_old_offer_after_a_gap(self):
         """The bridge can have restarted meanwhile, so the same words can be about a lamp that was reset."""
