@@ -3,14 +3,14 @@
 // Shows, and the order of the lamps.
 import {h, icon, iconButton} from "./util.js";
 import {badge, card, topBar} from "./parts.js";
+import {film} from "./film.js";
 
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-const long = s => s < 100 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}`;
-const lengthText = l => l.untilStopped ? `Until you stop it, ${long(l.s)} at most` : l.by === "bridge" ? `About ${long(l.s)}` : `About ${long(l.s)} last time`;
+const lengthText = l => l.untilStopped ? "Until stopped" : clock(l.s);
 const played = (s, now) => Math.max(0, ((s.pausedAt || now) - s.startedAt) / 1000);
 function timeText(s, now) {
-  const time = s.startedAt && clock(played(s, now)), of = s.length && !s.length.untilStopped ? ` of about ${clock(s.length.s)}` : "";
-  return s.pausedAt ? `Paused at ${time}${of}` : time ? `Playing, ${time}${of}` : "Playing";
+  const time = s.startedAt && clock(played(s, now)), of = s.length && !s.length.untilStopped ? ` / ${clock(s.length.s)}` : "";
+  return s.pausedAt ? `Paused ${time}${of}` : time ? `${time}${of}` : "Playing";
 }
 
 let running = [];        // what moves on the page between two drawings: [show, its line, its bar]
@@ -43,15 +43,14 @@ export function showsPage({view, now, act, starting}) {
     if (s.playing) running.push([s, line, bar]);
     const names = !runs ? ["play"] : s.canPause ? [s.pausedAt ? "resume" : "pause", "stop"] : ["stop"], early = fresh(s, names);
     const button = (kind, name, text, does, props) => h("button", {type: "button", class: kind, k: `${name}-${s.id}`, "aria-label": props?.label || `${text} ${s.name}`,
-      onclick: () => early(name) || does(), disabled: props?.disabled}, icon(name === "resume" ? "play" : name), text);
-    return h("li", null, card({class: `card show ${runs ? "playing" : ""}`}, h("div", null, h("h2", null, s.name),
-      s.text && h("p", null, s.text),
+      onclick: () => early(name) || does(), title: text, disabled: props?.disabled}, icon(name === "resume" ? "play" : name), props?.words && text);
+    return h("li", null, card({class: `card show ${runs ? "playing" : ""}`}, h("div", null, h("h2", {title: s.text}, s.name),
       !s.usable && !runs && h("p", {class: "quiet"}, "Not available in Home Assistant"),
-      line.textContent && line, bar),
+      line.textContent && line),
     runs ? h("span", {class: "run"},
       s.canPause && (s.pausedAt ? button("tonal", "resume", "Resume", () => act.resume(s.id)) : button("tonal", "pause", "Pause", () => act.pause(s.id))),
-      several ? button("tonal end", "stop", "Stop all", act.stop, {label: `Stop ${s.name} and all other shows`}) : button("tonal end", "stop", "Stop", act.stop))
-      : button("tonal", "play", "Play", () => act.play(s.id), {disabled: !s.usable})));
+      several ? button("tonal end", "stop", "Stop all", act.stop, {label: `Stop ${s.name} and all other shows`, words: true}) : button("tonal end", "stop", "Stop", act.stop))
+      : button("tonal", "play", "Play", () => act.play(s.id), {disabled: !s.usable}), film(s), bar));
   };
   const calls = view.shows.filter(s => s.key === "roll_call"), shows = view.shows.filter(s => s.key !== "roll_call");
   // A bridge that does not tell what it plays: then this is the only way to end a show that was started somewhere else.
@@ -60,8 +59,7 @@ export function showsPage({view, now, act, starting}) {
   list = rows;
   const body = h("div", {class: "page wide"},
     rows ||  h("p", {class: "empty"}, "No shows yet. Have scripts? Check show_script_prefix in the app's settings."),
-    unseen && h("div", {class: "unseen"}, h("p", {class: "quiet"}, "A show started elsewhere may not appear here."),
-      h("button", {type: "button", class: "outlined", k: "stop", onclick: act.stop}, icon("stop"), "Stop")),
+    unseen && h("div", {class: "unseen"}, h("button", {type: "button", class: "outlined", k: "stop", onclick: act.stop}, icon("stop"), "Stop all")),
     h("h2", {class: "between"}, "Order of the lamps"),
     h("ul", {class: "shows"}, last, h("li", null, h("a", {class: "card go", href: "#/order", k: "order"}, h("div", null, h("h2", null, "Lamp order"),
       h("p", null, view.orderSaved ? "Your own order" : "By name")), icon("right")))));

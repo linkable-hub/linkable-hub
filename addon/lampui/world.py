@@ -40,17 +40,17 @@ TYPE_CLASSES = {
 }
 TYPE_TEXT = {number: text for text, numbers in TYPE_CLASSES.items() for number in numbers}
 
-# key: (number for lamp_show_pick, name, description or None)
+# key: (number for lamp_show_pick, name)
 SHOWS = {
-    "main": (0, "Main show", "Long: gradients, running lights and more."),
-    "breathing": (1, "Breathing", "Lamps fade down and up."),
-    "chases": (2, "Chases", "Running lights go from lamp to lamp."),
-    "laps": (3, "Laps", "Light goes around all lamps."),
-    "gradients": (4, "Gradients", "Colors flow from lamp to lamp."),
-    "dice": (5, "Dice roll", None),
-    "colors": (6, "Colors", None),
-    "flashes": (7, "Flashes", None),
-    "rainbows": (8, "Rainbows", "Every lamp runs through the rainbow."),
+    "main": (0, "Main show"),
+    "breathing": (1, "Breathing"),
+    "chases": (2, "Chases"),
+    "laps": (3, "Laps"),
+    "gradients": (4, "Gradients"),
+    "dice": (5, "Dice roll"),
+    "colors": (6, "Colors"),
+    "flashes": (7, "Flashes"),
+    "rainbows": (8, "Rainbows"),
 }
 assert max(s[0] for s in SHOWS.values()) == SHOWS_MAX
 
@@ -1156,8 +1156,8 @@ class World:
             return sorted(found, key=lambda s: (order.index(s["key"]) if s["key"] in order else 99, s["name"].lower()))
         if not self.show_bridge():
             return []
-        return [{"id": f"pick:{key}", "key": key, "script": None, "text": text, "name": name, "usable": True,
-                 "playing": None, "startedAt": None, "lastRun": None} for key, (_, name, text) in SHOWS.items()]
+        return [{"id": f"pick:{key}", "key": key, "script": None, "text": None, "name": name, "usable": True,
+                 "playing": None, "startedAt": None, "lastRun": None} for key, (_, name) in SHOWS.items()]
 
     # -- all of it -----------------------------------------------------------------------------------------------------
 

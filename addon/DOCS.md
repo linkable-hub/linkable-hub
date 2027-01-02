@@ -20,12 +20,13 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
 ## What it does
 
 - **Lights:** single lamps as cards in three sizes, or as a table when the window is wide enough, with search, filters and sorting.
+  A row has the name, the state and the area, and a warning only if the lamp can't be reached or shows something else. Everything else is on the lamp's page.
   Choose several lamps to switch them together or put them into an area.
 - **A page per lamp:** state, brightness, color and white at the top, then what the lamp is and its signal at each bridge. Arrows show the details, such as
   what you asked for and what the lamp said. "The lamp confirmed this" is about a command from this page, and "The lamp shows something else" stands
   there only if the lamp's answer contradicts that command. "The lamp matches its bridge" or "differs from its bridge" is about everything else: a command from Home Assistant after yours, the state from
   before the bridge restarted, or a color when you only asked for "On".
-- **Groups:** lights that stand for several lamps, one row each with On and Off, its lamps and how many of them are confirmed. The arrow shows what each lamp does.
+- **Groups:** lights that stand for several lamps, one row each with On and Off, and its lamps. The arrow shows what each lamp does.
 - **Effects:** colors that change by themselves inside each lamp, without the bridge. Choose a group or single lamps, an effect and a speed; Stop sends the look from before the effect.
   Most of the listed effects were not yet tried with a real lamp; the page says which. A new color or off ends an effect in a FastCon lamp (tried
   with one lamp and one effect). A command with only a brightness seems to end it too and brings back the look from before the effect, but the lamp
@@ -33,12 +34,20 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
   page shows what the add-on started, until the add-on sends something else, at most for a day. It is saved, so a restart of the add-on changes nothing. If you
   end an effect some other way, for example in Home Assistant, the page goes on listing it and says that Home Assistant shows something else. A lamp that
   Home Assistant shows as off since the start stays off when you press Stop. A group may hold a lamp without a light of its own in Home Assistant: nobody knows how that one looked before, so check it after Stop.
-- **Shows:** played by the bridge across the lamps. Play, pause and stop, with the time it has played and about how long it takes. The bridge tells that. Pause needs the
+- **Shows:** played by the bridge across the lamps. Play, pause and stop, with the time it has played and about how long it takes. The bridge tells that. The strip is a drawing of what a show looks like, left to right, with five lamps. Only shows that the add-on knows have one. Pause needs the
   firmware after 0.1.0. Shows from your own scripts can be paused too, while exactly one script and one bridge play and the show began together with the script.
   If the script plays on more bridges and only one of them has that firmware, Pause holds only that one. The script has to wait until the
   bridge says that the show is over, or it goes on without it. Without that firmware there is only Stop, and a length only after
   a show has run once: how long it ran the last time. If you ended it in Home Assistant, that is too short. Stop ends every show that runs, on all bridges. If you have scripts for the shows, the add-on uses those.
-- **Bridges:** one compact card each: online or not, lights, signals, and what needs you. The arrow shows the rest, such as the board and the messages of the link.
+- **Bridges:** one compact card each: online or not, lights, the bars for Wi-Fi and for the link, and what needs you. The arrow shows the rest, such as dBm, firmware and board.
+  Wi-Fi is there only if the bridge has the sensor `wifi_signal`, as in [the examples](../examples). Without it, add this to its YAML (under your `sensor:`, if there is one):
+
+  ```yaml
+  sensor:
+  - platform: wifi_signal
+    name: "WiFi Signal"
+  ```
+
   Under "what needs you" is also what waits for a new flash of the bridge: newer firmware ([Update a bridge](#update-a-bridge)), a new key, or a paired lamp that has no light yet. The hint
   about the lamp stays away as long as any light on any of your bridges has not told its lamp number, so you never see it if a bridge also has a MELK
   light. Lights that can only be switched on and off, such as a status LED, don't count.
@@ -47,7 +56,7 @@ Stuck? See [Something doesn't work](../docs/TROUBLESHOOTING.md).
 - **Networks:** the lamps and keys the add-on keeps. Import them from the BRMesh app, pair one lamp, rename, remove, and
   give a network a new key.
 
-What nobody told Home Assistant reads "Not known yet". The add-on never guesses.
+What nobody told Home Assistant is left out or reads "Not known yet". The add-on never guesses.
 
 ## Add and remove bridges
 
@@ -161,8 +170,8 @@ Two lights of one bridge can't have the same number. If the number you type make
 or by a saved network, the page says which one and asks first.
 A lamp that several bridges reach has a number at each of them. You see and change each one under "bridges reach this lamp".
 
-Signal, last heard and "Confirmed" come from the bridge too (the event `esphome.fastcon_lamp_report`, or older counters). Until a bridge reports a signal,
-the list says so once and leaves the columns out.
+Signal, last heard and "Confirmed" come from the bridge too (the event `esphome.fastcon_lamp_report`, or older counters). They are on
+the lamp's page. Signal and last heard of all lamps are also in the table below the [network map](#network-map).
 
 A lamp's answer is only heard if the bridge listens for it. **A bridge that is not set to listen (`query_listen` is 0, the default) can't hear answers,
 so its silence says nothing about the lamp:** it may work well. The page says "Asked, not known" then. "No answer" is there only if a bridge says that it

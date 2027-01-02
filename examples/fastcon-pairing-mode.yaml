@@ -25,6 +25,11 @@ wifi:
   password: !secret wifi_password
   power_save_mode: none   # keeps BLE and Wi-Fi coexistence reliable
 
+sensor:   # how well the bridge hears your Wi-Fi
+- platform: wifi_signal
+  name: "WiFi Signal"
+  update_interval: 60s
+
 packages:
   fastcon: !include ../packages/fastcon.yaml
   fastcon_lamp_slots: !include ../packages/fastcon_lamp_slots.yaml

@@ -16,6 +16,10 @@ Experimental features that live on unreleased branches are listed once they reac
   `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
 
 ### Added
+- **Add-on: plainer pages.** Lights and Groups show the name, the state, the area, and a warning only if something is wrong. Each show has a film strip
+  instead of a description. A bridge takes one line, with bars for Wi-Fi and the link. The details are on the page of a light and behind the arrow of a bridge.
+  Gone from the lists: signal, last heard, "Confirmed" and the like, sorting and filters by them, and asking several lamps at once.
+- **Examples: the Wi-Fi signal of the bridge** (`wifi_signal`), which the add-on shows. Add it to your own YAML too: see [Bridges](addon/DOCS.md#what-it-does).
 - **Add-on: add and remove lights. Removing from a lamp slot was tested with made-up bridges only.** + on the Lights page pairs or imports; "Remove light"
   is on a light's page. A lamp in a bridge's lamp slot is removed there (`fastcon_slot_remove`): the bridge restarts, nothing is sent to the lamp, and its
   number stays taken. "Add" under "Removed lights" gives it back to the bridge (`fastcon_slot_add`) without a reset, as a new light in Home Assistant. A light of the ESPHome configuration only leaves the add-on. All lights of one lamp go together.

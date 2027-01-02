@@ -217,7 +217,7 @@ class View(unittest.TestCase):
         self.assertEqual({b["name"] for b in self.view["bridges"]}, {"North bridge", "BLE Bridge South"})
 
     def test_nothing_secret_is_told(self):
-        text = json.dumps(self.view)
+        text = re.sub(r"\b\d{13}\b", "", json.dumps(self.view))           # a time may have any digits
         for word in ("SECRET", "4711", "FINGERPRINT", "key ring", "pairing"):
             self.assertNotIn(word, text)
 

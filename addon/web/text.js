@@ -3,8 +3,6 @@
 // Every sentence about what is known, in one place.
 import {hueOf} from "./util.js";
 
-export const NOT_YET = "Not known yet";
-
 export function age(at, now) {
   if (!at) return null;
   const min = Math.floor((now - at) / 60000);
@@ -39,7 +37,7 @@ export const STATUS = {
   answered: ["Answered", "check", "", "The lamp answered."],
   asking: ["Asking", "refresh", "", "Asking the lamp…"],
   no_answer: ["No answer", "ask", "", "No answer. The lamp may still work."],
-  unheard: ["Asked, not known", "ask", "", "Asked. Maybe no bridge listened."],
+  unheard: ["Asked, not known", "ask", "", "Asked. Maybe no bridge listens (query_listen)."],
   sent: ["Sent", "sent", "", "Sent, not confirmed."],
   not_heard: ["Not heard yet", "ask", "", "Not heard since its bridge restarted."],
   unconfirmed: ["", null, "", "Not confirmed by the lamp."],
