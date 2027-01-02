@@ -90,6 +90,41 @@ class BridgeKeys(unittest.TestCase):
         page.wait_for_function("window.again")
         self.assertEqual(page.evaluate("again"), {"networks": [{"name": "Garden", "what": "saved", "lamps": 0}], "unclear": 0, "reserved": 0})
 
+    def test_a_typed_key_that_is_wrong(self):
+        page = self.begin({NORTH: says((1, KEY, []))}, width=360)
+        post = """async ([path, data]) => (await fetch('api/' + path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Lamp-Page': '1'}, body: JSON.stringify(data)})).json()"""
+        page.evaluate("location.hash = '#/import'")
+        page.get_by_label("Choose file").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": json.dumps({
+            "BleDv": [{"addr": 1, "name": "Plum", "type": 43169}]}).encode()})
+        page.get_by_role("textbox", name="Name of the network").fill("Garden")
+        page.get_by_role("button", name="Save", exact=True).click()
+        page.get_by_role("link", name="Show networks").click()
+        network = page.evaluate("fetch('api/state').then(r => r.json()).then(s => s.view.networks[0].id)")
+        page.evaluate(post, ["networks/key-save", {"network": network, "key": OTHER}])
+        button, dialog = page.get_by_role("button", name="Get the key from North bridge"), page.get_by_role("dialog")
+        button.click()
+        expect(dialog.get_by_role("heading", name="Save as")).to_be_visible()             # nobody knows whether the lamp is at this bridge
+        expect(dialog.get_by_role("button", name="A new network")).to_be_visible()
+        self.looks_right(page, "5-perhaps")
+        dialog.get_by_role("button", name="Cancel").click()
+        expect(button).to_be_visible()
+        sure = {"ask": {"key": 1, "several": False, "new": False, "networks": [{"id": network, "name": "Garden", "typed": True}]}}
+        page.route("**/api/networks/bridge-key", lambda route: route.fulfill(json=sure), times=1)
+        button.click()                                                                     # as when this bridge has paired it
+        expect(dialog.get_by_role("heading", name="Garden has another key")).to_be_visible()
+        expect(dialog.get_by_role("button", name="Use the key of this bridge")).to_be_visible()
+        expect(dialog.get_by_role("button", name="A new network")).to_have_count(0)
+        self.looks_right(page, "6-wrong")
+        dialog.get_by_role("button", name="Cancel").click()
+        page.route("**/api/networks/bridge-key", lambda route: route.fulfill(json={"networks": [{"name": "Shed", "what": "saved", "lamps": 0}], "unclear": 0, "reserved": 0, "other": ["Garden"]}), times=1)
+        button.click()
+        expect(page.get_by_text("Already saved: Shed. Garden has another key", exact=True)).to_be_visible()
+        button.click()
+        dialog.get_by_role("button", name="Garden Replaces its key").click()
+        expect(page.get_by_text("Key saved: Garden.")).to_be_visible()
+        expect(button).to_have_count(0)
+        self.assertEqual(page.evaluate(post, ["networks/key", {"network": network}])["key"], KEY)
+
     def test_a_removed_lamp_stays_away(self):
         page = self.begin({SOUTH: says((1, KEY, []))})
         page.get_by_role("button", name="Get the key from BLE Bridge South").click()

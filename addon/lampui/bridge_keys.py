@@ -63,7 +63,10 @@ class BridgeKeys:
         networks, said = self.hub.networks, self.hub.store["keyed"].get(bridge)
         if said and any(a and b and a != b for a, b in zip(said["firmware"], self._firmware(bridge))):
             return False                         # flashed since then, maybe with another key
-        mine = [networks.get(i) for i in said["networks"]] if said else [n for n in networks.all() if self._of(n, {bridge})]
+        near = [n for n in networks.all() if self._of(n, {bridge})]
+        if any(n.id in self.hub.store["typed"] for n in near):
+            return False                         # a typed key can be wrong
+        mine = [networks.get(i) for i in said["networks"]] if said else near
         return bool(mine) and all(n and n.key for n in mine) and not self._missing(bridge, mine) - set(said["left"] if said else ())
 
     def _firmware(self, bridge):
@@ -108,7 +111,8 @@ class BridgeKeys:
             self.permit = None
 
     async def take(self, bridge, chosen):
-        """Saves the keys of this bridge. chosen: {key number: ID of a network without a key, or None for a new one}, the answers to what was asked before.
+        """Saves the keys of this bridge. chosen: {key number: ID of a network without a key or with a typed one, or None for a new one}, the answers
+        to what was asked before.
         Returns {"ask": ...} if the user has to say which network a key belongs to. Then nothing is saved."""
         if self.lock.locked():
             raise Problem("A bridge is being asked already.")
@@ -146,6 +150,9 @@ class BridgeKeys:
         trial, unclear, reserved = networks.trial(), set(), set()
         done = [self._put(trial, before, bridge, told, key, len(keys) > 1, unclear, reserved) for key in keys]
         networks.take_over(trial)
+        for n in {n.id for t, _ in told.values() for k in t if (n := networks.by_key(k.key))} & set(hub.store["typed"]):
+            del hub.store["typed"][n]
+            hub.store.dirty = True
         for b, (some, _) in told.items():
             mine = [networks.by_key(k.key) for k in some]
             if mine and all(mine):
@@ -154,7 +161,8 @@ class BridgeKeys:
         LOG.info("a bridge told its keys: %d networks were added, %d got their key, %d lamps were added", *(sum(d["what"] == w for d in done) for w in ("new", "filled")),
                  sum(d["lamps"] for d in done))
         unclear |= self._missing(bridge, [networks.by_key(k.key) for k in keys]) - reserved         # the bridge did not say which key these are on
-        return {"networks": done, "unclear": len(unclear), "reserved": len(reserved)}
+        other = [n.name for n in networks.all() if n.id in hub.store["typed"] and self._of(n, {bridge})]           # typed, and not a key of this bridge
+        return {"networks": done, "unclear": len(unclear), "reserved": len(reserved), **({"other": other} if other else {})}
 
     @staticmethod
     def _near(bridge, told):
@@ -185,7 +193,9 @@ class BridgeKeys:
             else:
                 new.append(lamp)
         if there:
-            what = "saved" if there.key else "filled"
+            what = "saved" if there.key == key.key else "filled"
+            if there.key and what == "filled":                           # a typed one: the user chose this
+                networks.correct_key(there.id, key.key)
             if new or not there.key:
                 networks.merge(there.id, key.key, new)
             return {"name": there.name, "what": what, "lamps": len(new)}
@@ -199,10 +209,12 @@ class BridgeKeys:
 
     def _homes(self, bridge, near, told, new, chosen):
         """({key number: ID of the saved network without a key that it belongs to, or None for a new one}, what to ask the user or None).
+        A network with a typed key that no bridge here has counts as one without, but its key is never replaced without asking.
         Sure is only: the network has a lamp that this bridge has paired, or a linked one with the same keys (near), none of another bridge, and the
         bridge has one key or uses one for all of these lamps."""
         networks, keys, there = self.hub.networks, told[bridge][0], self.hub.there()
-        empty = [n for n in networks.all() if not n.key]
+        typed = {n.id for n in networks.all() if n.key and n.id in self.hub.store["typed"]} - {n.id for t, _ in told.values() for k in t if (n := networks.by_key(k.key))}
+        empty = [n for n in networks.all() if not n.key or n.id in typed]
         mine, fits = [n for n in empty if self._of(n, near)], {k.number: [] for k in new}
         named, unclear = {k.key: {n for b in near for x in told[b][0] if x.key == k.key for n in x.lamps} for k in keys}, []
         for network in mine:
@@ -219,13 +231,15 @@ class BridgeKeys:
         homes = {}
         for key in new:
             sure = fits[key.number]
-            left = [n for n in (sure or [*unclear, *strays]) if n.id not in homes.values()]
-            if len(sure) == 1 or not left:
+            lamps = {l.number for l in self._lamps(told, key.key)}
+            left = [n for n in (sure or [*unclear, *strays]) if n.id not in homes.values() and (n not in strays or n.id not in typed or any(x in lamps for x, _ in self.hub.pairing.entries(n)))]
+            one = len(sure) == 1                 # then a new network would have the same lamps
+            if one and sure[0].id not in typed or not left:
                 homes[key.number] = sure[0].id if sure else None
-            elif key.number in chosen and chosen[key.number] in {None, *(n.id for n in left)}:
+            elif key.number in chosen and chosen[key.number] in {*(() if one else (None,)), *(n.id for n in left)}:
                 homes[key.number] = chosen[key.number]
             else:
-                return homes, {"key": key.number, "several": len(new) > 1, "networks": [{"id": n.id, "name": n.name} for n in left]}
+                return homes, {"key": key.number, "several": len(new) > 1, "new": not one, "networks": [{"id": n.id, "name": n.name, "typed": n.id in typed} for n in left]}
         return homes, None
 
     def _name(self, networks, bridge, number):

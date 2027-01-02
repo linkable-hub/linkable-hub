@@ -109,8 +109,11 @@ Experimental features that live on unreleased branches are listed once they reac
 ### Fixed
 - **FastCon: lights of lamp slots stopped after a key change, once the bridge was flashed with the new key** (since 0.2.0-beta.1). The key got the number
   of the YAML (1), while the lamps were still on its old number (2), so the bridge blocked their lights: "its key 2 is not stored". Now a key that the bridge
-  has already keeps its number. Also, a lamp slot that had not moved yet was sent commands under the new key; now it sends nothing. Tested with host tests
+  has already keeps its number. Also, a lamp slot that had not moved yet was sent commands under the new key; now it sends nothing, and neither
+  does one whose bridge was never told that the lamp moved, until its key is assigned. Tested with host tests
   only. A bridge that already has this needs `fastcon_set_light_kvno` once, see [Where the keys are](addon/DOCS.md#change-the-key).
+- **Add-on: a wrongly typed key went unnoticed.** "Get the key from …" stays on the Networks page until a bridge has told the same key. If the bridge has
+  another one, the page names the network and replaces its key only if you choose that. Keys typed before this version don't count as typed.
 - **Listening is no longer shown as pairing.** With linked bridges, "FastCon pairing" went `on` every minute, and the add-on said that the
   bridge was pairing already. The sensor now says `on` for pairing only. With older firmware the add-on tells them apart by the counts; after a
   restart or a lost connection it can still say "pairing" until that listen ends.

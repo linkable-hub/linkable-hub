@@ -661,7 +661,9 @@ class Requests(test_addon.Web):
                 self.assertNotIn(KEY2.hex(), (await answer.text()).lower())
             self.assertEqual((networks.get(shed).key, networks.get(self.garden).key), (None, KEY))
             self.assertEqual((await self.post(client, "networks/key-save", good)).status, 200)
-            self.assertEqual(networks.get(shed).key, KEY2)
+            self.assertEqual((networks.get(shed).key, self.hub.store["typed"]), (KEY2, {shed: 1}))
+            self.hub.store["typed"].clear()                                                                     # a bridge has confirmed it
+            self.assertEqual(((await self.post(client, "networks/key-save", good)).status, self.hub.store["typed"]), (200, {}))
             self.assertEqual((await self.post(client, "networks/key-save", {**good, "key": "11223344"})).status, 400)        # never typed over
             networks.new_key(self.garden)
             new = networks.get(self.garden).change.key.hex()

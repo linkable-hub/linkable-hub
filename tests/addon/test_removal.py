@@ -696,6 +696,17 @@ class BackInItsLampSlot(Base):
                 hub.removal.free(SLOT)
                 self.assertEqual(self.rows(hub), [])
 
+    async def test_its_bridge_took_no_part_in_the_change_and_is_flashed(self):
+        """Its old key had the number that the new one has now. Sent to the bridge, the lamp would never answer."""
+        for bridge, want in ((NORTH, None), (SOUTH, 1)):
+            hub = await self.gone()
+            self.assertEqual(hub.store["removed"][SLOT]["slot"]["key"], 1)
+            hub.store.dirty = False
+            hub.removal.flashed(bridge, None)
+            self.assertEqual((hub.store["removed"][SLOT]["slot"]["key"], hub.store.dirty), (want, want is None))
+        hub.removal.flashed(NORTH, None)
+        await self.refused(hub, "no longer has this lamp's key")
+
     async def test_what_the_bridge_refuses(self):
         hub = await self.gone()
         for text, word in (('light 30 is "Shed"', "Number 30 is another"), ("light 30: a light in the bridge's YAML has this light ID", "Number 30 is another"), ("key 1 is not stored", "no longer has"),

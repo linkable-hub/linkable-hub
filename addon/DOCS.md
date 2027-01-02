@@ -325,6 +325,7 @@ If you set up a bridge in ESPHome, its key is in the bridge already. **Get the k
 
 - A saved network has that key: it gets the lamps it does not have yet.
 - A saved network of this bridge has no key: it gets this one, and the lamps it does not have yet. If it isn't clear which network that is, the page asks.
+- You typed the key of a saved network of this bridge, and it is another one: the page says so, and replaces it only if you choose that.
 - Else there is a new network with the bridge's name and the lamps the add-on knows from its lights. A linked bridge with the same key adds its lamps to it.
 - The bridge has several keys: each gets its own network. A lamp whose key the bridge does not know is left out.
 
@@ -334,7 +335,7 @@ If the add-on can't tell whether a bridge has the old key or that of another net
 and tap "Done" for that bridge. Don't replace its key.
 
 Nothing is sent to a lamp. The add-on asks only when you tap, and not while a key is being changed or this bridge pairs or is being updated.
-The button is gone once the key and the lamps are saved. It comes back when the bridge has new lamps or was flashed: the key may be another one then.
+The button is gone once the key and the lamps are saved; a typed key counts only when a bridge has told the same one. It comes back when the bridge has new lamps or was flashed: the key may be another one then.
 
 Anyone who can call ESPHome actions in Home Assistant can read the key this way, with or without this add-on: treat it like the Wi-Fi password in a
 router's settings. Set an [API encryption key](https://esphome.io/components/api/) in ESPHome, or the key is readable on your network when it is asked for.
@@ -509,9 +510,10 @@ already stay on it. This means:
 - The add-on can't edit `secrets.yaml`, so it reminds you until you say that the bridge is flashed. The line is called `fastcon_mesh_key` as in our examples;
   yours may have another name. `mesh_key_kvno` can stay as it is.
 - **Do lights of lamp slots no longer work after that flash?** That was an error in the firmware up to 0.2.0-beta.6. Its lamp slot sensor then says
-  "light 30: its key 2 is not stored". New firmware prevents it, but can't repair it: the bridge no longer knows which key 2 was. If that lamp had moved to the
-  new key, call the bridge's action `fastcon_set_light_kvno` in Home Assistant with `light_ids: [30]` and `kvno: 1` (your `mesh_key_kvno`). The light and its
-  history stay. Don't do it for a lamp that had not moved. Do it before you change the key again: a new key can get the number 2. This was tested in simulation only.
+  "light 30: its key 2 is not stored". New firmware prevents it, but can't repair it: the bridge no longer knows which key 2 was. With new firmware it can say
+  "its key 1 is not stored": then the bridge was never told that this lamp moved. If that lamp had moved to the new key, call the bridge's action
+  `fastcon_set_light_kvno` in Home Assistant with `light_ids: [30]` and, as `kvno`, the first number after `keys=` in the bridge's sensor "FastCon key ring", for
+  example 2 for `active=2 keys=2 lights=…`. The light and its history stay. Don't do it for a lamp that had not moved. Do it before you change the key again: a new key can get the missing number. This was tested in simulation only.
 
 **Home Assistant's history keeps the actions that are sent, and the keys are in them.** A key reaches a bridge through an action, and Home Assistant's
 recorder writes every action into its database and its backups. To keep the keys out, add this to `configuration.yaml` and restart Home Assistant **before**

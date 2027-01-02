@@ -1362,7 +1362,7 @@ class Rest(unittest.TestCase):
                 "ground": {"light.a": {"lat": -40.5, "lon": 180}}, "moved": {"d": 5}, "imagery": {"source": {"preset": "usgs"}}, "lengths": {"d/main": 70},
                 "removed": {"light:light.a": {"of": "light.a", "name": "A", "bridge": "B", "uid": None}, "slot:d/5": {"of": "light.b", "name": "", "bridge": "B", "uid": "x"}},
                 "later": {"w": {"mac": "be284a000001", "node": "p", "lights": {"later:w/light.a": ["id", "0", "a"], "later:w/light.b": None}}},
-                "keyed": {"d": {"networks": ["0123abcd", "89ef4567"], "firmware": ["2026.12.3 (x)", None], "left": [5]}}}
+                "keyed": {"d": {"networks": ["0123abcd", "89ef4567"], "firmware": ["2026.12.3 (x)", None], "left": [5]}}, "typed": {"0123abcd": 1}}
         store = Store()
         store.load(copy.deepcopy(good))
         self.assertEqual(store.data, good)                                       # nothing good is lost
@@ -1387,7 +1387,7 @@ class Rest(unittest.TestCase):
                "same": [None, True, "maybe", {}], "pins": [None, -1, "now", True], "earlier": [None, -1, "now", {}], "places": [None, 5, {}, {"x": .5}, {"x": 1.1, "y": 0}, {"x": True, "y": 0}, {"x": .5, "y": .5, "z": 0}], "chosen": [None, -1, "now", {}],
                "ground": [None, {}, {"lat": 1}, {"lat": 86, "lon": 0}, {"lat": 0, "lon": 181}, {"lat": True, "lon": 0}, {"lat": "1", "lon": 0}, {"lat": float("nan"), "lon": 0}, {"lat": 0, "lon": 0, "z": 0}],
                "moved": [None, -1, "now", {}], "imagery": [None, "usgs", {}, {"preset": "none"}, {"preset": []}, {"url": "https://a.example/", "credit": "x"}, {"url": 5, "credit": "x"}],
-               "lengths": [None, 0, "70", 7.5, True], "keyed": [None, "", 5, {}, *({"networks": ["0123abcd"], "firmware": [None, None], "left": [], **odd} for odd in (
+               "lengths": [None, 0, "70", 7.5, True], "typed": [None, 0, 2, True, "1", {}], "keyed": [None, "", 5, {}, *({"networks": ["0123abcd"], "firmware": [None, None], "left": [], **odd} for odd in (
                    {"networks": []}, {"networks": "0123abcd"}, {"networks": ["0123ABCD"]}, {"networks": ["0123abcd\n"]}, {"networks": ["0123abcd"] * 5}, {"firmware": []}, {"firmware": [5, None]},
                    {"left": [0]}, {"left": None}, {"x": []}))]}
         for key, values in odd.items():

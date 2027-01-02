@@ -330,7 +330,8 @@ class StartOver:
     def _other_key(self, bridge, networks):
         """Whether a key number of this bridge can stand for another key than when the file was made. networks: those of the file."""
         near, entries = {bridge, *(self.hub.near(bridge) or ())}, self.hub.pairing.entries
-        mine = [n for n in networks if any(x.bridge in near for _, x in entries(n))] or networks         # nobody knows which one it is: then any
+        # An imported lamp can be at any bridge. Nobody knows which network it is: then any.
+        mine = [n for n in networks if any(x.bridge is None or x.bridge in near for _, x in entries(n))] or networks
         return any((here := self.hub.networks.get(n.id)) and (here.key, here.flash.get(bridge)) != (n.key, n.flash.get(bridge)) for n in mine if n.key)
 
     def _put_numbers(self, wanted, before):

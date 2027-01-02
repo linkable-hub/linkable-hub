@@ -254,9 +254,16 @@ class Removal:
 
     def flashed(self, bridge, number):
         """The user has flashed the bridge with the new key, which had this number there until then. Alone in the bridge, it still has it, or with firmware
-        up to 0.2.0-beta.6, another mesh_key_kvno or an erased flash the number of the configuration."""
+        up to 0.2.0-beta.6, another mesh_key_kvno or an erased flash the number of the configuration.
+        number None: the bridge had only the old key, as far as anybody knows. With any firmware the new one can have the old one's number then."""
+        if number is None:
+            for key, entry in self.hub.store["removed"].items():
+                if "slot" in entry and place(key)[0] == bridge and entry["slot"]["key"] is not None:
+                    entry["slot"] = {**entry["slot"], "key": None}
+                    self.hub.store.dirty = True
+            return
         ring = self.hub.there().key_ring(bridge) if bridge in self.hub.there().bridges else None
-        if number and ring and len(ring["keys"]) == 1:
+        if ring and len(ring["keys"]) == 1:
             for key, entry in self.hub.store["removed"].items():
                 if "slot" in entry and place(key)[0] == bridge and entry["slot"]["key"] == number != ring["keys"][0]:
                     entry["slot"] = {**entry["slot"], "key": ring["keys"][0]}

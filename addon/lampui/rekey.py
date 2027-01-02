@@ -709,6 +709,8 @@ class Rekey:
         network = self._changing(network_id, ending=True)
         if left:
             return left
+        if self.hub.store["typed"].pop(network_id, None):        # the bridges have proved that they have it
+            self.hub.store.dirty = True
         if network.change.back:
             self.hub.networks.drop_change(network_id)
         else:                                # their configuration still has the old key

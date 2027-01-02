@@ -511,7 +511,6 @@ class Whole(Case):
                     with mock.patch.object(hub.world, "key_ring", return_value={"active": keys[0], "keys": list(keys), "lights": None}):
                         hub.removal.flashed(SOUTH, new)
                         self.assertEqual(now(), [new, None])
-                        hub.removal.flashed(NORTH, None)
                         hub.removal.flashed(NORTH, new)
                     self.assertEqual(now(), [want, None], keys)
             await hub.stop()
@@ -2275,7 +2274,9 @@ class Requests(Case):
         await self.ask(client, "rekey/leave-out", **network, bridge=SOUTH)
         self.assertEqual(self.page["bridges"][1]["status"], "out")
         await self.ask(client, "rekey/finish", 400, **network, give_up=[])
+        hub.store["typed"][self.id] = 1                                       # the old key was typed: the bridges have it, as the change has shown
         self.assertEqual((await self.ask(client, "rekey/finish", **network, give_up=[3]))[1], {"left": []})
+        self.assertEqual(hub.store["typed"], {})
         answer, file = await self.ask(client, "rekey/secret", **network)
         self.assertIn(f'\nfastcon_mesh_key: "{new}"\n', file["text"])
         self.assertEqual(answer.headers["Cache-Control"], "no-store")
