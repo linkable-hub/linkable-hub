@@ -45,7 +45,7 @@ export function showsPage({view, now, act, starting}) {
     const button = (kind, name, text, does, props) => h("button", {type: "button", class: kind, k: `${name}-${s.id}`, "aria-label": props?.label || `${text} ${s.name}`,
       onclick: () => early(name) || does(), title: text, disabled: props?.disabled}, icon(name === "resume" ? "play" : name), props?.words && text);
     return h("li", null, card({class: `card show ${runs ? "playing" : ""}`}, h("div", null, h("h2", {title: s.text}, s.name),
-      !s.usable && !runs && h("p", {class: "quiet"}, "Not available in Home Assistant"),
+      !s.usable && !runs && h("p", {class: "quiet"}, s.why === "nokey" ? "No network" : "Not available in Home Assistant"),
       line.textContent && line),
     runs ? h("span", {class: "run"},
       s.canPause && (s.pausedAt ? button("tonal", "resume", "Resume", () => act.resume(s.id)) : button("tonal", "pause", "Pause", () => act.pause(s.id))),

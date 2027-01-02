@@ -187,7 +187,7 @@ class Browser(unittest.TestCase):
         unittest.TestCase.run(self, result)
         if len(result.failures) + len(result.errors) > bad:
             for line in self.network_changed:
-                print(f"{self.id()}: {line}", flush=True)
+                print(f"{unittest.TestCase.id(self)}: {line}", flush=True)
         return result
 
     def tearDown(self):

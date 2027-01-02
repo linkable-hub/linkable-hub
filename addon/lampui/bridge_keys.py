@@ -17,7 +17,7 @@ import aiohttp
 from . import brmesh
 from .calls import GET_KEYS, Call, NotReady
 from .networks import MAX_NAME, Lamp, NotSaved
-from .pairing import ACTIVE, Problem
+from .pairing import ACTIVE, NO_KEY, Problem
 from .world import FIRMWARE
 
 LOG = logging.getLogger("lampui.bridge_keys")
@@ -56,7 +56,7 @@ class BridgeKeys:
     def view(self):
         """The bridges to offer this for. As far as the add-on knows: only the bridge itself can tell which key it has."""
         there = self.hub.there()
-        return [] if self.hub.networks.locked else sorted(({"id": b, "name": there.bridge_name(b)} for b in there.bridges if self.can(b) and not self._known(b)), key=lambda b: b["name"].lower())
+        return [] if self.hub.networks.locked else sorted(({"id": b, "name": there.bridge_name(b)} for b in there.bridges if self.can(b) and not there.no_key(b) and not self._known(b)), key=lambda b: b["name"].lower())
 
     def _known(self, bridge):
         """Whether the saved networks have the keys and the lamps of this bridge: the bridge said so, or has paired a lamp of one with a key."""
@@ -89,8 +89,15 @@ class BridgeKeys:
             raise Problem("This bridge isn't connected.")
         if there.online(bridge) is not True:
             raise Problem("This bridge is offline.")
+        if there.no_key(bridge):
+            raise Problem(NO_KEY)
         if not self.can(bridge):
             raise Problem("This bridge can't tell its key. Update its firmware.")
+        self.check_quiet(bridge)
+
+    def check_quiet(self, bridge):
+        """Raises why the keys of this bridge are left alone right now. Also for first_key.py."""
+        hub, there = self.hub, self.hub.there()
         hub.networks.settle()
         if hub.networks.locked:
             raise NotSaved(hub.networks.locked)
@@ -101,6 +108,25 @@ class BridgeKeys:
         near, session, pending = {bridge, *hub.pairing._reach(bridge)}, hub.pairing.session, hub.networks.pending
         if session and session.state in ACTIVE and session.bridge in near or pending and pending.bridge in near or any(b in there.bridges and hub.pairing._pairs_lamps(b) for b in near):
             raise Problem("This bridge is searching or pairing. Stop that first.")
+
+    async def ask(self, bridge):
+        """What read() makes of the bridge's answer, for first_key.py."""
+        if self.lock.locked():
+            raise Problem("A bridge is being asked already.")
+        async with self.lock:
+            return await self._ask(bridge)
+
+    def new_name(self):
+        """For a new network that begins with a bridge: not that bridge's name, because others join it."""
+        taken = {n.name.lower() for n in self.hub.networks.all()}
+        return next(name for again in count(1) if (name := "Home" if again == 1 else f"Home {again}").lower() not in taken)
+
+    def know(self, bridge, keys):
+        """The bridge has told these keys, and all of them are saved."""
+        mine = [self.hub.networks.by_key(k.key) for k in keys]
+        if mine and all(mine):
+            self.hub.store["keyed"][bridge] = {"networks": [n.id for n in mine], "firmware": self._firmware(bridge), "left": sorted(self._missing(bridge, mine))}
+            self.hub.store.dirty = True
 
     async def _ask(self, bridge):
         prefix = self.hub.there().prefix[bridge]
@@ -154,10 +180,7 @@ class BridgeKeys:
             del hub.store["typed"][n]
             hub.store.dirty = True
         for b, (some, _) in told.items():
-            mine = [networks.by_key(k.key) for k in some]
-            if mine and all(mine):
-                hub.store["keyed"][b] = {"networks": [n.id for n in mine], "firmware": self._firmware(b), "left": sorted(self._missing(b, mine))}
-                hub.store.dirty = True
+            self.know(b, some)
         LOG.info("a bridge told its keys: %d networks were added, %d got their key, %d lamps were added", *(sum(d["what"] == w for d in done) for w in ("new", "filled")),
                  sum(d["lamps"] for d in done))
         unclear |= self._missing(bridge, [networks.by_key(k.key) for k in keys]) - reserved         # the bridge did not say which key these are on

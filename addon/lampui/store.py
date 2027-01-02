@@ -14,6 +14,8 @@ from .effects import PRESETS, SPEED_MAX
 LOG = logging.getLogger("lampui.store")
 EMPTY = {"bridges": {},          # which bridges the page shows: "added", "removed", or "waiting": in an imported config and not seen since (start_over.py). Empty: nobody has decided yet, so all of them
          "keyed": {},                 # bridge -> what it said when it was asked for its keys (bridge_keys.py): the IDs of the networks with these keys, its firmware then, and lamps left out
+         "first": {},                 # bridge -> the network whose key was the bridge's first one, from here (first_key.py), whether the bridge surely has it, which
+                                      # network it is leaving for that ("old"), and which of these were made here ("made")
          "typed": {},                 # networks (ID) whose key the user typed, until a bridge has told the same one
          "order": [], "numbers": {}, "kinds": {}, "prefixes": {}, "partners": {}, "stats": {}, "info": {}, "replies": {}, "asked": {},
          "reports": {}, "earlier": {}, "entities": {}, "running": {}, "bluetooth": {},
@@ -141,7 +143,14 @@ def _keyed(value):
         and all(_whole(n, 1, 255) for n in value["left"])
 
 
-ENTRY = {"bridges": lambda v: v in ("added", "waiting", "removed"), "keyed": _keyed, "typed": lambda v: type(v) is int and v == 1, "numbers": lambda v: _whole(v, 1, 255), "kinds": lambda v: v in ("lamp", "group"), "prefixes": _text, "partners": _text, "stats": _stats, "info": _info,
+def _first(value):
+    def network(v):
+        return type(v) is str and re.fullmatch(r"[0-9a-f]{8}", v) is not None
+    return (type(value) is dict and {"network", "has"} <= value.keys() <= {"network", "has", "made", "old"} and network(value["network"]) and type(value["has"]) is bool
+            and ("old" not in value or network(value["old"]) and not value["has"]) and type(value.get("made", [])) is list and all(map(network, value.get("made", []))))
+
+
+ENTRY = {"first": _first, "bridges": lambda v: v in ("added", "waiting", "removed"), "keyed": _keyed, "typed": lambda v: type(v) is int and v == 1, "numbers": lambda v: _whole(v, 1, 255), "kinds": lambda v: v in ("lamp", "group"), "prefixes": _text, "partners": _text, "stats": _stats, "info": _info,
          "replies": lambda v: _look(v) and len(v) == 4, "asked": _look, "reports": _report, "earlier": _time, "entities": good_entity,
          "running": _running, "lengths": lambda v: _whole(v, 1, 86_400), "bluetooth": _text, "same": lambda v: v in ("same", "not"), "pins": _time, "chosen": _time, "places": good_place,
          "ground": good_spot, "moved": _time, "imagery": imagery.good_source, "removed": _removed, "later": _later}

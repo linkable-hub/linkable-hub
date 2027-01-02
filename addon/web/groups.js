@@ -53,7 +53,7 @@ export function groupPage(ctx, group, back = "#/groups") {
   const {view, act, hold} = ctx, fact = facts(group, view, act);
   return {top: topBar(group.name, {back}), body: h("div", {class: "page"},
     nowCard(ctx, group, {chips: [confirmed(view, group)], ask: "Ask its lamps", identify: "Identify (they blink)"}),
-    controls([group.id], group.modes, group.shown, {act, hold}),
+    group.reach !== "nokey" && controls([group.id], group.modes, group.shown, {act, hold}),
     card(null, h("h2", null, "Its lamps"), members(view, group)),
     card(null, h("h2", null, "What this light is"), rows([fact.kind, fact.area, senderRow(group, ctx)])))};
 }

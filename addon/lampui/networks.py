@@ -525,6 +525,17 @@ class Networks:
         self._save({**self._networks, new.id: new}, self.pending)
         return new.id
 
+    def _fresh_key(self):
+        """A random key that no saved network has or had."""
+        used = {k for n in self.all() for k in n.keys} | {bytes(4)}         # the bridge refuses 00000000
+        while (key := secrets.token_bytes(4)) in used:
+            pass
+        return key
+
+    def make(self, name):
+        """A new network with a new key, for lamps that are in none yet. It is saved here before any bridge gets it. Returns its ID."""
+        return self.add(name, self._fresh_key())
+
     def keep_key(self, key, name="", network_id=None):
         """Saves a key that somebody has without the lamps: the user typed it, or a bridge told it. For this network, if it has none, or for a new one
         with this name, whose lamps can be added later. Returns the ID of the network; if one has this key already, that one. Never replaces a key."""
@@ -682,10 +693,7 @@ class Networks:
             raise NotSaved("The key of this network is not saved.")
         if network.change:
             raise NotSaved("The key is being changed already.")
-        used = {k for n in self.all() for k in n.keys} | {bytes(4)}         # the bridge refuses 00000000
-        while (key := secrets.token_bytes(4)) in used:
-            pass
-        self._change(network, change=Change(key, int(time.time() * 1000)))
+        self._change(network, change=Change(self._fresh_key(), int(time.time() * 1000)))
 
     def set_change(self, network_id, **what):
         """What rekey.py found out or did."""

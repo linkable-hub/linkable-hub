@@ -1755,7 +1755,7 @@ class Secrets(Case):
             texts = [support.collect(hub, time.time() - 3600, time.time() + 1, True)()[0]]
             await hub.rekey.finish(self.id, [3, 4])
         self.secret(*views, events, *texts, *log.output)
-        self.assertIn("got another key", texts[0])
+        self.assertIn("got a key", texts[0])
         with self.subTest("the bundle knows both keys"):
             hub.networks.new_key(self.id)
             text = support.collect(hub, time.time() - 3600, time.time() + 1, True)()[0]

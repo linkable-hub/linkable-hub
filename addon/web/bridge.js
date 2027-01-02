@@ -8,6 +8,7 @@ import {removeBridge} from "./add.js";
 import {chooseArea} from "./areas.js";
 import {CHOOSE, bridgeHref, summary, todo} from "./bridges.js";
 import {modeRow} from "./offers.js";
+import {networkRow} from "./setup.js";
 import {updateHref} from "./update.js";
 
 const FEW = 6;               // so many lights are shown at once, more behind the arrow
@@ -15,14 +16,15 @@ const dbm = value => Number.isFinite(value) ? `${Math.round(value)} dBm` : null;
 const day = at => at ? new Date(at).toLocaleString("en-US", {dateStyle: "medium", timeStyle: "short"}) : null;
 const folded = (about, title, body) => card({class: "card folded"}, h("div", {class: "head"}, h("h2", null, title), about.button), about.shown && h("div", {class: "part", id: about.id}, body));
 
-function settings(b, {view, act}) {
+function settings(b, ctx) {
+  const {view, act} = ctx;
   const offers = view.offers?.find(o => o.bridge === b.id), problem = view.installs?.[b.id]?.problem;
   const saved = (path, data) => act.call(path, {bridge: b.id, ...data}).then(done => done && toast("Saved in Home Assistant."));
   return card({class: "card settings"}, h("p", {class: "line quiet"}, summary(b, true)),
     b.bluetooth && h("p", {class: "quiet"}, "Bluetooth of the Home Assistant computer"),
     rows([!b.bluetooth && ["Name", b.name, iconButton("edit", "Set name", () => askText("Name", b.name, b.original, name => saved("bridges/name", {name: name || null})))],
       ["Area", b.area || "No area", iconButton("edit", "Set area", () => chooseArea(view, [null, "No area"], b.areaId, area => saved("bridges/area", {area})))],
-      offers && modeRow(offers, act)]),
+      networkRow(b, ctx), offers && modeRow(offers, act)]),
     b.restart && [h("div", {class: "links"}, h("button", {type: "button", class: "plain", k: "restart", disabled: Boolean(problem) || !b.online, onclick: () => confirmFirst(`Restart ${b.name}?`,
       ["Its lamps don't react for about a minute."], "Restart", () => act.call("bridges/restart", {bridge: b.id}).then(done => done && toast(`${b.name} restarts.`)))}, icon("refresh"), "Restart")),
     problem && b.online && h("p", {class: "quiet"}, problem)]);
@@ -68,7 +70,7 @@ function details(b, {now, render}) {
 export function bridgePage(ctx, id) {
   const {view, go} = ctx, b = view.bridges.find(x => x.id === id), top = topBar(b ? b.name : "Bridge", {back: "#/bridges", name: true});
   if (!b) return {top, body: h("p", {class: "empty"}, "This bridge is gone")};
-  const now = [...todo(b, view.install, true), actions(b, ctx)].filter(Boolean);
+  const now = [...todo(b, ctx, true), actions(b, ctx)].filter(Boolean);
   return {top, body: h("div", {class: "page one-bridge"},
     now.length > 0 && h("div", {class: "todos"}, now), settings(b, ctx), lights(b, ctx), link(b), firmware(b), !b.bluetooth && details(b, ctx),
     h("div", {class: "links"}, removeBridge(b, ctx, () => go("#/bridges"))))};

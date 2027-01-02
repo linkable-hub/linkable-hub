@@ -134,10 +134,10 @@ export function nowCard({now, act, render}, lamp, {chips, ask, identify, more, o
   const verb = (k, sign, text, label, go) => h("button", {type: "button", class: "plain", k, "aria-label": label, onclick: go}, icon(sign), text);
   const known = [...chips || [], ...reach(lamp, now)].filter(Boolean);
   return card({class: "card now"}, h("div", {class: "sum"}, badge(lamp, "normal"), h("b", null, lamp.reach === "ok" && !lamp.effect ? look(lamp.shown, true) || "State not known" : stateText(lamp)),
-    power(switched(lamp), change => act.light([lamp.id], change))),
+    power(switched(lamp), change => act.light([lamp.id], change), {off: lamp.reach === "nokey"})),
   said && h("p", {class: `status ${said[2]}`}, said[1] && icon(said[1]), h("span", null, said[0])),
   lamp.reach === "ok" && effectNote(lamp, act),
-  lamp.askProblem && h("p", {class: "quiet"}, ASK_PROBLEM[lamp.askProblem]),
+  ASK_PROBLEM[lamp.askProblem] && h("p", {class: "quiet"}, ASK_PROBLEM[lamp.askProblem]),
   known.length > 0 && h("p", {class: "line quiet"}, known),
   h("div", {class: "verbs"}, !lamp.askProblem && [verb("ask", "refresh", ask, null, () => act.ask([lamp.id])),
     !lamp.bluetooth && verb("identify", "eye", "Identify", identify, () => act.identify([lamp.id]))], about && about.button),
@@ -228,7 +228,7 @@ export function lampPage(ctx, asked, back = "#/lights") {
 
   return {top: topBar(lamp.name, {back}), body: h("div", {class: "page"},
     nowCard(ctx, lamp, {ask: "Ask lamp", identify: "Identify (blinks)", more, open: lamp.status === "different" && !lamp.effect}),
-    controls([id], modes, lamp.shown, {act, hold}), several && waysCard(ctx, lamp), what, savedCard(view, act, lamp), !several && signalCard(ctx, lamp),
+    lamp.reach !== "nokey" && controls([id], modes, lamp.shown, {act, hold}), several && waysCard(ctx, lamp), what, savedCard(view, act, lamp), !several && signalCard(ctx, lamp),
     removeLight(lamp, ctx, () => go(back)))};
 }
 

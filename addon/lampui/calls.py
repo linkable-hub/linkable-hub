@@ -6,6 +6,8 @@ What is not described here cannot be sent: no raw frames, no stored lamp setting
 Pairing is there for one lamp at a time: the one the user has confirmed (Allowed.pair), never "any lamp". With force only for a lamp that
 gets the new key of its network and keeps its number (Allowed.force).
 Keys of a bridge change only while the user changes the key of a network: each such call must be the one that rekey.py is making (Allowed.key).
+Two more: a bridge that says it has no key gets its first one when the user sets it up (Allowed.first): fastcon_set_key, as number 1, and nothing else.
+And while none of its lamps is paired, the user can choose another network: then it gets that key, and loses the first one (Allowed.other).
 A button is pressed only to restart a bridge, and only the one that the user is restarting right now (Allowed.restart).
 No call gets an answer, but one: GET_KEYS, which goes through check_ask() and only for the bridge that the user is asking right now (Allowed.ask).
 """
@@ -49,12 +51,15 @@ class Allowed:
     effects: frozenset = frozenset()     # (light, effect) for every effect a light offers itself
     areas: frozenset = frozenset()       # Home Assistant's own areas
     pair: tuple | None = None            # (action name prefix, lamp number, device ID) that may be paired right now
+    pair_name: str | None = None         # the name that this lamp gets in a lamp slot. None: it may not be paired into one
     force: bool = False                  # that lamp keeps its number, which the bridge has with another key
     offer: tuple | None = None           # (action name prefix, device ID) of the offered lamp the user has just answered
     slot: tuple | None = None            # (action name prefix, lamp number) of the lamp that the user has just removed
     again: Call | None = None            # the one call that may bring a removed lamp back into its lamp slot right now
     devices: frozenset = frozenset()     # (light, its own device) for every light whose area Home Assistant keeps at that device; never a bridge
     key: Call | None = field(default=None, repr=False)      # the one call about keys that may be made right now
+    first: Call | None = field(default=None, repr=False)    # the one call that may give a bridge without any key its first one right now
+    other: Call | None = field(default=None, repr=False)    # the one step that a bridge without lamps may make right now to another network
     bridges: frozenset = frozenset()     # devices of the bridges that the user has added
     named: frozenset = frozenset()       # those of them that may get another name: not this computer's own Bluetooth
     restart: str | None = None           # the restart button that may be pressed right now
@@ -88,17 +93,19 @@ def _light_ids(v):
 
 NOBODY = "0" * 12            # no lamp has this device ID: the bridge lists who answers and pairs none
 PAIR = "fastcon_pair_device"
-SLOT_REMOVE, SLOT_ADD, SLOT_LIST = "fastcon_slot_remove", "fastcon_slot_add", "fastcon_slot_list"
+SLOT_PAIR, SLOT_REMOVE, SLOT_ADD, SLOT_LIST = "fastcon_slot_pair", "fastcon_slot_remove", "fastcon_slot_add", "fastcon_slot_list"
 SLOT_TYPES = ("rgbcw", "rgbw", "rgb", "cct", "dimmable")
 SLOT_NAME_MAX = 40           # bytes
 MINUTES_MAX = 1440           # an automatic run of a bridge
 OFFER_NAME_MAX = 64
 BRIDGE_NAME_MAX = 64
+# What a bridge refuses in the name of a lamp slot (UNSEEN in components/fastcon/fastcon_lamp_slots.cpp), and isprintable() lets through.
+UNSEEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]")
 
 
 def slot_name(v):
     """Whether a lamp slot takes this name."""
-    return type(v) is str and v == v.strip(" ") and v.isprintable() and 0 < len(v.encode("utf-8", "replace")) <= SLOT_NAME_MAX
+    return type(v) is str and v == v.strip(" ") and v.isprintable() and not UNSEEN.search(v) and 0 < len(v.encode("utf-8", "replace")) <= SLOT_NAME_MAX
 
 
 def bridge_name(v):
@@ -142,17 +149,21 @@ BRIDGE_ACTIONS = {
     SLOT_REMOVE: {"light_id": _int(1, 255)},
     # The bridge gets a removed lamp back in a lamp slot, and restarts. Sends nothing to the lamp. Needs Allowed.again too.
     SLOT_ADD: {"light_id": _int(1, 255), "name": slot_name, "light_type": lambda v: type(v) is str and v in SLOT_TYPES, "key_number": _int(0, 255)},
+    # Pairs the same one lamp as PAIR, and the bridge makes a light with this name for it. Needs Allowed.pair and Allowed.pair_name too.
+    SLOT_PAIR: {"light_id": _int(1, 255), "name": slot_name, "seconds": _int(10, 120), "device_id": _device_id, "force": lambda v: type(v) is bool},
     SLOT_LIST: {},               # the bridge tells what its lamp slots hold. Sends nothing to a lamp
 }
-# The same for the bridge's keys. These need Allowed.key too.
+# The same for the bridge's keys. These need Allowed.key too, or Allowed.first for the first key of a bridge, or Allowed.other to put another one in its place.
+SET_KEY, FIRST = "fastcon_set_key", 1        # the number of a bridge's first key
+SET_LIGHTS, FORGET = "fastcon_set_light_kvno", "fastcon_forget_key"
 KEY_ACTIONS = {
-    "fastcon_set_key": {"kvno": _int(1, 255), "key_hex": lambda v: type(v) is str and re.fullmatch(r"(?!0{8})[0-9a-f]{8}", v) is not None,
+    SET_KEY: {"kvno": _int(1, 255), "key_hex": lambda v: type(v) is str and re.fullmatch(r"(?!0{8})[0-9a-f]{8}", v) is not None,
                         "make_active": lambda v: type(v) is bool},
     "fastcon_use_key": {"kvno": _int(1, 255)},
     # Sends nothing to a lamp, so here all lamps of a network at once are fine.
-    "fastcon_set_light_kvno": {"light_ids": lambda v: type(v) is list and 1 <= len(v) <= 255 and len(set(map(str, v))) == len(v) and all(_int(1, 255)(i) for i in v),
+    SET_LIGHTS: {"light_ids": lambda v: type(v) is list and 1 <= len(v) <= 255 and len(set(map(str, v))) == len(v) and all(_int(1, 255)(i) for i in v),
                                "kvno": _int(1, 255)},
-    "fastcon_forget_key": {"kvno": _int(1, 255)},
+    FORGET: {"kvno": _int(1, 255)},
     "fastcon_verify_key": {"light_ids": _light_ids, "kvno": _int(1, 255), "listen_seconds": _int(1, 30)},
 }
 GET_KEYS = "fastcon_get_keys"        # the only action that answers. Not in the lists above: check() refuses it
@@ -251,9 +262,11 @@ def _check_bridge(call, allowed):
         if fields is not None:
             if set(call.data) != set(fields) or not all(ok(call.data[name]) for name, ok in fields.items()):
                 raise Refused("action fields")
-            if call.service == f"{prefix}_{PAIR}" and (prefix, call.data["light_id"], call.data["device_id"]) != allowed.pair:
+            if action in (PAIR, SLOT_PAIR) and (prefix, call.data["light_id"], call.data["device_id"]) != allowed.pair:
                 raise Refused("not the lamp the user has confirmed")
-            if action == PAIR and call.data["force"] is not (allowed.force and call.data["device_id"] != NOBODY):
+            if action == SLOT_PAIR and (call.data["device_id"] == NOBODY or call.data["name"] != allowed.pair_name):
+                raise Refused("not the name the user has confirmed")
+            if action in (PAIR, SLOT_PAIR) and call.data["force"] is not (allowed.force and call.data["device_id"] != NOBODY):
                 raise Refused("force")
             if action.startswith("fastcon_offer_") and (prefix, call.data["lamp"]) != allowed.offer:
                 raise Refused("not the lamp the user has answered")
@@ -261,7 +274,9 @@ def _check_bridge(call, allowed):
                 raise Refused("not the lamp the user has removed")
             if action == SLOT_ADD and call != allowed.again:
                 raise Refused("not the lamp the user brings back")
-            if action in KEY_ACTIONS and call != allowed.key:
+            first = action == SET_KEY and call == allowed.first and call.data["kvno"] == FIRST and call.data["make_active"]
+            other = call == allowed.other and (action in (SET_LIGHTS, FORGET) or action == SET_KEY and call.data["kvno"] > FIRST and call.data["make_active"])
+            if action in KEY_ACTIONS and call != allowed.key and not first and not other:
                 raise Refused("not a step of a key change")
             return
     raise Refused("action")
