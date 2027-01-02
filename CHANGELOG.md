@@ -16,12 +16,20 @@ Experimental features that live on unreleased branches are listed once they reac
   `start("chase", 0, {1, 2})`. Update the bridge first: 0.1.0 still needs the field.
 
 ### Added
-- **Add-on: set up a bridge that has no mesh key. Tested with made-up bridges only.** For new lamps that were never in BRMesh: "Set up" makes a network, "Home", with a random
+- **Add-on: a lamp that was just paired is no longer shown as "New lamp found".** The bridge lists its old offer until it restarts, up to 30 minutes. One that is reset later is offered again.
+- **A bridge tells its name in ESPHome,** in a second diagnostic sensor, "LinkaBLE node name" (`linkable_firmware:`, in all packages). Home Assistant shows the `friendly_name`, but the
+  bridge's actions begin with the `name:`. So the add-on now finds them by itself when the two differ, and another bridge never gets them. With older firmware it goes by the name as before,
+  or "Set up" asks for it. If two such bridges have the same name, it asks for both. A first key goes
+  out only if no bridge with a key answers there; and with older firmware only if no other such bridge can be without a key. Otherwise update the bridge first.
+- **Sensors "Free memory" and "Free memory, lowest"** (`packages/free_memory.yaml`), in the examples for a plain ESP32. They count only memory that can hold data;
+  ESPHome's `debug:` shows about 23 KB more there.
+- **Add-on: set up a bridge that has no mesh key.** Tried on one real bridge (ESP32-S3) with one RGBW lamp, 2027-01-02, also through a firmware update.
+  Changing the network afterwards: simulation only. For new lamps that were never in BRMesh: "Set up" makes a network, "Home", with a random
   key, or takes a saved one, and gives it to the bridge as its first key (`fastcon_set_key`, number 1). The bridge keeps it itself. A retry sends the same key, and a
   key that the bridge has is not replaced by it. A wrong choice can be changed on the bridge's page until the first lamp is paired: the bridge gets the other key with the next number and
   forgets the first one. Until it has a key, its lights, groups and shows are off. It needs firmware that reports `keys=0`. See [Set up a bridge without a key](addon/DOCS.md#set-up-a-bridge-without-a-key).
 - **Add-on: no "add it in ESPHome" after pairing on a bridge with a free lamp slot.** The add-on pairs the lamp with
-  `fastcon_slot_pair`, so its light has the name you typed. Without a free slot or that action it uses `fastcon_pair_device` as before. Tested with made-up bridges only.
+  `fastcon_slot_pair`, so its light has the name you typed. Without a free slot or that action it uses `fastcon_pair_device` as before. Tried with one RGBW lamp on one real bridge.
 - **Add-on: a page for each bridge**, in place of the details that unfolded: rename it, set its area (both in Home Assistant), choose what it does with new lamps,
   restart it with its own button, and see its lights, firmware and details. The firmware says "Up to date", with "Update" only for a newer version.
 - **Add-on: plainer pages.** Lights and Groups show the name, the state, the area, and a warning only if something is wrong. Each show has a film strip
@@ -37,7 +45,7 @@ Experimental features that live on unreleased branches are listed once they reac
   still work. "Reset app" empties the add-on. See [Config](addon/DOCS.md#config).
 - **Add-on: the mesh key is no longer hidden from you.** A network's page shows and copies it on request, and takes a typed one if none is saved. "Lines for
   ESPHome" has the line for `secrets.yaml`, and Export no longer asks twice because of the key. Logs and support bundles still never have it.
-- **A bridge without a mesh key. Tested in simulation only.** For new lamps that never were in the BRMesh app: `mesh_key` can be left out. Until the
+- **A bridge without a mesh key. Tried on one real bridge (ESP32-S3) so far.** For new lamps that never were in the BRMesh app: `mesh_key` can be left out. Until the
   bridge has a key it sends nothing, and refuses whatever needs one with `no_key`. The first `fastcon_set_key` makes it work: the key is active at once, and
   stays in flash. With the new example `fastcon-first-bridge.yaml` you flash once and add lamps from Home Assistant. Configurations with a key
   stay as they are. `00000000` is no key anywhere now: one that older firmware stored is dropped, the other keys stay. See [New lamps, no BRMesh](README.md#new-lamps-no-brmesh) and [A bridge without a key](docs/protocols/fastcon.md#a-bridge-without-a-key).
@@ -63,7 +71,7 @@ Experimental features that live on unreleased branches are listed once they reac
   keeps room for up to 32 lamps, 20 in the package `packages/fastcon_lamp_slots.yaml`. Pair a lamp, and its light shows up in
   Home Assistant after one automatic restart of the bridge. Actions add, rename, list and remove lamps. Needs ESPHome 2026.10 or
   newer, and doesn't work together with `mqtt:`. See [Lamp slots](docs/protocols/fastcon.md#lamp-slots).
-- **Pairing modes (`pairing_mode:`, off by default). No new lamp was paired this way yet.** The bridge can notice a new lamp that
+- **Pairing modes (`pairing_mode:`, off by default). "Ask first" was tried with one real lamp, automatic pairing in simulation only.** The bridge can notice a new lamp that
   offers itself: it asks you first, or pairs it automatically for a set time. Automatic without an end is experimental. The
   package is `packages/fastcon_pairing_mode.yaml`; the add-on shows the mode and the new lamps under Bridges. See
   [Pairing modes](docs/protocols/fastcon.md#pairing-modes).

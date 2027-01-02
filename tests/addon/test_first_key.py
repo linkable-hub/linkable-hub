@@ -24,7 +24,7 @@ from lampui.calls import Call, NotReady, Refused                    # noqa: E402
 from lampui.networks import Lamp, Networks, NotSaved                # noqa: E402
 from lampui.pairing import Problem                                  # noqa: E402
 from lampui.store import Store                                      # noqa: E402
-from new_home import EMPTY, NORTH, SOUTH, new_home                  # noqa: E402
+from new_home import EMPTY, NORTH, SOUTH, new_home, says_name                  # noqa: E402
 
 KEY, OTHER = "9f3ac15e", "c4d2817b"
 RING = "FastCon key ring"
@@ -295,6 +295,338 @@ class Giving(Case):
         self.assertIsNone(hub.start_over.problem())
         hub.start_over.remove(NORTH)
         self.assertEqual(len(hub.networks.all()), 1)
+
+
+class WhoseActions(Case):
+    """Home Assistant puts the name in ESPHome before the actions, and shows the friendly name. The bridge tells the first one itself, or the user does."""
+    OLD = "old_board"            # actions of a bridge that is gone
+
+    def named(self, *names, told=True, old=True, **how):
+        raw = new_home(test_addon.FIXTURE, tuple((NORTH, SOUTH)[:len(names)]), says=False, **how)
+        for device, name in zip(raw["devices"], names):
+            device["name"] = name
+        if told:
+            for device in raw["devices"]:
+                says_name(raw, device["id"], f"ble-bridge-{device['id'][4:]}")
+        if old:
+            raw["esphome_services"].update({s.replace("ble_bridge_north", self.OLD): {} for s in [*raw["esphome_services"]] if "north" in s})
+        return raw
+
+    def made(self, raw, store=None):
+        hub = Home(Networks(), raw, store or Store())
+        self.addAsyncCleanup(hub.stop)
+        return hub
+
+    def bridge(self, hub, device=NORTH):
+        return next(b for b in hub.view()["bridges"] if b["id"] == device)
+
+    async def test_set_up_without_a_choice(self):
+        hub = self.made(self.named("First key test"))
+        self.assertEqual((self.bridge(hub)["actions"], self.bridge(hub)["freeActions"], hub.world.free_prefixes), ("ble_bridge_north", [], [self.OLD]))
+        await hub.first_key.give(NORTH, None)
+        self.assertEqual({c.service.partition("_fastcon")[0] for c, _ in hub.seen}, {"ble_bridge_north"})
+
+    async def test_it_says_more_than_any_other_name(self):
+        """Two bridges called like each other, and a choice by hand that was wrong: each has what it says itself."""
+        raw = self.named("BLE Bridge South", "BLE Bridge North")
+        raw["settings"]["prefixes"] = {NORTH: self.OLD, SOUTH: "ble_bridge_north"}
+        self.assertEqual(self.made(raw).world.prefix, {NORTH: "ble_bridge_north", SOUTH: "ble_bridge_south"})
+
+    async def test_only_one_of_them_says_it(self):
+        """The other has older firmware. It never gets what is somebody else's, neither by its name nor by a choice."""
+        for prefixes in ({}, {SOUTH: "ble_bridge_north"}):
+            raw = self.named("Hall", "BLE Bridge North", told=False, old=False)
+            says_name(raw, NORTH, "ble-bridge-north")
+            raw["settings"]["prefixes"] = prefixes
+            hub = self.made(raw)
+            self.assertEqual(hub.world.prefix, {NORTH: "ble_bridge_north"})
+            self.assertEqual(self.bridge(hub, SOUTH)["freeActions"], ["ble_bridge_south"])
+
+    async def test_two_say_the_same(self):
+        raw = self.named("Hall", "Porch", told=False)
+        for device in (NORTH, SOUTH):
+            says_name(raw, device, "ble-bridge-north")
+        hub = self.made(raw)
+        self.assertEqual((hub.world.prefix, hub.world.free_prefixes), ({}, ["ble_bridge_south", self.OLD]))
+        self.assertEqual((self.bridge(hub)["freeActions"], self.bridge(hub)["sameName"]), ([], True))
+        await self.refused(hub, "Two bridges have this name in ESPHome")
+        self.assertFalse(self.bridge(self.made(self.named("Hall", "Porch")))["sameName"])
+        self.assertFalse(self.bridge(self.made(self.named("Hall", "Porch", told=False)))["sameName"])
+
+    async def test_its_actions_are_not_there_yet(self):
+        raw = self.named("Hall")
+        raw["esphome_services"] = {s: {} for s in raw["esphome_services"] if s.startswith(self.OLD)}
+        hub = self.made(raw)
+        self.assertEqual((hub.world.prefix, self.bridge(hub)["freeActions"]), ({}, []))           # the others are surely not its own
+        with self.assertRaisesRegex(Problem, "not known yet"):
+            await hub.first_key.give(NORTH, None)
+
+    async def test_when_it_says_so_later(self):
+        for nothing in (None, "unknown", "unavailable", "", "no name!"):
+            raw = self.named("Hall", told=False)
+            sensor = says_name(raw, NORTH, nothing)
+            raw["settings"]["prefixes"] = {NORTH: self.OLD}
+            hub = self.made(raw)
+            self.assertEqual((hub.world.prefix, hub.store["nodes"]), ({NORTH: self.OLD}, {}), nothing)
+            hub.world.states.setdefault(sensor, {"entity_id": sensor, "state": "unknown", "attributes": {}})
+            hub._set(sensor, "ble-bridge-north")
+            self.assertEqual((hub.world.prefix, hub.store["nodes"]), ({NORTH: "ble_bridge_north"}, {NORTH: "ble_bridge_north"}), nothing)
+
+    async def test_offline_and_renamed(self):
+        store, raw = Store(), self.named("Hall")
+        raw["settings"] = {}
+        hub = self.made(raw, store)
+        sensor = next(iter(hub.world.node_sensors))
+        for state in ("unavailable", "unknown"):
+            hub._set(sensor, state)
+            hub.see_again()
+            self.assertEqual(hub.world.prefix, {NORTH: "ble_bridge_north"})
+        next(s for s in raw["states"] if s["entity_id"] == sensor)["state"] = "unavailable"
+        raw["settings"] = copy.deepcopy(store.data)
+        again = self.made(raw)                                                                      # after a restart of the add-on
+        self.assertEqual(again.world.prefix, {NORTH: "ble_bridge_north"})
+        again._set(sensor, "old-board")                                                             # flashed with another name
+        self.assertEqual(again.world.prefix, {NORTH: self.OLD})
+        again.registry = (again.registry[0], [e for e in again.registry[1] if e["entity_id"] != sensor], *again.registry[2:])      # older firmware again
+        again.see_again()
+        self.assertEqual((again.world.prefix, again.store["nodes"]), ({}, {}))
+
+    async def test_an_old_name_that_another_bridge_has_now(self):
+        """North is offline. South was flashed with the name that North had."""
+        raw = self.named("Hall", "Porch", told=False)
+        says_name(raw, NORTH, "unavailable")
+        says_name(raw, SOUTH, "ble-bridge-north")
+        raw["settings"]["nodes"] = {NORTH: "ble_bridge_north"}
+        self.assertEqual(self.made(raw).world.prefix, {SOUTH: "ble_bridge_north"})
+
+    async def test_older_firmware(self):
+        """As before: by its name, or as chosen. Two with one name have to be told apart by the user."""
+        self.assertEqual(self.made(self.named("BLE Bridge North", "Porch", told=False)).world.prefix, {NORTH: "ble_bridge_north"})
+        raw = self.named("Hall", told=False)
+        self.assertEqual(self.bridge(self.made(raw))["freeActions"], ["ble_bridge_north", self.OLD])                 # one is as likely as the other
+        raw["settings"]["prefixes"] = {NORTH: "ble_bridge_north"}
+        self.assertEqual(self.made(raw).world.prefix, {NORTH: "ble_bridge_north"})
+        twins = self.named("BLE Bridge North", "BLE Bridge North", told=False)
+        self.assertEqual(self.made(twins).world.prefix, {})
+        twins["settings"]["prefixes"] = {SOUTH: "ble_bridge_south"}
+        self.assertEqual(self.made(twins).world.prefix, {SOUTH: "ble_bridge_south"})
+        twins["settings"]["prefixes"] = {SOUTH: self.OLD, NORTH: self.OLD}
+        self.assertEqual(self.made(twins).world.prefix, {})
+
+    async def test_an_old_choice_of_a_bridge_that_says_its_name(self):
+        """It counts no more, so the other bridge may have it."""
+        raw = self.named("Hall", "Porch", told=False)
+        says_name(raw, NORTH, "ble-bridge-north")
+        raw["settings"]["prefixes"] = {NORTH: self.OLD, SOUTH: self.OLD}
+        self.assertEqual(self.made(raw).world.prefix, {NORTH: "ble_bridge_north", SOUTH: self.OLD})
+
+    async def test_another_device_called_like_it(self):
+        """It has none of the sensors of a bridge. The bridge with that name, or that the user chose it for, comes first."""
+        for name, other, prefixes, prefix in (("BLE Bridge North", "BLE Bridge North", {}, "ble_bridge_north"), ("Hall", "Old board", {NORTH: self.OLD}, self.OLD)):
+            raw = self.named(name, told=False)
+            raw["devices"].append({"id": "dev-plug", "name": other})
+            raw["entities"].append({"entity_id": "switch.plug", "original_name": "Plug", "device_id": "dev-plug", "platform": "esphome"})
+            raw["settings"]["prefixes"] = prefixes
+            self.assertEqual(self.made(raw).world.prefix, {NORTH: prefix})
+
+    async def test_an_import_knows_it_offline_too(self):
+        raw = self.named("Hall", told=False)
+        says_name(raw, NORTH, "unavailable")
+        raw["settings"]["nodes"] = {NORTH: "ble_bridge_north"}
+        self.assertEqual(self.made(raw).start_over._everything().prefix, {NORTH: "ble_bridge_north"})
+
+    async def test_a_lamp_called_like_a_bridge(self):
+        raw = self.named("Hall", told=False, old=False)
+        raw["devices"].append({"id": "dev-lamp", "name": "BLE Bridge North", "via_device_id": NORTH})
+        raw["entities"].append({"entity_id": "light.lamp", "platform": "esphome", "device_id": "dev-lamp", "original_name": None, "unique_id": "x/7/light/"})
+        hub = self.made(raw)
+        self.assertEqual((hub.world.prefix, [*hub.world.bridges]), ({}, [NORTH]))
+
+    async def test_one_that_is_not_added(self):
+        raw = self.named("Hall", "Porch", old=False)
+        raw["settings"]["bridges"] = {NORTH: "added", SOUTH: "removed"}
+        hub = self.made(raw)
+        self.assertEqual((hub.world.prefix, hub.world.free_prefixes), ({NORTH: "ble_bridge_north"}, []))
+
+    async def choose(self, hub, actions):
+        client = TestClient(TestServer(server.make_app(hub, port := unused_port()), port=port))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        return (await client.post("/api/bridge", json={"bridge": NORTH, "actions": actions}, headers={"X-Lamp-Page": "1"})).status
+
+    async def test_chosen_by_hand(self):
+        raw = self.named("Hall", told=False)
+        hub = self.made(raw)
+        self.assertEqual(hub.pairing.bridge_problem(NORTH), "nokey")                                # "Set up" comes first
+        self.assertEqual(await self.choose(hub, "ble_bridge_north"), 200)
+        await hub.first_key.give(NORTH, None)
+        self.assertEqual(hub.store["prefixes"], {NORTH: "ble_bridge_north"})
+        self.assertEqual(len(hub.given()), 1)
+        raw = self.named("Hall")
+        raw["esphome_services"] = {s: {} for s in raw["esphome_services"] if s.startswith(self.OLD)}
+        self.assertEqual(await self.choose(self.made(raw), self.OLD), 400)                          # it has said which are its own
+
+    async def test_a_wrong_choice_gets_no_key(self):
+        """The actions are those of another bridge: that one has a key, or does not answer."""
+        answer = {"keys": [{"number": 1, "key": OTHER, "lamps": []}], "placeholder": False}
+        for says, problem in ((answer, "another bridge"), (hubs.NotTaken(), "No answer under that name"), (asyncio.TimeoutError(), "No answer under that name"), (NotReady(), "No connection")):
+            hub = self.made(self.named("Hall", told=False))
+            hub.store["prefixes"][NORTH] = self.OLD
+            hub.see_again()
+
+            async def ask(call, says=says):
+                self.assertEqual(call.service, f"{self.OLD}_fastcon_get_keys")
+                if isinstance(says, Exception):
+                    raise says
+                return says
+            hub._ask_keys = ask
+            with self.assertRaisesRegex(Problem, problem):
+                await hub.first_key.give(NORTH, None)
+            self.assertEqual((hub.given(), hub.networks.all(), hub.store["first"]), ([], [], {}))
+            lost = problem != "No connection"
+            self.assertEqual((hub.store["prefixes"], hub.view()["bridges"][0]["actions"]), ({}, None) if lost else ({NORTH: self.OLD}, self.OLD))
+
+    async def test_a_second_try_after_a_choice(self):
+        """The bridge has the key already, and its sensor does not say so yet."""
+        hub = self.made(self.named("Hall", told=False))
+        hub.store["prefixes"][NORTH] = "ble_bridge_north"
+        hub.see_again()
+        hub.mute = True
+        with self.assertRaises(Problem):
+            await hub.first_key.give(NORTH, None)
+        hub.mute, key = False, hub.seen[0][0].data["key_hex"]
+        self.assertEqual(hub.keys[NORTH], {1: key})
+        self.assertEqual((hub.store["prefixes"], self.bridge(hub)["freeActions"]), ({}, ["ble_bridge_north", self.OLD]))      # it may have been wrong
+        self.assertEqual(await self.choose(hub, "ble_bridge_north"), 200)
+        await hub.first_key.give(NORTH, None)
+        self.assertEqual({d["key_hex"] for d in hub.given()}, {key})
+        self.assertTrue(hub.first_key.has(NORTH))
+
+    async def test_another_bridge_without_a_key(self):
+        """North has older firmware. By a wrong choice or by its name, its actions are South's: the key would go there, and North would never answer."""
+        def offline(raw):
+            next(s for s in raw["states"] if s["entity_id"] == "sensor.south_ring")["state"] = "unavailable"
+
+        def switched_off(raw):
+            next(e for e in raw["entities"] if e["entity_id"] == "sensor.south_ring")["disabled_by"] = "user"
+            raw["states"] = [s for s in raw["states"] if s["entity_id"] != "sensor.south_ring"]
+
+        def not_added(raw):
+            raw["settings"]["bridges"] = {NORTH: "added", SOUTH: "removed"}
+        for name, chosen in (("Hall", {NORTH: "ble_bridge_south"}), ("BLE Bridge South", {})):
+            for change in (lambda raw: None, offline, switched_off, not_added):
+                raw = self.named(name, "Porch", told=False)
+                raw["settings"]["prefixes"] = chosen
+                change(raw)
+                hub = self.made(raw)
+                self.assertEqual(hub.world.prefix[NORTH], "ble_bridge_south")
+                await self.refused(hub, "Update this bridge's firmware first")
+                self.assertEqual((hub.networks.all(), hub.store["first"]), ([], {}))
+            says_name(raw, NORTH, "ble-bridge-north")                                              # after the update
+            hub = self.made(raw)
+            await hub.first_key.give(NORTH, None)
+            self.assertEqual((len(hub.given(NORTH)), len(hub.given())), (1, 1))
+
+    async def test_another_bridge_that_is_no_question(self):
+        """It says its name, or that it has a key. Then North with older firmware can be set up, if the actions are not those of that one."""
+        def keyed(hub):
+            hub.keys[SOUTH] = {1: OTHER}
+            hub._set(hub.world.sensors[SOUTH][RING], "active=1 keys=1 lights=00000000")
+        for says in (True, False):
+            raw = self.named("BLE Bridge North", "Porch", told=False)
+            if says:
+                says_name(raw, SOUTH, "ble-bridge-south")
+            hub = self.made(raw)
+            if not says:
+                keyed(hub)
+            await hub.first_key.give(NORTH, None)
+            self.assertEqual((len(hub.given(NORTH)), len(hub.given())), (1, 1))
+        for name, chosen, text in (("Hall", {NORTH: "ble_bridge_south"}, "Choose again"), ("BLE Bridge South", {}, "Update this bridge's firmware first")):
+            raw = self.named(name, "Porch", told=False)
+            raw["settings"]["prefixes"] = chosen
+            hub = self.made(raw)
+            keyed(hub)
+            hub._ask_keys = mock.AsyncMock(return_value={"keys": [{"number": 1, "key": OTHER, "lamps": []}], "placeholder": False})
+            await self.refused(hub, "belongs to another bridge.*" + text)
+
+    async def test_it_only_has_to_be_confirmed(self):
+        """The bridge says by now that it has the key of the try before. Nothing is sent any more, so another bridge does not matter."""
+        raw = self.named("BLE Bridge North", "Porch", told=False)
+        says_name(raw, SOUTH, "ble-bridge-south")
+        hub = self.made(raw)
+        hub.mute = True
+        with self.assertRaises(Problem):
+            await hub.first_key.give(NORTH, None)
+        hub.mute = False
+        hub._set(hub.world.sensors[NORTH][RING], "active=1 keys=1 lights=00000000")
+        hub.world.nodes.clear()
+        await hub.first_key.give(NORTH, None)
+        self.assertEqual((len(hub.given()), hub.first_key.has(NORTH)), (1, True))
+
+    async def test_no_answer_under_its_name(self):
+        hub = self.made(self.named("BLE Bridge North", told=False))
+        hub.trouble = lambda call: "before"
+        await self.refused(hub, "No answer. Nothing changed")
+        hub.trouble = lambda call: None
+        await hub.first_key.give(NORTH, None)
+
+    async def test_it_can_be_chosen_again(self):
+        """Nobody here knows the bridge that got the key. North has none, and says so still."""
+        hub, ask = self.made(self.named("Hall", told=False)), None
+        self.assertEqual(await self.choose(hub, self.OLD), 200)
+        ask = hub._ask_keys
+
+        async def nobody(call):
+            return {"keys": [], "placeholder": False}
+        hub._ask_keys = nobody
+        hub.trouble = lambda call: "before"
+        with self.assertRaisesRegex(Problem, "the key stays the same"):
+            await hub.first_key.give(NORTH, None)
+        key = hub.seen[0][0].data["key_hex"]
+        hub._ask_keys, hub.trouble = ask, lambda call: None
+        self.assertEqual(hub.view()["setups"], {NORTH: {"again": True}})
+        self.assertEqual(await self.choose(hub, "ble_bridge_north"), 200)
+        await hub.first_key.give(NORTH, None)
+        self.assertEqual([(c.service, c.data["key_hex"]) for c, _ in hub.seen], [(f"{p}_fastcon_set_key", key) for p in (self.OLD, "ble_bridge_north")])
+
+    async def test_no_proof_after_a_choice(self):
+        """The bridge says that it has a key, but under this name nobody tells which."""
+        hub = self.made(self.named("Hall", told=False))
+        self.assertEqual(await self.choose(hub, "ble_bridge_north"), 200)
+        ask = hub._ask_keys
+
+        async def once(call):
+            if hub.seen:
+                raise asyncio.TimeoutError
+            return await ask(call)
+        hub._ask_keys = once
+        with self.assertRaisesRegex(Problem, "the key stays the same"):
+            await hub.first_key.give(NORTH, None)
+        self.assertEqual(hub.store["prefixes"], {})
+
+    async def test_what_it_says_needs_no_check(self):
+        """Also with an old choice that says the same: nobody is asked before, and the choice stays."""
+        raw = self.named("Hall")
+        raw["settings"]["prefixes"] = {NORTH: "ble_bridge_north"}
+        hub, asked = self.made(raw), []
+        ask = hub._ask_keys
+
+        async def watch(call):
+            asked.append(len(hub.seen))
+            return await ask(call)
+        hub._ask_keys = watch
+        await hub.first_key.give(NORTH, None)
+        self.assertEqual(asked, [1])                                                                # only after the key was sent
+        hub = self.made(raw)
+        hub.trouble = lambda call: "before"
+        with self.assertRaises(Problem):
+            await hub.first_key.give(NORTH, None)
+        self.assertEqual(hub.store["prefixes"], {NORTH: "ble_bridge_north"})
+
+    def test_the_name_in_both_places(self):
+        """The firmware's sensor is found by its name."""
+        source = (HERE.parent.parent / "components/linkable_firmware/__init__.py").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'^NODE = "(.+)"$', source, re.M), [hubs.world.NODE])
 
 
 class AllowList(Case):

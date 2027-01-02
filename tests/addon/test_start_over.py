@@ -1017,7 +1017,7 @@ class Fresh(unittest.IsolatedAsyncioTestCase):
             raw["devices"].append({**next(d for d in raw["devices"] if d["id"] == NORTH), "id": "dev-twin", "connections": []})
             raw["entities"] += [{**e, "device_id": "dev-twin", "entity_id": f"{e['entity_id']}_twin"} for e in raw["entities"] if e.get("device_id") == NORTH]
         hub = house(NEW, OTHER, macs={}, change=twins)
-        self.assertEqual(len([b for b in hub.world.bridges if hub.world.prefix[b] == "ble_bridge_north"]), 2)
+        self.assertEqual([hub.world.prefix.get(b) for b in (NORTH, "dev-twin")], [None, None])       # nobody knows whose actions they are
         self.assertEqual(hub.start_over.summary(self.found)["bridges"]["missing"], [self.data["bridges"][0]["name"]])
 
     async def test_the_address_twice(self):

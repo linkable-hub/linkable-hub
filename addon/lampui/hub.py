@@ -1394,7 +1394,8 @@ class Hub:
     def _new_world(self, states):
         devices, entities, areas, services, scripts = self.registry
         self.start_over.recognize()
-        self.world = world.World(devices, entities, states, areas, services, scripts, self.show_prefix, self.store["prefixes"], self.store["bridges"], self.store["removed"])
+        self.world = world.World(devices, entities, states, areas, services, scripts, self.show_prefix, self.store["prefixes"], self.store["bridges"], self.store["removed"], self.store["nodes"])
+        self._keep_nodes({d["id"] for d in devices})
         self.start_over.know_bridges()
         self.start_over.settle_numbers()
         self.pairing.forget_wrong_partners()
@@ -1405,6 +1406,22 @@ class Hub:
         self._know_own_lights()
         self.removal.look()
 
+    def _keep_nodes(self, devices):
+        """What the bridges say of their own names, for when they are offline. One whose firmware does not say it any more is known by its other name again."""
+        kept = {**{b: n for b, n in self.store["nodes"].items() if b not in devices}, **self.world.nodes}
+        if kept != self.store["nodes"]:
+            self.store["nodes"].clear()
+            self.store["nodes"].update(kept)
+            self.store.dirty = True
+
+    def _node_told(self, entity_id):
+        """A bridge has said its own name: from now on exactly these actions are its own. True if that is news."""
+        bridge, said = self.world.node_sensors.get(entity_id), world.node_prefix((self.world.states.get(entity_id) or {}).get("state"))
+        if not bridge or not said or self.world.nodes.get(bridge) == said:
+            return False
+        self.see_again()
+        return True
+
     def _keep_states(self):
         pass
 
@@ -1413,6 +1430,7 @@ class Hub:
         for bridge in self.world.bridges:
             self.world.look_at_list(bridge)
         self.pairing.notice()
+        self.offers.look()
 
     def _later(self, job):
         async def run():
@@ -1501,6 +1519,7 @@ class FixtureHub(Hub):
         if was_on and entity_id in self.world.show_scripts():
             self.shows.script_ended(entity_id)
         self._look_changed(entity_id, old)
+        self._node_told(entity_id)
         self._look_at_lists()
         self.history.changed(self.world, entity_id)
         self.pairing.look()
@@ -1889,6 +1908,7 @@ class LiveHub(Hub):
                 self.loading, self.backlog = False, []
                 self.changes.clear()
                 self.pairing.missed()
+                self.offers.missed()
                 self.told.clear()       # what the bridges told meanwhile was missed
                 waiting, self.waiting = self.waiting, {}
                 for future in waiting.values():
@@ -2041,6 +2061,8 @@ class LiveHub(Hub):
             if old and old["state"] == "on" and entity_id in self.world.show_scripts():
                 self.shows.script_ended(entity_id)
             self._look_changed(entity_id, look)
+            if self._node_told(entity_id):
+                self.stale.set()                 # its actions can be new, and nobody has asked it anything yet
             if entity_id not in self.world.lamps:
                 self._look_at_lists()
         self.history.changed(self.world, entity_id)

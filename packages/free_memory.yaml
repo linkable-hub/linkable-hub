@@ -1,0 +1,27 @@
+# How much memory the bridge really has left, as two sensors in Home Assistant: now, and the lowest since the start.
+# ESPHome's `debug:` shows more on a plain ESP32: it also counts instruction memory, which can't hold data.
+#   packages:
+#     free_memory: !include packages/free_memory.yaml
+esphome:
+  includes:
+  - <esp_heap_caps.h>
+
+sensor:
+- platform: template
+  name: "Free memory"
+  entity_category: diagnostic
+  device_class: data_size
+  state_class: measurement
+  unit_of_measurement: B
+  accuracy_decimals: 0
+  update_interval: 30s
+  lambda: return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+- platform: template
+  name: "Free memory, lowest"
+  entity_category: diagnostic
+  device_class: data_size
+  state_class: measurement
+  unit_of_measurement: B
+  accuracy_decimals: 0
+  update_interval: 30s
+  lambda: return heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);

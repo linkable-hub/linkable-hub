@@ -34,6 +34,7 @@ button:
   name: "Restart"
 
 packages:
+  free_memory: !include ../packages/free_memory.yaml
   elk_bledom: !include ../packages/elk_bledom.yaml
   bluetooth_proxy: !include ../packages/bluetooth_proxy.yaml
 

@@ -237,7 +237,7 @@ class StartOver:
         """A World in which every bridge and light counts, also those that are not added."""
         hub = self.hub
         devices, entities, areas, services, scripts = hub.registry
-        return World(devices, entities, hub.world.states if hub.world else {}, areas, services, scripts, hub.show_prefix, hub.store["prefixes"])
+        return World(devices, entities, hub.world.states if hub.world else {}, areas, services, scripts, hub.show_prefix, hub.store["prefixes"], nodes=hub.store["nodes"])
 
     def _recognized(self, listed, marks, lights, tables):
         """({bridge in the file: bridge here}, {ID of a light in the file: ID for its settings here}). A light that is not recognized gets an ID that no other light has."""

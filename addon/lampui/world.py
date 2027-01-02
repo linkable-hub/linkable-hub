@@ -7,6 +7,7 @@ Rule for every value: what nobody told us is None, and the page then says "not k
 import heapq
 import logging
 import re
+from collections import Counter
 from datetime import datetime
 
 from . import FIRMWARE_SINCE, effects, order, sender, twins, version
@@ -24,7 +25,9 @@ MAX_RUN_S = 180              # longer than any show: such a gap is a restart of 
 
 # Names the packages of this repo give to a bridge's own entities.
 FIRMWARE = "LinkaBLE firmware"
-BRIDGE_SENSORS = {"FastCon pairing", "FastCon pairing offers", "FastCon key ring", "Bridge link", FIRMWARE}
+NODE = "LinkaBLE node name"  # the bridge's name in its own configuration. Home Assistant puts it before its actions
+KEY_RING = "FastCon key ring"
+BRIDGE_SENSORS = {"FastCon pairing", "FastCon pairing offers", "FastCon key ring", "Bridge link", FIRMWARE, NODE}
 CUT_OFF = "..."              # the end of a list of silent lamps that is too long for Home Assistant
 # Each end of a bridge link has one action the other end does not have.
 LINK_ROLES = {"primary": "bridge_link_query", "secondary": "bridge_link_wifi_pause"}
@@ -69,6 +72,11 @@ def bluetooth_lamp(unique_id):
 
 def slug(text):
     return re.sub(r"[^a-z0-9]+", "_", str(text or "").lower()).strip("_")
+
+
+def node_prefix(said):
+    """The prefix of the actions of the bridge with this name, or None if that is no name. Like build_service_name() of Home Assistant's ESPHome integration."""
+    return said.lower().replace("-", "_") if type(said) is str and said not in ("unknown", "unavailable") and re.fullmatch(r"[A-Za-z0-9_-]{1,63}", said) else None
 
 
 def millis(iso):
@@ -180,10 +188,10 @@ def channel(value):
 class World:
     """Home Assistant's registries and states, seen from the bridges."""
 
-    def __init__(self, devices, entities, states, areas, services, scripts=None, show_prefix="", prefixes=None, added=None, removed=None):
+    def __init__(self, devices, entities, states, areas, services, scripts=None, show_prefix="", prefixes=None, added=None, removed=None, nodes=None):
         """services: names in the esphome domain. scripts: script name -> {"description": ...}, if known.
         added: device id -> "added", "waiting" or "removed" (store.py); without it every bridge counts as added.
-        removed: what the user has removed from the app (removal.py)."""
+        removed: what the user has removed from the app (removal.py). nodes: device id -> prefix, what each bridge last said itself."""
         self.areas = {a["area_id"]: a["name"] for a in areas}
         self.services = frozenset(services)
         self.script_texts = scripts or {}
@@ -208,7 +216,11 @@ class World:
         self.listed = {}             # device id -> {name: since when its list of silent lamps has it, 0: not known}; the hub keeps this
         self.disabled = set()        # bridges with a light that is switched off in Home Assistant, also if the whole bridge is
         self.refs = {}               # device id -> what names each of its lights, see light_ref()
-        self._read(devices, entities, prefixes or {})
+        self.nodes = {}              # device id -> the prefix that it says itself, now or last time. Then nothing else counts for this bridge
+        self.node_sensors = {}       # entity id of the sensor for that -> device id
+        self.rings = {e["device_id"]: e["entity_id"] for e in entities        # the key ring sensor of every bridge that Home Assistant has, also if it is not added or switched off
+                      if e.get("platform") == "esphome" and e.get("original_name") == KEY_RING and e.get("device_id")}
+        self._read(devices, entities, prefixes or {}, nodes or {})
         for bridge in [b for b in self.bridges if not self._is_added(b, added or {})]:
             self._set_aside(bridge)
         self.removed = {i: self.lamps.pop(i) for i in self._removed(removed or {})}
@@ -216,26 +228,33 @@ class World:
         for entity_id, entity in self.every.items():
             self.lights_of.setdefault(entity["device_id"], []).append(entity_id)
 
-    def _read(self, devices, entities, chosen):
+    def _read(self, devices, entities, chosen, last):
         found = {s.removesuffix(m) for s in self.services for m in SERVICE_MARKS if s.endswith(m)}
         esphome = [e for e in entities if e.get("platform") == "esphome" and not e.get("disabled_by") and e.get("device_id")]
         marked = {e["device_id"] for e in esphome if e.get("original_name") in BRIDGE_SENSORS}
         with_entities = {e["device_id"] for e in esphome}
         # Also with a sensor that is switched off in Home Assistant: the link itself goes on
         self.linked = {e["device_id"] for e in entities if e.get("platform") == "esphome" and e.get("original_name") == "Bridge link" and e.get("device_id")}
-        named = {slug(d.get("name")) for d in devices if d["id"] in marked}        # only bridges: a lamp with its own device can have any name
+        self._read_nodes(esphome, last)
+        told = Counter(self.nodes.values())
+        named = self._named(devices, marked, with_entities, chosen)
+        picked = Counter(p for b, p in chosen.items() if b in with_entities and b not in self.nodes)
         for device in devices:
             key = device["id"]
-            name = slug(device.get("name"))
-            kept = chosen.get(key)                               # from when its name did not tell. By now it can be the name of another bridge
-            prefix = name if name in found else kept if kept in found and kept not in named else None
+            if key in self.nodes:
+                prefix = self.nodes[key] if told[self.nodes[key]] == 1 else None
+            else:
+                name, kept = slug(device.get("name")), chosen.get(key)        # kept: from when its name did not tell. By now it can be the name of another bridge
+                prefix = name if name in found and named.get(name) == key else kept if kept not in named and picked[kept] == 1 else None
+                prefix = None if prefix in told else prefix
+            prefix = prefix if prefix in found else None
             if key in marked or (key in with_entities and prefix):
                 self.bridges[key] = device
                 self.sensors[key] = {}
                 if prefix:
                     self.prefix[key] = prefix
         self._read_bluetooth(devices, entities)
-        self.free_prefixes = sorted(found - set(self.prefix.values()))
+        self.free_prefixes = sorted(found - set(self.prefix.values()) - set(told))
         known = {device["id"]: device for device in devices}
         off = {e.get("device_id") for e in entities if e.get("platform") == "esphome" and e.get("original_name") in BRIDGE_SENSORS}
         for row in entities:                                     # also those that are switched off in Home Assistant
@@ -259,6 +278,22 @@ class World:
                 self.sensors[entity["device_id"]][entity.get("original_name")] = entity["entity_id"]
                 if entity["entity_id"].startswith("button."):
                     self.buttons.setdefault(entity["device_id"], []).append((entity.get("original_name"), entity["entity_id"]))
+
+    def _read_nodes(self, esphome, last):
+        self.node_sensors = {e["entity_id"]: e["device_id"] for e in esphome if e.get("original_name") == NODE}
+        now = {device: said for e, device in self.node_sensors.items() if (said := node_prefix((self.states.get(e) or {}).get("state")))}
+        # One that says nothing right now has the name from last time, if no other bridge has that by now.
+        self.nodes = {**{d: last[d] for d in self.node_sensors.values() if d in last and last[d] not in now.values()}, **now}
+
+    def _named(self, devices, marked, with_entities, chosen):
+        """{name: the one device that has it}, of those that do not say their own name. A name that two bridges have says nothing. Other devices count only
+        if no bridge has the name and the user has not chosen it for one, and a lamp with its own device never does: that can have any name."""
+        names = [(slug(d.get("name")), d["id"]) for d in devices if d["id"] in with_entities and d["id"] not in self.nodes and not d.get("via_device_id")]
+        bridges = [(n, d) for n, d in names if d in marked]
+        taken = {n for n, _ in bridges} | {p for b, p in chosen.items() if b in marked}
+        claims = bridges + [(n, d) for n, d in names if n not in taken]
+        count = Counter(n for n, _ in claims)
+        return {n: d for n, d in claims if count[n] == 1}
 
     def _is_added(self, bridge, added):
         """The lights of this computer's Bluetooth are the add-on's own, because the user turned that on: they count until the user removes them."""
@@ -617,7 +652,8 @@ class World:
             "firmware": None if own_radio else self.firmware(self._sensor(device_id, FIRMWARE)[0]), "wifi": self._wifi(device_id), "link": link,
             "lamps": sum(l["device_id"] == device_id for l in self.lamps.values()),
             "actions": "bluetooth" if own_radio else self.prefix.get(device_id), "bluetooth": own_radio, "noKey": self.no_key(device_id),
-            "freeActions": [] if own_radio or device_id in self.prefix else self.free_prefixes,
+            "freeActions": [] if own_radio or device_id in self.prefix or device_id in self.nodes else self.free_prefixes,
+            "sameName": self.same_name(device_id),
             # named: what the user has called it, if that is not the name it came with
             "named": text_or_none(device.get("name_by_user")), "original": str(device.get("name") or "Bridge"), "area": self.areas.get(device.get("area_id")),
             "areaId": device.get("area_id") if device.get("area_id") in self.areas else None, "restart": self.restart_button(device_id) is not None,
@@ -721,13 +757,29 @@ class World:
         """{"active": number, "keys": [numbers], "lights": text or None} as the bridge's sensor says, or None. It never says a key.
         keys is empty for a bridge without any key ("keys=0", newer firmware): see no_key().
         lights: a checksum of its list of which lamp has which key."""
-        found = re.match(r"active=(\d{1,3}) keys=(\d{1,3}(?:,\d{1,3})*)(?: lights=([0-9a-f]{8}))?(?: |$)", self._sensor(device_id, "FastCon key ring")[0] or "", re.A)
+        return self._ring(self._sensor(device_id, KEY_RING)[0])
+
+    @staticmethod
+    def _ring(said):
+        found = re.match(r"active=(\d{1,3}) keys=(\d{1,3}(?:,\d{1,3})*)(?: lights=([0-9a-f]{8}))?(?: |$)", said or "", re.A)
         return {"active": int(found[1]), "keys": [] if found[2] == "0" else [int(k) for k in found[2].split(",")], "lights": found[3]} if found else None
 
     def no_key(self, device_id):
         """Whether the bridge says that it has no mesh key at all, so that it can't send anything to a lamp."""
         ring = self.key_ring(device_id)
         return ring is not None and not ring["keys"]
+
+    def sure_of(self, device_id):
+        """Whether the actions that count as this bridge's can't be those of another bridge without a key. They are its own for sure if it says its name. Otherwise
+        a name or a choice can be wrong, and no answer would tell: so every other bridge has to say its name, or that it has a key. An offline one says neither."""
+        def clear(other):
+            ring = self._ring((self.states.get(self.rings[other]) or {}).get("state"))
+            return other == device_id or other in self.nodes or bool(ring and ring["keys"])
+        return device_id in self.nodes or all(clear(b) for b in self.rings)
+
+    def same_name(self, device_id):
+        """Whether another bridge says the same name in ESPHome. Then nobody knows whose the actions are."""
+        return [*self.nodes.values()].count(self.nodes.get(device_id)) > 1
 
     def pairing_report(self, device_id):
         """What the bridge's pairing sensor says: {"on", "entries": [(number, device ID, type, state)], "heard", "adverts",
@@ -1236,5 +1288,5 @@ class World:
     @classmethod
     def _blank_bridge(cls, device_id):
         return {"id": device_id, "name": "Bridge", "online": None, "reportAt": None, "model": None, "esphome": None, "built": None,
-                "firmware": cls.firmware(), "wifi": None, "link": None, "lamps": 0, "actions": None, "bluetooth": False, "noKey": False, "freeActions": [],
+                "firmware": cls.firmware(), "wifi": None, "link": None, "lamps": 0, "actions": None, "bluetooth": False, "noKey": False, "freeActions": [], "sameName": False,
                 "named": None, "original": "Bridge", "area": None, "areaId": None, "restart": False}

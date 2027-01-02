@@ -31,6 +31,7 @@ sensor:   # how well the bridge hears your Wi-Fi
   update_interval: 60s
 
 packages:
+  free_memory: !include ../packages/free_memory.yaml
   fastcon: !include ../packages/fastcon.yaml
   light_shows: !include ../packages/light_shows.yaml
 

@@ -334,7 +334,8 @@ The add-on gives a bridge a key only when you [set it up](#set-up-a-bridge-witho
 
 ### Set up a bridge without a key
 
-Tested with made-up bridges only. It needs bridge firmware that works without a `mesh_key`, built with
+Tried on one real bridge (ESP32-S3) with one RGBW lamp, 2027-01-02, also through a firmware update. Changing the network
+afterwards was tested in simulation only. It needs bridge firmware that works without a `mesh_key`, built with
 `packages/fastcon_without_key.yaml` (see the [changelog](../CHANGELOG.md)).
 
 For new lamps that were never in BRMesh. Such a bridge shows "No network" under Bridges. Tap **Set up**:
@@ -353,6 +354,15 @@ Replace the line after every key change: for a bridge set up this way, the page 
 
 If no answer comes, the page shows "No network" or "Not confirmed". Try again: the bridge gets the same key, never a second one. A bridge that has another key by then keeps it,
 and the page says so. Until a bridge has a key, its lights, groups and shows can't be used.
+
+**"Name in ESPHome":** Home Assistant shows a bridge's `friendly_name`, but its actions begin with the `name:` of its configuration. Newer firmware tells that name in the diagnostic
+sensor "LinkaBLE node name", and the page asks nothing. With older firmware, and another name in Home Assistant, "Set up" asks for it once: pick what the configuration says after `name:`.
+Before the key is sent, the add-on checks that no bridge with a key of its own answers under that name. After an update, what the bridge says counts.
+
+If Home Assistant has another bridge with older firmware that has no key either, or that is offline, the add-on can't tell the two apart. It sends no key and asks you to update the
+firmware of this bridge first. That also goes for a bridge that you have not added here. If no answer comes after you picked a name, the page asks for the name again.
+If you disable the sensor "LinkaBLE node name" in Home Assistant, the add-on treats the bridge like one with older firmware. "Two bridges have this name in ESPHome": give one of them
+another `name:` and flash it.
 
 After "Remove bridge" the page no longer knows that the bridge was set up here.
 
@@ -470,12 +480,12 @@ says so and keeps the number for that lamp.
 
 ### When a new lamp offers itself
 
-No new lamp was paired this way yet. If a bridge has the package `fastcon_pairing_mode.yaml`, its page under Bridges shows what it does with "New lamps":
+Tried with one real lamp: the bridge offered it, and the add-on's search paired it. Automatic pairing was tested in simulation only. If a bridge has the package `fastcon_pairing_mode.yaml`, its page under Bridges shows what it does with "New lamps":
 never look for them, ask first, or pair them automatically for a set time. The pencil changes it. Automatic until you change it is experimental: a
 neighbor's new lamp could be paired too. [All modes and limits](../docs/protocols/fastcon.md#pairing-modes).
 
 With "Ask first", a card at the top of Bridges says that a new lamp is offering itself. **Add** asks for a name and a number, then pairs it: switch the
-lamp off and on after you confirm. This can take up to 3 minutes. **Ignore** hides this lamp for good; only the bridge's action `fastcon_offer_forget_ignored` brings it back. The add-on does not add a lamp paired this way to its saved networks yet.
+lamp off and on after you confirm. This can take up to 3 minutes. **Ignore** hides this lamp for good; only the bridge's action `fastcon_offer_forget_ignored` brings it back. A lamp that you pair with the search instead is no longer offered here, unless it is reset later. If you reset it within 30 minutes, it can take that long. The add-on does not add a lamp paired this way to its saved networks yet.
 
 ## Change the key
 

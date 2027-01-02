@@ -66,7 +66,7 @@ export const ASK_PROBLEM = {
   number: "Set its number below first.",
   nokey: null,           // the line above says it
   group: "Ask its lamps one by one.",
-  actions: "Choose the bridge's actions on the Bridges page.",
+  actions: "Choose the bridge's name in ESPHome on its page.",
 };
 
 export function signal(rssi) {
