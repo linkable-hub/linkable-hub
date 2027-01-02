@@ -17,6 +17,7 @@ from .removal import in_slot
 SENSOR = "FastCon pairing offers"
 MODE, ACCEPT, IGNORE = PAIRING_MODE, "fastcon_offer_accept", "fastcon_offer_ignore"
 WAITING = ("ask", "unsure", "failed")
+ENDS_S = 15              # the bridge starts its time after ours, and its word that it is over takes a moment
 OLD_S = 31 * 60          # a bridge forgets an offer 30 minutes after the last answer of the lamp (OFFER_KEEP_MS), and a paired lamp gives none
 
 
@@ -75,8 +76,8 @@ class Offers:
 
     def left(self, bridge):
         """Minutes, rounded up, that automatic pairing goes on. None: not known, for example if it was started in Home Assistant."""
-        seconds = AUTO_S - (time.monotonic() - self.runs[bridge][0]) if bridge in self.runs else 0
-        return math.ceil(seconds / 60) if seconds > 0 else None
+        seconds = AUTO_S - (time.monotonic() - self.runs[bridge][0]) if bridge in self.runs else -ENDS_S
+        return max(1, math.ceil(seconds / 60)) if seconds > -ENDS_S else None
 
     def _is_new(self, bridge, device_id):
         """Not if the lamp is being paired right now, or was. If the user has removed it since then, it may be on its way back."""

@@ -122,7 +122,7 @@ class Offers(test_addon.Web):
             hub._set(SENSOR, "timed:never|")
             self.assertIsNone(left())                                        # started in Home Assistant
             await hub.offers.set_mode(NORTH, "auto")
-            for at, minutes in ((0, 5), (1, 5), (61, 4), (299, 1), (300, None), (400, None)):
+            for at, minutes in ((0, 5), (1, 5), (61, 4), (299, 1), (300.2, 1), (314, 1), (315, None), (400, None)):
                 now[0] = 1000 + at
                 self.assertEqual(left(), minutes, at)
             await hub.offers.set_mode(NORTH, "auto")                         # five new ones

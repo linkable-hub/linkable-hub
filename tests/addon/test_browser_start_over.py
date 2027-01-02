@@ -21,7 +21,7 @@ from lampui import version  # noqa: E402
 class StartOver(unittest.TestCase):
     setUpClass = classmethod(base.Browser.setUpClass.__func__)
     serve, open, tearDown, sent = base.Browser.serve, base.Browser.open, base.Browser.tearDown, base.Browser.sent
-    message = getattr(base.Browser, "message", None)                     # open() uses it where the base class has it
+    run, message, altered = base.Browser.run, base.Browser.message, base.Browser.altered
 
     def setUp(self):
         self.serve(self.newer)
@@ -256,6 +256,11 @@ class StartOver(unittest.TestCase):
                 expect(page.get_by_role("dialog").get_by_role("button", name="Export config")).to_be_visible()      # not without a file from now
                 expect(page.locator("dialog [aria-disabled=true]")).to_have_count(0)
                 page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
+                expect(page.get_by_text("To use the file's: Reset app, untick “Keep networks and keys”, then import.")).to_be_visible()
+                self.altered(page, lambda view: view["startOver"].update(ownLights=True))             # the tick can't be taken away
+                expect(page.get_by_text("To use the file's")).to_have_count(0)
+                expect(page.get_by_role("button", name="Reset app")).to_have_count(0)
+                expect(page.get_by_text(says)).to_be_visible()
             page.get_by_role("button", name="Import", exact=True).click()
             expect(page.locator(".card.bridge").first).to_be_visible()
             page.evaluate("location.hash = '#/import'")
