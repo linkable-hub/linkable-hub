@@ -639,7 +639,7 @@ class Browser(unittest.TestCase):
             self.assertGreater(film["width"], 250)
             self.assertTrue(all("gradient" in v for v in show.locator(".film > span").evaluate_all("all => all.map(n => getComputedStyle(n).backgroundImage)")))
         expect(page.locator(".show p").filter(has_text=re.compile(r"(\S+\s+){3}"))).to_have_count(0)     # no sentences
-        self.altered(page, lambda view: view["shows"].append({**view["shows"][0], "id": "light_show:x:mine", "key": "constructor", "kind": "light_show", "name": "Mine"}))
+        self.altered(page, lambda view: view["shows"].append({**view["shows"][0], "id": "script.mine", "key": "constructor", "name": "Mine"}))
         expect(page.locator(".show", has_text="Mine").locator(".film")).to_have_count(0)      # one that the app does not know
 
     def test_shows(self):
@@ -776,7 +776,7 @@ class Browser(unittest.TestCase):
     def test_bridges(self):
         page = self.open("#/bridges")
         north = page.locator(".bridge", has_text="North bridge").first
-        expect(north.locator(".line")).to_have_text(re.compile(r"^\d+ lightsWi-Fi StrongLink Medium$"))
+        expect(north.locator(".line")).to_have_text(re.compile(r"^Online\d+ lightsWi-Fi StrongLink Medium$"))
         expect(north.get_by_text("Online", exact=True)).to_have_count(1)                   # for screen readers; the green dot says it to the others
         expect(north.get_by_text("2026.12.2")).to_have_count(0)
         more = north.get_by_role("button", name="Details of North bridge")
@@ -814,9 +814,9 @@ class Browser(unittest.TestCase):
         page = self.open("#/bridges")
         self.altered(page, trouble)
         north = page.locator(".bridge", has_text="North bridge").first
-        expect(north.get_by_text("Offline", exact=True)).to_have_class("pill bad")      # a clipped ".hidden" one would count as visible
+        expect(north.get_by_text("Offline", exact=True)).to_have_class("status bad")      # a clipped ".hidden" one would count as visible
         expect(north.locator(".dot")).to_have_class("dot bad")
-        expect(north.locator(".line")).to_have_text(re.compile(r"^\d+ lights$"))           # offline says it all
+        expect(north.locator(".line")).to_have_text(re.compile(r"^Offline\d+ lights$"))           # offline says it all
         self.altered(page, lambda view: (trouble(view), [b.update(online=True) for b in view["bridges"]]))
         expect(north.locator(".line .status.bad")).to_have_text("Link down")
         expect(north.locator("a.todo")).to_have_text(["Newer firmware is availableUpdate"])
@@ -1227,6 +1227,21 @@ class Browser(unittest.TestCase):
         page.get_by_role("group", name="State").get_by_role("button", name="Off", exact=True).click()
         self.assertEqual(sorted(page.locator(".lamp .name").all_inner_texts()), ["Oak 10", "Porch"])
         expect(page.get_by_role("dialog")).to_have_count(0)
+
+    def test_titles_of_running_shows_stay_on_one_line(self):
+        self.serve(self.newer, "")
+        for width in (320, 360, 412):
+            context = self.browser.new_context(viewport={"width": width, "height": 800}, is_mobile=True, has_touch=True)
+            self.addCleanup(context.close)
+            page = context.new_page()
+            page.add_init_script("addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('-webkit-text-size-adjust', '130%'))")
+            self.altered(page, lambda view: [s.update(playing=True, canPause=True, startedAt=1) for s in view["shows"]])
+            page.goto(self.url + "#/shows")
+            expect(page.get_by_role("button", name="Stop Main show")).to_be_visible()
+            for name in ("Main show", "Roll the Dice"):
+                lines = page.get_by_role("heading", name=name).evaluate("n => { const r = document.createRange(); r.selectNodeContents(n); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size; }")
+                self.assertEqual(lines, 1, (name, width))
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
 
     def test_five_tabs(self):
         for width in (360, 1400):

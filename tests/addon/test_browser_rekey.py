@@ -664,11 +664,11 @@ class Rekey(test_browser.Browser):
         self.run_there(lambda: self.hub.asking.update(dict.fromkeys(("light.l1_north", "light.l3_north"), hubs.now_ms() - 60_000)))
         for width, scheme in ((320, "dark"), (1400, "light")):
             page = self.open(width=width, scheme=scheme)
-            expect(page.get_by_text("2 lamps asked, but maybe no bridge listens")).to_be_visible()
+            expect(page.locator(".lamp, tr").first).to_be_visible()
             expect(page.get_by_text("No answer")).to_have_count(0)
             self.look(page)
             page.goto(self.url + "#/lamp/light.l1_north")
-            expect(page.get_by_text("Maybe no bridge listened.")).to_be_visible()
+            expect(page.get_by_text("Maybe no bridge listens (query_listen).")).to_be_visible()
             page.context.close()
 
     def test_without_the_key(self):

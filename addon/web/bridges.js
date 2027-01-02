@@ -13,7 +13,8 @@ const ONLINE = b => b.online ? ["good", "Online"] : b.online === null ? ["none",
 // One line: what is known and matters. The numbers are among the details.
 function summary(b) {
   const sign = (label, rssi) => h("span", {class: "wave"}, label, " ", signalBars(rssi));
-  return [b.lamps > 0 && h("span", null, count(b.lamps, "light")),
+  const [kind, state] = ONLINE(b);
+  return [b.online ? h("span", {class: "hidden"}, state) : h("span", {class: `status ${kind}`}, state), b.lamps > 0 && h("span", null, count(b.lamps, "light")),
     b.online !== false && Number.isFinite(b.wifi) && sign("Wi-Fi", b.wifi),
     b.online !== false && b.link && (b.link.up === false ? h("span", {class: "status bad"}, icon("warn"), "Link down") : b.link.up && b.link.rssi !== null && sign("Link", b.link.rssi))].filter(Boolean);
 }
@@ -33,16 +34,16 @@ export function bridgesPage(ctx) {
   const details = (b, id) => h("div", {class: "part", id},
     !b.bluetooth && rows([["Last report", age(b.reportAt, now)], b.firmware && ["Firmware", b.firmware.version], Number.isFinite(b.wifi) && ["Wi-Fi signal", dbm(b.wifi)], ["Firmware built on", day(b.built)], ["ESPHome version", b.esphome], ["Board", b.model]]),
     b.bluetooth && h("p", {class: "quiet"}, "Bluetooth of the Home Assistant computer"),
-    b.link && rows([["Linked to", b.link.to], ["Link signal", dbm(b.link.rssi)], ["Other bridge heard", age(b.link.heardAt, now)],
+    b.link && rows([["Linked to", b.link.to], ["Link", b.link.up === null ? null : b.link.up ? "Connected" : "Not connected"], ["Link signal", dbm(b.link.rssi)], ["Other bridge heard", age(b.link.heardAt, now)],
       ["Messages", b.link.sent === null && b.link.received === null ? null : `${b.link.sent?.toLocaleString("en-US") ?? "?"} sent, ${b.link.received?.toLocaleString("en-US") ?? "?"} received`]]),
     b.link && !b.link.to && h("p", {class: "quiet"}, b.link.apart ? b.link.apart.sure ? `Linked to ${b.link.apart.names[0]}, which is not added here.`
       : `Perhaps linked to ${b.link.apart.names.join(" or ")}. Add ${b.link.apart.names.length === 1 ? "it" : "them"} before pairing.` : "Linked bridge not known"),
     modes(b) && modeLine(modes(b), ctx), updateLink(b), removeBridge(b, ctx));
   const one = b => {
-    const about = fold(b.id, `Details of ${b.name}`, render), [kind, state] = ONLINE(b), line = summary(b);
+    const about = fold(b.id, `Details of ${b.name}`, render), [kind] = ONLINE(b);
     return card({class: "card bridge"},
-      h("div", {class: "head"}, h("span", {class: `dot ${kind}`, "aria-hidden": "true"}), h("div", {class: "about"}, h("h2", null, b.name), line.length > 0 && h("div", {class: "line quiet"}, line)),
-        h("span", {class: b.online ? "hidden" : `pill ${kind}`}, state), about.button),
+      h("div", {class: "head"}, h("span", {class: `dot ${kind}`, "aria-hidden": "true"}), h("div", {class: "about"}, h("h2", null, b.name), h("div", {class: "line quiet"}, summary(b))),
+        about.button),
       todo(b, view.install),
       !b.actions && h("div", {class: "todo"}, icon("warn"), h("span", null, b.freeActions.length ? "Choose which actions are this bridge's." : "Its actions are not known yet."),
         b.freeActions.length > 0 && h("button", {type: "button", class: "plain", k: `a-${b.id}`, onclick: () => choose(`Actions of ${b.name}`,
