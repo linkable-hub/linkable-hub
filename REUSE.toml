@@ -55,3 +55,15 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 path = ["addon/web/leaflet.js", "addon/web/leaflet.css", "addon/web/leaflet.LICENSE"]
 SPDX-FileCopyrightText = ["2010-2023 Volodymyr Agafonkin", "2010-2011 CloudMade"]
 SPDX-License-Identifier = "BSD-2-Clause"
+
+# The ready-made firmware.
+[[annotations]]
+path = ["firmware/**"]
+SPDX-FileCopyrightText = "2026 Chris Valentino"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# ESP Web Tools 10.5.2, unchanged.
+[[annotations]]
+path = ["docs/install/esp-web-tools/**"]
+SPDX-FileCopyrightText = "ESPHome and the authors of ESP Web Tools"
+SPDX-License-Identifier = "Apache-2.0"

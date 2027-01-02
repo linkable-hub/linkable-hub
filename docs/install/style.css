@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+   Copyright (c) 2026 Chris Valentino
+   The colors are those of the add-on (addon/web/style.css). */
+:root { --bg: #0F1318; --text: #E8ECF1; --quiet: #B4BFCB; --main: #FFC04D; --on-main: #2B1D00; --warn: #4A3710; --on-warn: #FFDFA6; --second: #A9C7E8; }
+@media (prefers-color-scheme: light) {
+  :root { --bg: #F3F5F8; --text: #171B20; --quiet: #47515C; --main: #7C5300; --on-main: #FFF; --warn: #FFDFA6; --on-warn: #281900; --second: #3F5F80; }
+}
+* { box-sizing: border-box; margin: 0; }
+body { min-height: 100vh; display: flex; flex-direction: column; align-items: center; background: var(--bg); color: var(--text);
+  font: 16px/1.5 Roboto, system-ui, sans-serif; }
+main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px 16px; text-align: center; }
+main img { border-radius: 16px; }
+h1 { font-size: 28px; font-weight: 500; line-height: 1.2; }
+.quiet { color: var(--quiet); font-size: 14px; }
+.warn { background: var(--warn); color: var(--on-warn); border-radius: 10px; padding: 10px 14px; }
+[hidden] { display: none; }
+.main { margin-top: 12px; font: inherit; font-weight: 600; min-height: 52px; padding: 0 40px; border: 0; border-radius: 14px; cursor: pointer;
+  background: var(--main); color: var(--on-main); }
+:focus-visible { outline: 3px solid var(--second); outline-offset: 2px; }
+footer { display: flex; gap: 20px; padding: 16px; }
+footer a { color: inherit; display: inline-block; padding: 10px 0; }
