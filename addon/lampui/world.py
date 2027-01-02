@@ -11,7 +11,7 @@ from collections import Counter
 from datetime import datetime
 
 from . import FIRMWARE_SINCE, effects, order, sender, twins, version
-from .calls import SHOWS_MAX, Allowed
+from .calls import PAIRING_MODE, SHOWS_MAX, Allowed
 
 LOG = logging.getLogger("lampui.world")
 ASK_WINDOW_MS = 16_000       # a question is open this long; the bridge asks again within that time
@@ -189,11 +189,12 @@ class World:
     """Home Assistant's registries and states, seen from the bridges."""
 
     def __init__(self, devices, entities, states, areas, services, scripts=None, show_prefix="", prefixes=None, added=None, removed=None, nodes=None):
-        """services: names in the esphome domain. scripts: script name -> {"description": ...}, if known.
+        """services: names in the esphome domain, or name -> {"fields": ...} as Home Assistant lists them. scripts: script name -> {"description": ...}, if known.
         added: device id -> "added", "waiting" or "removed" (store.py); without it every bridge counts as added.
         removed: what the user has removed from the app (removal.py). nodes: device id -> prefix, what each bridge last said itself."""
         self.areas = {a["area_id"]: a["name"] for a in areas}
         self.services = frozenset(services)
+        self.in_minutes = {s for s in services if s.endswith(f"_{PAIRING_MODE}") and "minutes" in ((services[s] or {}).get("fields") or ())} if isinstance(services, dict) else set()      # of older firmware
         self.script_texts = scripts or {}
         self.show_prefix = show_prefix
         self.states = {k: v for k, v in states.items() if good_state(v)}    # entity_id -> state object; the hub keeps it up to date

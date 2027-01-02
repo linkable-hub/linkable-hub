@@ -486,8 +486,9 @@ says so and keeps the number for that lamp.
 ### When a new lamp offers itself
 
 Tried with one real lamp: the bridge offered it, and the add-on's search paired it. Automatic pairing was tested in simulation only. If a bridge has the package `fastcon_pairing_mode.yaml`, its page under Bridges shows what it does with "New lamps":
-never look for them, ask first, or pair them automatically for a set time. The pencil changes it. Automatic until you change it is experimental: a
-neighbor's new lamp could be paired too. [All modes and limits](../docs/protocols/fastcon.md#pairing-modes).
+never look for them, ask first, or pair them automatically. The pencil changes it. Automatic ends after 5 minutes, then the choice from before applies again;
+**Stop** ends it now, **Start again** gives it 5 new minutes. A neighbor's new lamp could be paired too. The page shows the time left only if you started it there.
+A bridge with a beta before 0.2.0 can still show "Automatic, no end": change it with the pencil, or update its firmware. [All modes and limits](../docs/protocols/fastcon.md#pairing-modes).
 
 With "Ask first", a card at the top of Bridges says that a new lamp is offering itself. **Add** asks for a name and a number, then pairs it: switch the
 lamp off and on after you confirm. This can take up to 3 minutes. **Ignore** hides this lamp for good; only the bridge's action `fastcon_offer_forget_ignored` brings it back. A lamp that you pair with the search instead is no longer offered here, unless it is reset later. If you reset it within 30 minutes, it can take that long. The add-on does not add a lamp paired this way to its saved networks yet.

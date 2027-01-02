@@ -1478,7 +1478,7 @@ class FixtureHub(Hub):
         if "settings" in raw:
             store.load(raw["settings"])
         self._see(raw["devices"], raw["entities"], {s["entity_id"]: s for s in raw["states"]}, raw["areas"],
-                  list(raw.get("esphome_services") or {}), raw.get("script_services"))
+                  raw.get("esphome_services") or {}, raw.get("script_services"))
         self.offering = raw.get("offering", [])      # made-up lamps that wait to be paired
         self.pairs = 0
         self.playing = {}            # (bridge, kind of show) -> what it would play
@@ -1526,6 +1526,9 @@ class FixtureHub(Hub):
 
     async def _send(self, call):
         LOG.info("preview, nothing is sent: %s.%s %s", call.domain, call.service, json.dumps({k: v for k, v in call.data.items() if k not in ("device_id", "key_hex")}))
+        fields = ((self.registry[3] or {}).get(call.service) or {}).get("fields") if call.domain == "esphome" else None
+        if fields and set(fields) != set(call.data):
+            raise NotTaken                           # Home Assistant takes exactly the fields that the bridge has
         self.sent.append(call)
         if call.domain == "light":
             for lamp in call.data["entity_id"]:
@@ -1682,7 +1685,7 @@ class FixtureHub(Hub):
         mode, _, text = self.world.states[sensor]["state"].partition("|")
         lamps = [e.split(",") for e in text.split(";") if e]
         if "mode" in data:
-            mode = f"timed:{mode.removeprefix('timed:')}" if data["minutes"] else data["mode"]
+            mode = f"timed:{mode.removeprefix('timed:')}" if data["mode"] == "auto" else data["mode"]
             lamps = [] if data["mode"] == "never" else lamps
         elif call.service.endswith("_ignore"):
             lamps = [e for e in lamps if e[1] != data["lamp"]]
@@ -2021,7 +2024,7 @@ class LiveHub(Hub):
         devices = await self._read("config/device_registry/list")
         entities = await self._read("config/entity_registry/list")
         areas = await self._read("config/area_registry/list")
-        self._see(devices, entities, {s["entity_id"]: s for s in states}, areas, list(services.get("esphome", {})), services.get("script"))
+        self._see(devices, entities, {s["entity_id"]: s for s in states}, areas, services.get("esphome", {}), services.get("script"))
         self._forget_old_names()
         self.loading, backlog, self.backlog = False, self.backlog, []
         for kind, data, at in backlog:

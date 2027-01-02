@@ -41,6 +41,7 @@ def new_home(raw, bridges=(NORTH,), slots=True, lights=(), says=True):
         entity(bridge, f"sensor.{side}_offers", "FastCon pairing offers", "ask|")
         more = ["get_keys", "pairing_mode", "offer_accept", "offer_ignore", *(("slot_pair", "slot_list", "slot_add", "slot_remove") if slots else ())]
         raw["esphome_services"].update({f"ble_bridge_{side}_fastcon_{a}": {} for a in more})
+        raw["esphome_services"][f"ble_bridge_{side}_fastcon_pairing_mode"] = {"fields": {"mode": {}, "seconds": {}}}
         if slots:
             entity(bridge, f"sensor.{side}_slots", "FastCon lamp slots", "0/20")
         if says:

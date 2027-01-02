@@ -744,10 +744,10 @@ async def post_pair_stop(request):
 
 
 async def post_offer_mode(request):
-    data = await body(request, "bridge", "mode", "minutes")
+    data = await body(request, "bridge", "mode")
     if type(data["bridge"]) is not str or type(data["mode"]) is not str:
         raise BadRequest("Choose a pairing mode.")
-    await ready(request).offers.set_mode(data["bridge"], data["mode"], whole(data["minutes"], 0, 1440))
+    await ready(request).offers.set_mode(data["bridge"], data["mode"])
     return web.json_response({"done": 1})
 
 

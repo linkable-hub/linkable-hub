@@ -80,7 +80,7 @@ Experimental features that live on unreleased branches are listed once they reac
   newer, and doesn't work together with `mqtt:`. See [Lamp slots](docs/protocols/fastcon.md#lamp-slots).
 - **Pairing modes (`pairing_mode:`, off by default). "Ask first" was tried with one real lamp, automatic pairing in simulation only.** The bridge can notice a new lamp that
   offers itself: it asks you first, or pairs it automatically for 5 minutes while you add lamps. The
-  package is `packages/fastcon_pairing_mode.yaml`; the add-on shows the mode and the new lamps under Bridges. See
+  package is `packages/fastcon_pairing_mode.yaml`; the add-on shows the mode and the new lamps under Bridges, with "Stop" and "Start again" while it is automatic. See
   [Pairing modes](docs/protocols/fastcon.md#pairing-modes).
 - **Lamp effects in the light's own effect list.** With `lamp_effects: true` a color lamp's light lists 21 effects the
   lamp runs by itself, such as Rainbow. Single ones, with their own name and speed, go under `effects:` as `fastcon:`.
