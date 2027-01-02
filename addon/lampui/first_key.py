@@ -16,7 +16,7 @@ import asyncio
 import logging
 
 from . import rekey, removal
-from .calls import FIRST, FORGET, SET_KEY, SET_LIGHTS, Call, NotTaken, Refused
+from .calls import FIRST, FORGET, SET_KEY, SET_LIGHTS, Call, NotReady, NotTaken, Refused
 from .networks import NotSaved
 from .pairing import TROUBLE, Problem
 
@@ -161,6 +161,7 @@ class FirstKey:
         self._check(bridge)
         if not self.hub.there().no_key(bridge) and not self._begun(bridge):
             raise Problem("This bridge has a key already.")
+        await self._check_choice(bridge)
         begun, network, old = self._begun(bridge), self._network(bridge, network_id), self.moves(bridge)
         if old and not self.hub.there().no_key(bridge):
             return await self._move(bridge, network, old, lost)
@@ -181,6 +182,25 @@ class FirstKey:
         finally:
             self.using = None
         return network.id
+
+    async def _check_choice(self, bridge):
+        """The user has chosen which actions are this bridge's, and that can be wrong. So before a key goes there: whoever answers must have none, as this bridge says,
+        or the one of a try before. Otherwise it is another bridge, and the choice is undone. So it is if nobody answers, as for a bridge that is gone."""
+        hub, begun = self.hub, self._begun(bridge)
+        if bridge in hub.world.nodes or hub.store["prefixes"].get(bridge) != hub.world.prefix[bridge] or not hub.there().no_key(bridge):
+            return
+        try:
+            wrong = {k.key for k in (await hub.bridge_keys.ask(bridge))[0]} - {begun.key if begun else None} and "That name belongs to another bridge. Choose again."
+        except TROUBLE as err:
+            if isinstance(err, NotReady) and not isinstance(err, NotTaken):
+                raise Problem("No connection to Home Assistant. Nothing changed.") from None
+            wrong = "No answer under that name. Choose again."
+        if wrong:
+            hub.store["prefixes"].pop(bridge, None)
+            hub.store.dirty = True
+            hub.see_again()
+            raise Problem(wrong)
+        self._check(bridge)                      # asking took a while
 
     async def _send(self, bridge, network):
         call = Call("esphome", f"{self.hub.there().prefix[bridge]}_{SET_KEY}", {"kvno": FIRST, "key_hex": network.key.hex(), "make_active": True})

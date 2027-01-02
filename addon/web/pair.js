@@ -17,6 +17,7 @@ const PROBLEM = {actions: "not ready yet", cannot: "can't pair lamps here", offl
 export const startWith = (bridge, network) => Object.assign(form, {bridge, network, chosen: true, newName: "", number: ""});
 
 export const YOURS = "Is it yours? Turn your lamp off and search again. If it's still listed, it isn't.";
+export const LOSES = "If BRMesh has it, that app loses it.";
 
 export function ending(s) {
   const n = s.number;
@@ -148,7 +149,7 @@ function results({view, act, render}, s, where, send) {
     `It leaves that place and gets number ${number}.`], "Pair it anyway", () => go(true), true);
   const pair = () => confirmFirst(`Pair “${form.name.trim()}” as number ${number}?`, [
     `${kind(picked)}, ID ending in ${picked.end}.`, YOURS,
-    "The BRMesh app loses it. No tested way back.",
+    LOSES,
     "Turn the lamp off, confirm, then turn it on."], "Pair this lamp", () => picked.known.length ? second() : go(false));
   return [
     card(null, h("div", {class: "head"}, icon("search"), h("div", null, h("h2", null, over ? count(s.lamps.length, "lamp") + " found" : "Searching"), h("p", null, where))),

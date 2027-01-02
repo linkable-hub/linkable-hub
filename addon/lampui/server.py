@@ -532,15 +532,15 @@ async def post_effect_end(request):
 
 
 async def post_bridge(request):
-    """Which of the action names in Home Assistant belong to this bridge, if its name does not tell."""
+    """Which of the action names in Home Assistant belong to this bridge, if neither it nor its name tells."""
     data = await body(request, "bridge", "actions")
     hub = ready(request)
     world = hub.world
     if type(data["bridge"]) is not str or type(data["actions"]) is not str:
         raise BadRequest("Unexpected bridge.")
     if data["bridge"] not in world.bridges or data["bridge"] in world.prefix or data["actions"] not in world.free_prefixes \
-            or world.own_radio(data["bridge"]):
-        raise BadRequest("Unexpected bridge.")
+            or world.own_radio(data["bridge"]) or data["bridge"] in world.nodes:
+        raise BadRequest("This has changed. Look again.")
     hub.store["prefixes"][data["bridge"]] = data["actions"]
     world.prefix[data["bridge"]] = data["actions"]
     world.free_prefixes.remove(data["actions"])

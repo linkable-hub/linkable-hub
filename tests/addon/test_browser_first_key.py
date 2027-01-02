@@ -9,7 +9,7 @@ import re
 import unittest
 
 import test_browser as base
-from new_home import NORTH, SOUTH, new_home
+from new_home import NORTH, SOUTH, new_home, says_name
 from playwright.sync_api import expect
 
 OAK, GROUP = (NORTH, "light.oak", "Oak", 1), (NORTH, "light.both", "Both", (1, 2))
@@ -114,6 +114,40 @@ class FirstKey(unittest.TestCase):
                 expect(page.locator("main").get_by_role("link", name="Home")).to_be_visible()
                 self.looks_right(page, f"09-networks-{look}")
                 self.end(page)
+
+    @staticmethod
+    def other_name(raw):
+        next(d for d in raw["devices"] if d["id"] == NORTH).update(name="First key test", name_by_user=None)
+        raw["esphome_services"].update({s.replace("ble_bridge_north", "old_board"): {} for s in [*raw["esphome_services"]] if "north" in s})
+
+    def test_another_name_in_esphome(self):
+        for width, scheme in LOOKS:
+            with self.subTest(width=width, scheme=scheme):
+                page, look = self.begin(change=self.other_name, width=width, scheme=scheme), f"{width}-{scheme}"
+                expect(page.locator(".bridge .todo")).to_have_text(["No networkSet up"])                     # one thing to do, not two
+                page.evaluate("location.hash = '#/add-light'")
+                expect(page.get_by_text("First key test: no network")).to_be_visible()
+                page.get_by_role("button", name="Set up First key test").click()
+                dialog = page.get_by_role("dialog")
+                expect(dialog.locator("h2, p, .option")).to_have_text(["Name in ESPHome", "Pick what “name:” says in the ESPHome configuration of First key test.", "ble-bridge-north", "old-board"])
+                self.looks_right(page, f"22-name-{look}")
+                dialog.get_by_role("button", name="ble-bridge-north").click()
+                expect(dialog.get_by_role("heading", name="Set up")).to_be_visible()                       # and on it goes
+                self.assertEqual(self.sent("bridge"), [{"bridge": NORTH, "actions": "ble_bridge_north"}])
+                dialog.get_by_role("button", name="New network").click()
+                expect(page.get_by_text("First key test is ready.")).to_be_visible()
+                expect(page.get_by_role("button", name="Search")).to_be_enabled()
+                self.end(page)
+
+    def test_no_question_if_the_bridge_says_its_name(self):
+        def change(raw):
+            self.other_name(raw)
+            says_name(raw, NORTH, "ble-bridge-north")
+        page = self.begin(change=change)
+        page.get_by_role("button", name="Set up First key test").click()
+        page.get_by_role("dialog").get_by_role("button", name="New network").click()
+        expect(page.get_by_text("First key test is ready.")).to_be_visible()
+        self.assertEqual(self.sent("bridge"), [])
 
     def test_the_second_bridge_gets_the_same_network(self):
         for width, scheme in LOOKS:
@@ -243,7 +277,7 @@ class FirstKey(unittest.TestCase):
         for number, shown in (("7", 0), ("8", 1)):
             page.get_by_label("Lamp number").fill(number)
             page.get_by_role("button", name="Pair this lamp").click()
-            expect(page.get_by_role("dialog").get_by_text("The BRMesh app loses this lamp.")).to_be_visible()
+            expect(page.get_by_role("dialog").get_by_text("If BRMesh has it, that app loses it.")).to_be_visible()
             expect(page.get_by_role("dialog").get_by_text("No free lamp slot on the bridge.")).to_have_count(shown)
             expect(page.locator("dialog [aria-disabled=true]")).to_have_count(0)
             page.get_by_role("dialog").get_by_role("button", name="Cancel").click()

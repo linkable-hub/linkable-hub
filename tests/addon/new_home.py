@@ -10,6 +10,16 @@ NORTH, SOUTH = "dev-north", "dev-south"
 EMPTY = "active=0 keys=0 lights=00000000"
 
 
+def says_name(raw, device, name, entity_id=None, **more):
+    """The bridge gets the sensor with its name in ESPHome. name None: Home Assistant has no state of it yet."""
+    entity_id = entity_id or f"sensor.{device.replace('-', '_')}_node"
+    raw["entities"].append({"entity_id": entity_id, "original_name": "LinkaBLE node name", "name": None, "device_id": device, "area_id": None, "platform": "esphome", "disabled_by": None,
+                            "unique_id": "made-up-" + entity_id, **more})
+    if name is not None:
+        raw["states"].append({"entity_id": entity_id, "state": name, "attributes": {}, "last_changed": "2026-12-01T12:00:00+00:00", "last_updated": "2026-12-01T12:00:00+00:00"})
+    return entity_id
+
+
 def new_home(raw, bridges=(NORTH,), slots=True, lights=()):
     """slots: the bridges have lamp slots, so that a new lamp needs no flash. lights: (bridge, entity, name, number) in the bridge's configuration, a tuple of numbers for a group."""
     raw = copy.deepcopy(raw)

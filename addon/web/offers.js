@@ -3,6 +3,7 @@
 // A bridge's pairing mode, and the card for a new lamp that offers itself for pairing.
 import {h, choose, confirmFirst, icon, iconButton, lampNumber} from "./util.js";
 import {card} from "./parts.js";
+import {LOSES} from "./pair.js";
 
 const MODES = [["never", 0, "Never"],
   ["ask", 0, "Ask first"],
@@ -43,7 +44,7 @@ export function offerCards(ctx) {
     const open = form.open === l.handle, number = lampNumber(form.number), taken = number !== null && number !== l.number && o.used.includes(number);
     const go = () => confirmFirst(`Pair “${form.name.trim()}” as number ${number}?`, [
       `Is it yours, not a neighbor's? ${what}, ID ending in ${l.end}.`,
-      "The BRMesh app loses this lamp.", ...o.full && !(l.slot && number === l.number) ? ["No free lamp slot on the bridge. Without a light in ESPHome, you can't use it."] : [], "Confirm, then turn the lamp off and on."],
+      LOSES, ...o.full && !(l.slot && number === l.number) ? ["No free lamp slot on the bridge. Without a light in ESPHome, you can't use it."] : [], "Confirm, then turn the lamp off and on."],
     "Pair this lamp", () => send("offer/accept", {bridge: o.bridge, lamp: l.handle, number, name: form.name}));
     return card({class: "card offer"}, h("div", {class: "head"}, icon("bulb"), h("div", null, h("h2", null, "New lamp found"), h("p", null, facts))),
       Object.hasOwn(WHY, l.reason) && h("p", {class: "quiet"}, WHY[l.reason]),

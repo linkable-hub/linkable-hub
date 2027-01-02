@@ -1,6 +1,6 @@
 # FastCon / BRMesh: a first bridge for new lamps that were never used with the BRMesh app, so there is no mesh key yet.
 # Flash it once. The LinkaBLE Hub add-on then gives it a key, and lamps are paired and appear in Home Assistant without
-# another flash. By hand: README, "New lamps, no BRMesh". Not yet tried on real lamps.
+# another flash. By hand: README, "New lamps, no BRMesh". Tried on one ESP32-S3 with one RGBW lamp.
 # secrets.yaml needs wifi_ssid, wifi_password and api_key. It needs no fastcon_mesh_key.
 # Did you use the BRMesh app before? Then take fastcon-pairing-mode.yaml and the key of your lamps.
 esphome:

@@ -28,9 +28,14 @@ async function give(b, ctx, network, lost = []) {
 const pick = (title, view, but, done) => choose(title, [...view.networks.filter(n => n.key && !n.change && n.id !== but).map(n => [n.id, n.name, count(n.lamps.length, "lamp")]),
   [NEW, "New network", "For new lamps"], [IMPORT, "I have BRMesh lamps", "Import them"]], undefined, what => { if (what === IMPORT) location.hash = "#/import"; else done(what === NEW ? null : what); });
 
+// For a bridge that does not say its own name and is called something else in Home Assistant: that has its actions under the name in ESPHome.
+export const chooseName = (b, {act}, then = () => {}) => choose("Name in ESPHome", b.freeActions.map(a => [a, a.replaceAll("_", "-")]), null,
+  actions => act.bridge({bridge: b.id, actions}).then(done => done && then()), `Pick what “name:” says in the ESPHome configuration of ${b.name}.`);
+
 // A try that got no clear answer goes on with the same key, so there is nothing to choose.
-function setUp(b, ctx) {
-  const {view} = ctx;
+function setUp(b, ctx, named) {
+  const {view} = ctx, now = view.bridges.find(x => x.id === b.id);
+  if (!named && !now?.actions && now?.freeActions.length) return chooseName(now, ctx, () => setUp(b, ctx, true));
   if (view.setups[b.id].again) return give(b, ctx, null);
   return pick("Set up", view, null, network => give(b, ctx, network));
 }

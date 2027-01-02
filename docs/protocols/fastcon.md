@@ -275,7 +275,7 @@ Tried with Home Assistant 2026.12.4 and a simulated bridge with made-up lights (
 
 ### Lamp slots
 
-**Not yet tried on real lamps or on a real ESP32.** This version was tested with the host tests. An earlier one also with ESPHome's
+**Tried with one lamp at a time so far,** also pairing into a slot (one RGBW lamp, ESP32-S3, 2027-01-02). The rest was tested with the host tests, an earlier version also with ESPHome's
 host build and simulated Bluetooth, read through ESPHome's API: names, numbers and saved states over several restarts. What
 Home Assistant makes of it, as described below, is read from its source code (2026.2.3 and 2026.12.3), not tried with this
 version.
@@ -634,7 +634,7 @@ two RGBW models tried, and the old color stayed.
 
 ### A bridge without a key
 
-For new lamps that never were in the BRMesh app. **Tested in simulation only, not yet on a bridge or with a lamp.**
+For new lamps that never were in the BRMesh app. **Tried on one real bridge (ESP32-S3) with one RGBW lamp, 2027-01-02, also through a firmware update.**
 Example: `examples/fastcon-first-bridge.yaml`; steps: [README](../../README.md#new-lamps-no-brmesh).
 
 - `mesh_key` is left out (and `mesh_key_kvno` with it). The placeholder `00000000` is still refused.

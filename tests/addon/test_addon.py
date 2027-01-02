@@ -26,6 +26,7 @@ from lampui import __main__ as start, hub as hubs, server, version, world       
 from lampui.calls import BRIDGE_ACTIONS, LIGHT_FIELDS, Allowed, Call, Refused, check, check_ask   # noqa: E402
 from lampui.networks import Lamp                                      # noqa: E402
 from lampui.store import Store, clean                                      # noqa: E402
+from new_home import says_name                                        # noqa: E402
 
 FIXTURE = json.loads((HERE / "fixture.json").read_text(encoding="utf-8"))
 NORTH, SOUTH = "dev-north", "dev-south"
@@ -1057,6 +1058,21 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(hub.stop)
         return hub
 
+    async def test_a_bridge_says_its_name(self):
+        """After a flash the new sensor comes first, without a state. Then its actions are read anew."""
+        next(d for d in self.fake.raw["devices"] if d["id"] == NORTH)["name"] = "Hall"
+        sensor = says_name(self.fake.raw, NORTH, None)
+        hub = await self.hub()
+        await until(lambda: hub.world)
+        self.assertNotIn(NORTH, hub.world.prefix)
+        hub.stale.clear()
+        state = {"entity_id": sensor, "state": "ble-bridge-north", "attributes": {}, "last_changed": "2027-01-01T10:00:00+00:00", "last_updated": "2027-01-01T10:00:00+00:00"}
+        with mock.patch.object(hub.stale, "set", wraps=hub.stale.set) as again:
+            await self.fake.fire("state_changed", {"entity_id": sensor, "old_state": None, "new_state": state})
+            await until(lambda: hub.world.prefix.get(NORTH) == "ble_bridge_north")
+            again.assert_called()
+        self.assertEqual(hub.store["nodes"], {NORTH: "ble_bridge_north"})
+
     async def test_listening_and_pairing_are_told_apart(self):
         hub = await self.hub()
         await until(lambda: hub.world)
@@ -1362,7 +1378,7 @@ class Rest(unittest.TestCase):
                 "ground": {"light.a": {"lat": -40.5, "lon": 180}}, "moved": {"d": 5}, "imagery": {"source": {"preset": "usgs"}}, "lengths": {"d/main": 70},
                 "removed": {"light:light.a": {"of": "light.a", "name": "A", "bridge": "B", "uid": None}, "slot:d/5": {"of": "light.b", "name": "", "bridge": "B", "uid": "x"}},
                 "later": {"w": {"mac": "be284a000001", "node": "p", "lights": {"later:w/light.a": ["id", "0", "a"], "later:w/light.b": None}}},
-                "keyed": {"d": {"networks": ["0123abcd", "89ef4567"], "firmware": ["2026.12.3 (x)", None], "left": [5]}}, "typed": {"0123abcd": 1},
+                "nodes": {"d": "first_test"}, "keyed": {"d": {"networks": ["0123abcd", "89ef4567"], "firmware": ["2026.12.3 (x)", None], "left": [5]}}, "typed": {"0123abcd": 1},
                 "first": {"d": {"network": "0123abcd", "has": True}, "e": {"network": "0123abcd", "has": False, "old": "89ef4567", "made": ["89ef4567"], "lost": [7]}}}
         store = Store()
         store.load(copy.deepcopy(good))
@@ -1376,7 +1392,7 @@ class Rest(unittest.TestCase):
                 hub = hubs.FixtureHub(Store(), raw, "garden")
                 self.assertEqual(len(hub.view()["lamps"]), 9, (key, wrong))
                 self.assertFalse(any(l["name"].startswith("light.") for l in hub.view()["lamps"]), (key, wrong))   # none went blank
-        odd = {"bridges": [None, True, "maybe", {}], "numbers": [0, 256, True, "4", None, 1.0], "kinds": ["pair", None, [], 1], "prefixes": [None, 1, []],
+        odd = {"bridges": [None, True, "maybe", {}], "numbers": [0, 256, True, "4", None, 1.0], "kinds": ["pair", None, [], 1], "prefixes": [None, 1, []], "nodes": [None, 1, [], "", "a b", "A", "a-b", "x" * 64],
                "stats": [None, [], {}, {"at": 5}, {**good["stats"]["d/1"], "rssi": [1, 2]}, {**good["stats"]["d/1"], "queries": "many"}],
                "info": [None, {}, {**good["info"]["d/1"], "version": 5}, {**good["info"]["d/1"], "type": "x"}],
                "replies": [None, {}, {"on": True, "at": 5}, {**look, "brightness": 0}, {**look, "color": {"rgb": [None, 1, 2]}}],

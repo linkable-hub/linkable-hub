@@ -123,13 +123,13 @@ export function dialog(title, ...body) {
   return node;
 }
 
-// A list to pick one from. options: [value, text, small text?]
-export function choose(title, options, current, done) {
-  const node = dialog(title,
-    h("div", {class: "options", role: "group", "aria-labelledby": "dialog-title"}, options.map(([value, text, more]) =>
+// A list to pick one from. options: [value, text, small text?]. more: a line above it.
+export function choose(title, options, current, done, more) {
+  const node = dialog(title, more && h("p", null, more),
+    h("div", {class: "options", role: "group", "aria-labelledby": "dialog-title"}, options.map(([value, text, small]) =>
       h("button", {type: "button", class: "option", "aria-pressed": String(value === current), autofocus: value === current,
         onclick: () => { node.close(); done(value); }},
-      h("span", {class: "radio"}), h("span", null, text, more && h("small", null, more))))),
+      h("span", {class: "radio"}), h("span", null, text, small && h("small", null, small))))),
     h("div", {class: "dialog-end"}, h("button", {type: "button", class: "plain", onclick: () => node.close()}, "Cancel")));
   return node;
 }

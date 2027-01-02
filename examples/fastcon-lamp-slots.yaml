@@ -1,5 +1,5 @@
 # FastCon / BRMesh lamps without listing them here: pair a lamp, and it appears in Home Assistant by itself.
-# Not yet tried on real lamps. How to add, rename and remove lamps: docs/protocols/fastcon.md, "Lamp slots".
+# Tried with one lamp at a time. How to add, rename and remove lamps: docs/protocols/fastcon.md, "Lamp slots".
 # Put your mesh key in secrets.yaml as fastcon_mesh_key (8 hex digits); never in this file.
 substitutions:
   fastcon_lamp_slots: "20"   # how many lamps can be added, 1 to 32; only a higher number needs a new firmware

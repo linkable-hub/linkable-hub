@@ -943,11 +943,11 @@ class Browser(unittest.TestCase):
         expect(north.locator(".line")).to_have_text(re.compile(r"^Offline\d+ lights$"))           # offline says it all
         self.altered(page, lambda view: (trouble(view), [b.update(online=True) for b in view["bridges"]]))
         expect(north.locator(".line .status.bad")).to_have_text("Link down")
-        expect(north.locator("a.todo")).to_have_text(["Newer firmware is availableUpdate", "Choose which actions are this bridge's."])
+        expect(north.locator("a.todo")).to_have_text(["Newer firmware is availableUpdate", "Its name in ESPHome is not known."])
         self.assertEqual(page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
-        north.get_by_role("link", name="Choose which actions").click()
+        north.get_by_role("link", name="Its name in ESPHome").click()
         page.get_by_role("button", name="Choose").click()
-        expect(page.get_by_text("Actions of North bridge")).to_be_visible()
+        expect(page.get_by_role("dialog").locator("h2, p, .option")).to_have_text(["Name in ESPHome", "Pick what “name:” says in the ESPHome configuration of North bridge.", "north-bridge"])
 
     def test_keyboard_only(self):
         page = self.open(view="normal")
@@ -1031,7 +1031,7 @@ class Browser(unittest.TestCase):
         page.get_by_role("button", name="Pair this lamp").click()
         dialog = page.get_by_role("dialog")
         for text in ("as number 30?", "Is it yours? Turn your lamp off and search again. If it's still listed, it isn't.", "ID ending in",
-                     "BRMesh app loses it", "No tested way back", "Turn the lamp off, confirm, then turn it on."):
+                     "If BRMesh has it, that app loses it.", "Turn the lamp off, confirm, then turn it on."):
             expect(dialog).to_contain_text(text)
         expect(dialog.get_by_role("button", name="Pair this lamp")).to_be_enabled()
         self.look(page)

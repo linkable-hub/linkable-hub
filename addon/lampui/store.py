@@ -26,6 +26,7 @@ EMPTY = {"bridges": {},          # which bridges the page shows: "added", "remov
          # The satellite map: lamp or bridge -> latitude and longitude, when a bridge was really moved, and {"source": the map service} if the user turned it on
          "ground": {}, "moved": {}, "imagery": {},
          "later": {},                 # of bridges in an imported config: what they and their lights are recognized by (identity.py), until they are
+         "nodes": {},                 # bridge -> prefix of its actions, from the name that it last told itself
          "removed": {}}               # lights that the user has removed from the app, and the numbers that their lamps keep (removal.py)
 VERDICTS = ("confirmed", "different", "asking", "no_answer", "unknown")
 MEMBERS_MAX = 255
@@ -151,7 +152,7 @@ def _first(value):
             and type(value.get("lost", [])) is list and all(_whole(n, 1, 255) for n in value.get("lost", [])))
 
 
-ENTRY = {"first": _first, "bridges": lambda v: v in ("added", "waiting", "removed"), "keyed": _keyed, "typed": lambda v: type(v) is int and v == 1, "numbers": lambda v: _whole(v, 1, 255), "kinds": lambda v: v in ("lamp", "group"), "prefixes": _text, "partners": _text, "stats": _stats, "info": _info,
+ENTRY = {"first": _first, "bridges": lambda v: v in ("added", "waiting", "removed"), "keyed": _keyed, "typed": lambda v: type(v) is int and v == 1, "numbers": lambda v: _whole(v, 1, 255), "kinds": lambda v: v in ("lamp", "group"), "prefixes": _text, "nodes": lambda v: type(v) is str and re.fullmatch(r"[a-z0-9_]{1,63}", v) is not None, "partners": _text, "stats": _stats, "info": _info,
          "replies": lambda v: _look(v) and len(v) == 4, "asked": _look, "reports": _report, "earlier": _time, "entities": good_entity,
          "running": _running, "lengths": lambda v: _whole(v, 1, 86_400), "bluetooth": _text, "same": lambda v: v in ("same", "not"), "pins": _time, "chosen": _time, "places": good_place,
          "ground": good_spot, "moved": _time, "imagery": imagery.good_source, "removed": _removed, "later": _later}
